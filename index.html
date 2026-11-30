@@ -681,8 +681,8 @@ table.t td:first-child { white-space: nowrap; }
 <script>
 'use strict';
 /* Version shown in About, the footer and the exports. Bump on every published change. */
-const APP_VERSION = '1.4.26';
-const APP_DATE = '2026-11-27';
+const APP_VERSION = '1.4.27';
+const APP_DATE = '2026-11-30';
 /* Public home of the source; shown in About when set. Repository name: multiplicity-graph-sketchpad. */
 const REPO_URL = 'https://github.com/niamhfitzgerald/multiplicity-graph-sketchpad';
 /* The author's LinkedIn profile; the header byline and About link to it. */
@@ -10759,6 +10759,56 @@ $('shapeGrid').addEventListener('click', e => { const b = e.target.closest('[dat
 function setGap(g) { arrGap = g; store.set('mgs-gap', g); document.querySelectorAll('#gapSeg [data-gap]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.gap === g))); }
 $('gapSeg').addEventListener('click', e => { const b = e.target.closest('[data-gap]'); if (b) setGap(b.dataset.gap); });
 document.addEventListener('click', e => { if ($('arrangeMenu').open && !$('arrangeMenu').contains(e.target)) $('arrangeMenu').open = false; });
+$('arrangeMenu').addEventListener('toggle', () => { if ($('arrangeMenu').open) placeArrangeMenu(true); });
+/* Place the Arrange menu (1.4.27). The menu sits inside the drawing, which hides anything that sticks out of it, and it
+   opens leftwards and downwards at 300 px. Up to 1.4.26 a narrow or short drawing cut it off: on an iPhone 13 held
+   upright Circle, Line, Order of testing, Compact, Normal and "Reset arrow curves" could not be pressed, and on an
+   iPhone SE nearly every button. Where the whole menu lies inside the drawing and on the screen, nothing changes.
+   Otherwise the menu is made no wider than the drawing less 16 px, moved to sit at least 8 px inside both its sides,
+   and capped 8 px above the foot of the drawing or of the screen, whichever comes first; it then scrolls inside. Where
+   under 160 px of screen is left below the menu and the drawing has more, the page first scrolls just far enough to
+   show the menu, with the Arrange button kept on the screen. That scroll happens only when mayScroll is true: when the
+   menu opens, or after a resize that changed the width. The cap is never below 160 px, unless the drawing has less
+   room than that below the menu's top. Returns true when it placed the menu. */
+let arrangeMenuVw = 0; /* the screen width the Arrange menu was last placed at */
+function placeArrangeMenu(mayScroll) {
+  const menu = $('arrangeMenu'), pop = menu.querySelector('.menu-pop'), wrap = menu.closest('.canvas-wrap');
+  pop.style.maxHeight = pop.style.overflowY = pop.style.left = pop.style.right = pop.style.width = '';
+  if (!menu.open || !wrap) return false;
+  const vw = document.documentElement.clientWidth || window.innerWidth;
+  arrangeMenuVw = vw;
+  const screenFoot = () => { const vv = window.visualViewport; return vv ? vv.offsetTop + vv.height : window.innerHeight; };
+  const drawing = () => wrap.getBoundingClientRect();
+  let d = drawing(), pr = pop.getBoundingClientRect();
+  /* the drawing hides what lies past the inside of its 1 px border */
+  const clip = { left: d.left + wrap.clientLeft, top: d.top + wrap.clientTop }; clip.right = clip.left + wrap.clientWidth; clip.bottom = clip.top + wrap.clientHeight;
+  if (pr.left >= clip.left - 0.5 && pr.right <= clip.right + 0.5 && pr.top >= clip.top - 0.5 && pr.bottom <= clip.bottom + 0.5 &&
+      pr.left >= -0.5 && pr.right <= vw + 0.5 && pr.bottom <= screenFoot() + 0.5) return false;
+  /* sideways: narrower if need be, then at least 8 px inside both sides of the drawing (and of the screen) */
+  const lo = Math.max(d.left, 0) + 8, hi = Math.min(d.right, vw) - 8;
+  if (hi - lo < pop.offsetWidth) pop.style.width = Math.floor(hi - lo) + 'px';
+  pr = pop.getBoundingClientRect();
+  const left = Math.min(Math.max(pr.left, lo), hi - pr.width);
+  if (Math.abs(left - pr.left) > 0.5) { pop.style.left = (left - menu.getBoundingClientRect().left) + 'px'; pop.style.right = 'auto'; }
+  /* downwards: where the screen leaves under 160 px below the menu and the drawing has more, scroll the page first */
+  const full = pop.offsetHeight;
+  let roomScreen = screenFoot() - 8 - pr.top, roomDrawing = d.bottom - 8 - pr.top;
+  if (mayScroll && roomScreen < Math.min(160, full) && roomDrawing > roomScreen) {
+    const vv = window.visualViewport, screenTop = vv ? vv.offsetTop : 0;
+    const keep = menu.querySelector('summary').getBoundingClientRect().top - screenTop - 8;
+    const by = Math.floor(Math.min(Math.min(full, roomDrawing) - roomScreen, keep));
+    if (by > 0) window.scrollBy(0, by);
+    d = drawing(); pr = pop.getBoundingClientRect();
+    roomScreen = screenFoot() - 8 - pr.top; roomDrawing = d.bottom - 8 - pr.top;
+  }
+  const room = Math.floor(Math.min(roomScreen, roomDrawing));
+  if (full > room) { pop.style.maxHeight = Math.max(room, Math.min(160, Math.floor(roomDrawing))) + 'px'; pop.style.overflowY = 'auto'; }
+  return true;
+}
+/* any resize with the menu open (a phone turned, a window resized, a phone's address bar shown or hidden): place it
+   again. The page scrolls only when the width changed, so a toolbar that shows or hides as the page scrolls never
+   moves the page. */
+window.addEventListener('resize', () => { if ($('arrangeMenu').open) placeArrangeMenu((document.documentElement.clientWidth || window.innerWidth) !== arrangeMenuVw); });
 $('zoomIn').addEventListener('click', () => zoomBy(1.25));
 $('zoomOut').addEventListener('click', () => zoomBy(0.8));
 $('zoomFit').addEventListener('click', fitView);
