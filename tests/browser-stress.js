@@ -4324,6 +4324,132 @@ async function step(name, fn) {
     if (out) return out;
   });
 
+  /* 1.4.27: the Arrange menu inside the drawing. Up to 1.4.26 the menu opened leftwards and downwards at 300 px, and the
+     drawing (overflow: hidden) cut it off: at 390 x 664 Circle, Line, Order of testing, Compact, Normal and "Reset arrow
+     curves" could not be pressed, at 320 x 568 eight controls (ten with an entangled graph), at 568 x 320 all ten, and at
+     1400 x 500 "Reset arrow curves". A control counts as pressable when, brought into view by scrolling the menu itself,
+     the point at its centre is the control and lies inside the drawing and on the screen. A finger cannot scroll the
+     drawing, so the check never scrolls it, and checks that nothing else did. */
+  await step('Arrange menu inside the drawing (1.4.27): with touch at 320 x 568, 390 x 664, 568 x 320, 750 x 342 and 1024 x 768, and with a mouse at 1024 x 768, 1280 x 600, 1400 x 500, 800 x 700 and 911 x 512, each with and without an entangled graph, and on a phone with the page already scrolled, the menu lies inside the drawing on all four sides and on the screen, the Arrange button stays on the screen, and every shape, every Spacing button and "Reset arrow curves" can be brought into view inside it and pressed; at 390 x 664 a tap on Compact and then on Circle arranges the graph; where it fitted in 1.4.26 (1400 x 900 with a mouse, 768 x 1024 with touch) it has no inline style and keeps its flip; a phone turned with the menu open keeps it open and places it again, inside; when the address bar shows (the screen 56 px shorter, same width) the page does not move and the menu stays inside the drawing, at least 160 px tall', async () => {
+    let out = '';
+    const open = async (p, touch) => { if (touch) await p.tap('#arrangeMenu > summary'); else await p.click('#arrangeMenu > summary'); await p.waitForTimeout(250); };
+    const entangle = async p => { await p.selectOption('#templateSelect', 'ent:maurerFig2'); await p.waitForTimeout(250); };
+    /* where the menu is, and which controls cannot be pressed; the menu's own scroll is put back to the top */
+    const look = p => p.evaluate(() => {
+      const menu = $('arrangeMenu'), pop = menu.querySelector('.menu-pop'), wrap = menu.closest('.canvas-wrap');
+      const wr = wrap.getBoundingClientRect(), d = { left: wr.left + wrap.clientLeft, top: wr.top + wrap.clientTop };
+      d.right = d.left + wrap.clientWidth; d.bottom = d.top + wrap.clientHeight;
+      const vw = innerWidth, vh = innerHeight, pr = pop.getBoundingClientRect(), off = [];
+      if (pr.left < d.left - 0.5) off.push(`${Math.round(d.left - pr.left)} px past the drawing's left side`);
+      if (pr.right > d.right + 0.5) off.push(`${Math.round(pr.right - d.right)} px past its right side`);
+      if (pr.top < d.top - 0.5) off.push(`${Math.round(d.top - pr.top)} px above its top`);
+      if (pr.bottom > d.bottom + 0.5) off.push(`${Math.round(pr.bottom - d.bottom)} px below its foot`);
+      if (pr.left < -0.5 || pr.right > vw + 0.5 || pr.top < -0.5 || pr.bottom > vh + 0.5) off.push('off the screen');
+      const ctrls = [...document.querySelectorAll('#shapeGrid [data-shape]'), ...document.querySelectorAll('#gapSeg [data-gap]'), $('arrangeStraight').closest('label')];
+      const bad = [];
+      for (const el of ctrls) {
+        let e = el.getBoundingClientRect(); const q = pop.getBoundingClientRect(), top = q.top + pop.clientTop, foot = top + pop.clientHeight;
+        if (e.bottom > foot) pop.scrollTop += Math.ceil(e.bottom - foot); else if (e.top < top) pop.scrollTop -= Math.ceil(top - e.top);
+        e = el.getBoundingClientRect();
+        const x = e.left + e.width / 2, y = e.top + e.height / 2, hit = document.elementFromPoint(x, y);
+        const ok = x > d.left && x < d.right && y > d.top && y < d.bottom && x > 0 && x < vw && y > 0 && y < vh && hit && (hit === el || el.contains(hit));
+        if (!ok) bad.push(el.textContent.trim());
+      }
+      pop.scrollTop = 0;
+      const sb = menu.querySelector('summary').getBoundingClientRect();
+      return { open: menu.open, off, bad, style: pop.getAttribute('style') || '', flip: pop.classList.contains('flip'), drawingScrolled: wrap.scrollTop || wrap.scrollLeft, buttonOff: sb.top < -0.5 || sb.bottom > vh + 0.5, h: pr.height, roomDrawing: d.bottom - 8 - pr.top, y: scrollY };
+    });
+    const judge = (at, r) => {
+      if (!r.open) { out += `${at}: the menu is not open. `; return; }
+      if (r.off.length) out += `${at}: the menu runs ${r.off.join(', ')}. `;
+      if (r.bad.length) out += `${at}: ${r.bad.join(', ')} cannot be pressed. `;
+      if (r.drawingScrolled) out += `${at}: the drawing scrolled. `;
+      if (r.buttonOff) out += `${at}: the Arrange button is off the screen. `;
+    };
+    const touch = (w, h) => ({ viewport: { width: w, height: h }, hasTouch: true, isMobile: true });
+    for (const [at, opts, t] of [
+      ['iPhone SE upright', touch(320, 568), true], ['iPhone 13 upright', touch(390, 664), true], ['iPhone SE sideways', touch(568, 320), true],
+      ['iPhone 13 sideways', touch(750, 342), true], ['iPad sideways', touch(1024, 768), true], ['Mouse 1024 x 768', { viewport: { width: 1024, height: 768 } }, false],
+      ['Mouse 1280 x 600', { viewport: { width: 1280, height: 600 } }, false], ['Mouse 1400 x 500', { viewport: { width: 1400, height: 500 } }, false],
+      ['Mouse 800 x 700', { viewport: { width: 800, height: 700 } }, false], ['Mouse 911 x 512', { viewport: { width: 911, height: 512 } }, false]]) {
+      for (const ent of [false, true]) {
+        const { c, p } = await page144(opts);
+        try { if (ent) await entangle(p); await open(p, t); judge(at + (ent ? ', entangled graph' : ''), await look(p)); } finally { await c.close(); }
+      }
+    }
+    { /* a tap on Compact and then on Circle, at iPhone 13 size: the menu is scrolled to each, never the drawing */
+      const { c, p } = await page144(touch(390, 664));
+      try {
+        await open(p, true);
+        const want = await p.evaluate(() => { const cx = G.nodes.reduce((a, n) => a + n.x, 0) / G.nodes.length, cy = G.nodes.reduce((a, n) => a + n.y, 0) / G.nodes.length; return arrangePositions(G, 'circle', GAPS.compact, cx, cy).map(q => [Math.round(q.x), Math.round(q.y)]); });
+        const centreOf = sel => p.evaluate(sel => {
+          const el = document.querySelector(sel), pop = el.closest('.menu-pop'), q = pop.getBoundingClientRect(), top = q.top + pop.clientTop, foot = top + pop.clientHeight;
+          let e = el.getBoundingClientRect();
+          if (e.bottom > foot) pop.scrollTop += Math.ceil(e.bottom - foot); else if (e.top < top) pop.scrollTop -= Math.ceil(top - e.top);
+          e = el.getBoundingClientRect(); return [e.left + e.width / 2, e.top + e.height / 2];
+        }, sel);
+        let xy = await centreOf('#gapSeg [data-gap="compact"]'); await p.touchscreen.tap(xy[0], xy[1]); await p.waitForTimeout(150);
+        if (!(await p.evaluate(() => arrGap === 'compact' && $('arrangeMenu').open))) out += 'iPhone 13 upright: a tap on Compact did not choose it, or closed the menu. ';
+        xy = await centreOf('#shapeGrid [data-shape="circle"]'); await p.touchscreen.tap(xy[0], xy[1]); await p.waitForTimeout(800);
+        const got = await p.evaluate(() => ({ at: G.nodes.map(n => [Math.round(n.x), Math.round(n.y)]), open: $('arrangeMenu').open, scrolled: document.querySelector('.canvas-wrap').scrollTop }));
+        if (JSON.stringify(got.at) !== JSON.stringify(want)) out += `iPhone 13 upright: a tap on Circle did not arrange the graph in a compact circle (${JSON.stringify(got.at)}). `;
+        if (got.open) out += 'iPhone 13 upright: the menu stayed open after Circle. ';
+        if (got.scrolled) out += 'iPhone 13 upright: the drawing scrolled. ';
+      } finally { await c.close(); }
+    }
+    /* where the menu fitted in 1.4.26 it is placed as then: no inline style, and flipped */
+    for (const [at, opts, t] of [['Mouse 1400 x 900', { viewport: { width: 1400, height: 900 } }, false], ['iPad upright', touch(768, 1024), true]]) {
+      for (const ent of [false, true]) {
+        const { c, p } = await page144(opts);
+        try {
+          if (ent) await entangle(p); await open(p, t);
+          const r = await look(p), where = at + (ent ? ', entangled graph' : '');
+          judge(where, r);
+          if (r.style || !r.flip) out += `${where}: the menu has ${r.style ? 'the inline style "' + r.style + '"' : ''}${r.flip ? '' : ' lost its flip'}. `;
+        } finally { await c.close(); }
+      }
+    }
+    { /* a phone turned with the menu open, both ways, with an entangled graph: the menu is placed again, inside */
+      const { c, p } = await page144(touch(390, 664));
+      try {
+        await entangle(p); await open(p, true);
+        for (const [w, h, at] of [[750, 342, 'turned sideways'], [390, 664, 'turned back upright']]) {
+          await p.setViewportSize({ width: w, height: h }); await p.waitForTimeout(400);
+          judge(`iPhone 13 ${at} with the menu open`, await look(p));
+        }
+      } finally { await c.close(); }
+    }
+    { /* the page already scrolled by hand before the menu opens, on an iPhone SE held sideways with an entangled graph */
+      for (const lift of [60, 160]) {
+        const { c, p } = await page144(touch(568, 320));
+        try {
+          await entangle(p);
+          await p.evaluate(lift => { const t = $('arrangeMenu').querySelector('summary').getBoundingClientRect().top; window.scrollBy(0, t - lift); }, lift);
+          await p.waitForTimeout(100); await open(p, true);
+          judge(`iPhone SE sideways, page scrolled to put Arrange ${lift} px from the top`, await look(p));
+        } finally { await c.close(); }
+      }
+    }
+    { /* the address bar shows with the menu open (same width, 56 px shorter): the page does not move, the menu keeps
+         inside the drawing and at least 160 px tall; scrolled down to it by hand, every control can be pressed */
+      const { c, p } = await page144(touch(320, 568));
+      try {
+        await entangle(p); await open(p, true);
+        await p.evaluate(() => window.scrollTo(0, 0)); await p.waitForTimeout(150);
+        await p.setViewportSize({ width: 320, height: 512 }); await p.waitForTimeout(400);
+        const r = await look(p), at = 'iPhone SE upright, address bar shown with the menu open';
+        if (!r.open) out += `${at}: the menu closed. `;
+        if (r.y > 0.5) out += `${at}: the page moved ${Math.round(r.y)} px. `;
+        const sides = r.off.filter(x => x !== 'off the screen'); if (sides.length) out += `${at}: the menu runs ${sides.join(', ')}. `;
+        if (r.h < Math.min(160, Math.floor(r.roomDrawing)) - 0.5) out += `${at}: the menu is ${Math.round(r.h)} px tall, under the 160 px floor. `;
+        await p.evaluate(() => { const q = document.querySelector('#arrangeMenu .menu-pop').getBoundingClientRect(); window.scrollBy(0, Math.ceil(q.bottom - innerHeight + 8)); });
+        await p.waitForTimeout(150);
+        judge(`${at}, then scrolled down to it`, await look(p));
+      } finally { await c.close(); }
+    }
+    if (out) return out;
+  });
+
   for (const r of results) console.log((r.ok ? 'PASS ' : 'FAIL ') + r.name + ` (${r.ms} ms)` + (r.ok ? '' : '\n      ' + r.detail));
   console.log(`\n${results.length - fails}/${results.length} browser checks passed`);
   console.log('page errors:', errors.length ? errors : 'none');
