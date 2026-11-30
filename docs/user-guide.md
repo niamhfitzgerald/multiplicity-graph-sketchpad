@@ -1,6 +1,6 @@
 # Multiplicity Graph Sketchpad User Guide
 
-Niamh Fitzgerald · version 1.4.26
+Niamh Fitzgerald · version 1.4.27
 
 The Sketchpad draws, tests and explains graphical multiple testing procedures (Bretz et al., 2009) in the browser. Nothing you enter leaves your computer. This guide covers how to use the Sketchpad.
 
@@ -58,7 +58,7 @@ An entangled graph is several graphs on the same hypotheses, each with a weight 
 
 The bar under the canvas checks the graph as you edit. Red messages are errors (weights outside 0 to 1, a total above 1, a non-zero diagonal, a row of transitions above 1) and block testing. Amber messages are warnings (weights or rows below 1) and do not. Most messages have a one-click fix, such as "Rescale so they sum to 1".
 
-- **Arrange (top right of the canvas):** snap every hypothesis into a circle, two rows, a line, a grid, a column, or the order of testing. Choose the spacing and whether to straighten bent arrows. Hypotheses with long labels or descriptions get more space: neighbours in a row, and every two on a circle, are at least 40 px apart. Undo puts them back.
+- **Arrange (top right of the canvas):** snap every hypothesis into a circle, two rows, a line, a grid, a column, or the order of testing. Choose the spacing and whether to straighten bent arrows. Hypotheses with long labels or descriptions get more space: neighbours in a row, and every two on a circle, are at least 40 px apart. Undo puts them back. On a phone, or in a short or narrow window, the menu stays inside the drawing; if it is taller than the space, scroll inside it. The page may first scroll to show it.
 - **Colour:** select a hypothesis and pick a swatch or any colour. "Use this colour for every hypothesis" applies it to the whole graph.
 - **Groups:** hypotheses with the same group are drawn inside a shaded band with the group name, on the canvas and in the picture exports.
 - **More menu:** hints on the canvas, snap to grid, decimals instead of fractions, the colour theme, Download a picture (PNG), import, the self-test, Clear graph, and About (version, how to cite, licence, limitations and references). The version number in the footer opens About too.

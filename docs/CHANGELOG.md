@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.4.27 (2026-11-30)
+
+The Arrange menu fits inside the drawing. No result the app shows has changed.
+
+- Arrange menu: on a phone, or in a short or narrow window, the menu stays inside the drawing and scrolls inside if it is taller. Up to 1.4.26 the drawing cut it off. On an iPhone 13 held upright, Circle, Line, Order of testing, Compact, Normal and "Reset arrow curves" could not be pressed. On the smallest phones nearly every button was out of reach.
+- Where the menu has room, as on a desktop at 1400 x 900 or an iPad held upright, it opens as before. At 1024 x 768 (a desktop, or an iPad held sideways) it opens 15 px further right, so its left edge is no longer cut off.
+- When the Arrange button sits low on a phone screen, the page first scrolls just far enough to show the menu. The Arrange button stays on the screen. A phone's address bar showing or hiding does not move the page.
+- Tests: 1 new browser check (99). Stress checks: 64. Self-tests: 164.
+
 ## 1.4.26 (2026-11-27)
 
 A fix to 1.4.25 for Greek and Cyrillic labels. No result the app shows has changed.
