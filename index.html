@@ -681,8 +681,8 @@ table.t td:first-child { white-space: nowrap; }
 <script>
 'use strict';
 /* Version shown in About, the footer and the exports. Bump on every published change. */
-const APP_VERSION = '1.4.27';
-const APP_DATE = '2026-11-30';
+const APP_VERSION = '1.4.28';
+const APP_DATE = '2026-12-01';
 /* Public home of the source; shown in About when set. Repository name: multiplicity-graph-sketchpad. */
 const REPO_URL = 'https://github.com/niamhfitzgerald/multiplicity-graph-sketchpad';
 /* The author's LinkedIn profile; the header byline and About link to it. */
@@ -899,16 +899,47 @@ function scriptWidth(ch) {
   if (CJK_WIDE.test(ch)) return 1;
   return null;
 }
+/* Emoji and symbols (1.4.28). An emoji is drawn 1.25 to 1.27 times the font size, however many code points it is made
+   of (joined as in a family, with a skin tone, a flag, a keycap): Apple Color Emoji on a Mac and Noto Color Emoji on
+   Linux, in Chromium, WebKit and Firefox. Some are narrower where another font draws them (1.04 in Chromium 129 with
+   the fonts of GitHub's automatic checks), so 1.27, the widest seen, keeps every emoji inside its shape. A symbol from
+   the Miscellaneous Symbols and Dingbats blocks (U+2600 to U+27BF) drawn as text, such as ★ ✓ ♥ ☀, is about 1.0 (0.98
+   to 1.07; a few rare ones wider, such as ☎ at 1.25 and ➀ at 1.39). Up to 1.4.27 each code point counted as an average
+   letter (0.54), so eight emoji were drawn 150 px wide in a 93 px circle, and a joined family counted 81 px for 38 px
+   drawn. EMOJI_ANY: text that may hold an emoji or such a symbol; any other text (© ™ ↔ included) is counted, and cut,
+   exactly as up to 1.4.27, and as fast. EMOJI_ONE: a character as seen that is an emoji: drawn in colour by default,
+   asked to be with U+FE0F, a keycap, or a pictograph from U+1F000 up, which browsers draw from an emoji font even
+   without U+FE0F (🕊 🌡). */
+const EMOJI_W = 1.27, SYMBOL_W = 1.0;
+const EMOJI_ANY = /[\p{Emoji_Presentation}\u20E3\u2600-\u27BF\u{1F000}-\u{1FAFF}]|\p{Extended_Pictographic}\uFE0F/u;
+const EMOJI_ONE = /\p{Emoji_Presentation}|\p{Extended_Pictographic}\uFE0F|^[#*0-9]\uFE0F?\u20E3$|(?=\p{Extended_Pictographic})[\u{1F000}-\u{1FAFF}]/u;
+/* The characters as seen (grapheme clusters), from the browser's own splitter (Intl.Segmenter: Chrome 87, Safari 14.1,
+   Firefox 125). Without it, a character takes with it the marks, variation selectors, skin tones and tag letters after it,
+   and whatever a zero-width joiner joins; the two letters of a flag then count as two emoji */
+const GRAPHEMES = typeof Intl === 'object' && Intl.Segmenter ? new Intl.Segmenter(undefined, { granularity: 'grapheme' }) : null;
+function graphemes(s) {
+  return GRAPHEMES ? Array.from(GRAPHEMES.segment(String(s)), x => x.segment) : String(s).match(/[\s\S](?:[\p{M}\u{1F3FB}-\u{1F3FF}\u{E0020}-\u{E007F}]|\u200D[\s\S])*/gu) || [];
+}
 /* scripts false: the 1.4.24 estimate, every character outside these classes an average letter. Arrow labels use it, so no
    arrow label moves (1.4.25) */
+function charWidth(ch, scripts) {
+  if (/[ilj.,:;|!'1 ]/.test(ch)) return 0.32;
+  if (/[mwMW]/.test(ch)) return 0.86;
+  if (/[A-Z0-9]/.test(ch)) return 0.64;
+  const k = scripts && ch.codePointAt(0) >= 0x370 ? scriptWidth(ch) : null; return k == null ? 0.54 : k;
+}
+/* text holding an emoji, or a symbol from U+2600 to U+27BF */
+const hasEmoji = s => EMOJI_ANY.test(String(s)) && graphemes(s).some(g => EMOJI_ONE.test(g) || /^[\u2600-\u27BF]/.test(g));
 function textWidth(s, size, scripts = true) {
+  const str = String(s);
   let w = 0;
-  for (const ch of String(s)) {
-    if (/[ilj.,:;|!'1 ]/.test(ch)) w += 0.32;
-    else if (/[mwMW]/.test(ch)) w += 0.86;
-    else if (/[A-Z0-9]/.test(ch)) w += 0.64;
-    else { const k = scripts && ch.codePointAt(0) >= 0x370 ? scriptWidth(ch) : null; w += k == null ? 0.54 : k; }
-  }
+  if (scripts && EMOJI_ANY.test(str)) {
+    for (const g of graphemes(str)) {
+      if (EMOJI_ONE.test(g)) w += EMOJI_W;
+      else if (/^[\u2600-\u27BF]/.test(g)) w += SYMBOL_W;
+      else for (const ch of g) w += charWidth(ch, true);
+    }
+  } else for (const ch of str) w += charWidth(ch, scripts);
   return w * size;
 }
 /* "H12" renders as H with subscript 12, so it is narrower than plain text */
@@ -926,7 +957,10 @@ function nodeRx(label) {
   /* Chinese, Japanese and Korean text stands taller: its box reaches about 21 px above the centre in Firefox and in WebKit's
      pictures, so a circle holding such a label always keeps its top corners inside, allowing 23 px (1.4.25) */
   if (CJK_WIDE.test(label) || HANGUL.test(label)) return Math.max(rx, w / 2 / Math.sqrt(1 - (23 / NODE_R) ** 2) + 4);
-  return rx <= 110 ? rx : Math.max(rx, w / 2 / Math.sqrt(1 - (19 / NODE_R) ** 2) + 4);
+  /* Emoji are counted almost exactly as drawn, so a label of them has none of the slack a Latin label has, and in WebKit's
+     and Firefox's pictures its box reaches 20 px above the centre: its top corners must sit inside at any width (1.4.28).
+     Up to 1.4.27 eight emoji ran past their circle; with this rule their circle is 7 px wider than without it */
+  return rx <= 110 && !hasEmoji(label) ? rx : Math.max(rx, w / 2 / Math.sqrt(1 - (19 / NODE_R) ** 2) + 4);
 }
 /* Descriptions on the drawing (1.4.21): with the graph's showDesc ticked, each description is drawn in 12 px text under its
    circle, wrapped at about 130 px (about 20 characters) and cut with "…" after two lines. */
@@ -954,13 +988,29 @@ function descPieces(t) {
   if (out.length) out[0].gap = '';
   return out;
 }
+/* The lines of each description are kept once worked out (1.4.28): they depend only on its text, and descLines runs for
+   every hypothesis at every redraw and on every pointer move while a hypothesis is dragged. With emoji, splitting lines into
+   characters as seen made that 3 to 4 times slower without it. */
+const DESC_KEPT = new Map();
 function descLines(desc) {
+  const key = String(desc || ''), kept = DESC_KEPT.get(key);
+  if (kept) return kept.slice();
+  const out = descLinesOf(key);
+  if (DESC_KEPT.size >= 1000) DESC_KEPT.clear();
+  DESC_KEPT.set(key, out);
+  return out.slice();
+}
+function descLinesOf(desc) {
   const t = String(desc || '').replace(/\s+/g, ' ').trim();
   if (!t) return [];
   const wid = x => textWidth(x, DESC_SIZE);
   /* a line that is too wide loses characters from its end until it fits with "…": a whole character each time, with any
-     combining marks after it and both halves of a character outside the Basic Multilingual Plane */
-  const dropLast = y => { const z = y.replace(/[\p{M}\u1160-\u11FF]+$/u, ''); return z.slice(0, /[\uDC00-\uDFFF]$/.test(z) ? -2 : -1); };
+     combining marks after it and both halves of a character outside the Basic Multilingual Plane; with emoji or symbols in
+     it, a whole character as seen, so an emoji is never split (1.4.28) */
+  const dropLast = y => {
+    if (EMOJI_ANY.test(y)) return graphemes(y).slice(0, -1).join('');
+    const z = y.replace(/[\p{M}\u1160-\u11FF]+$/u, ''); return z.slice(0, /[\uDC00-\uDFFF]$/.test(z) ? -2 : -1);
+  };
   const cut = x => { let y = x; while (y && wid(y + '…') > DESC_WRAP) y = dropLast(y); return y.replace(/[\s,;:.]+$/, '') + '…'; };
   const lines = [], gaps = [];
   let cur = '';
@@ -1465,30 +1515,53 @@ function isAlphaExhaustive(G) {
 
 /* ---------- Parsing R-style and plain input ---------- */
 function stripAssign(s) { return s.trim().replace(/^[A-Za-z_.][\w.]*\s*<-\s*/, '').replace(/;\s*$/, '').trim(); }
+/* Quoted text in R code (1.4.28). R reads "...", '...' and `...` as text, and inside them a backslash keeps the next
+   character, so a name may hold brackets, commas, # or an escaped quote: c("Quality of life (EORTC", "OS") and
+   c("a\"b") are two names and one. maskQuotes() gives s with every character of quoted text, the quotes included, as
+   '_', and the same length, so a bracket, comma or # found in the mask is one in the code, at the same place. open: the
+   quote still open at the end, if any. Up to 1.4.27 brackets were counted inside quotes: "Quality of life (EORTC" gave
+   "Unbalanced brackets", "QoL)" ended the list there, and an escaped quote ran on into the next name. */
+function maskQuotes(s) {
+  let out = '', q = null;
+  for (let i = 0; i < s.length; i++) {
+    const c = s[i];
+    if (q) { out += '_'; if (c === '\\' && i + 1 < s.length) { out += '_'; i++; } else if (c === q) q = null; }
+    else if (c === '"' || c === "'" || c === '`') { q = c; out += '_'; }
+    else out += c;
+  }
+  return { text: out, open: q };
+}
+/* A name as R writes it before "=": quoted (with escapes) or bare */
+const R_NAME = '"(?:[^"\\\\]|\\\\.)*"|\'(?:[^\'\\\\]|\\\\.)*\'|`(?:[^`\\\\]|\\\\.)*`|[A-Za-z_.][\\w.]*';
 function callInner(s, names) {
   const re = new RegExp('^(' + names.join('|') + ')\\s*\\(', 'i');
   const m = re.exec(s);
   if (!m) return null;
+  const k = maskQuotes(s);
   let depth = 0;
   for (let i = m[0].length - 1; i < s.length; i++) {
-    if (s[i] === '(') depth++;
-    else if (s[i] === ')') { depth--; if (depth === 0) return { fn: m[1].toLowerCase(), inner: s.slice(m[0].length, i) }; }
+    if (k.text[i] === '(') depth++;
+    else if (k.text[i] === ')') { depth--; if (depth === 0) return { fn: m[1].toLowerCase(), inner: s.slice(m[0].length, i) }; }
   }
-  throw new Error(`Unbalanced brackets after ${m[1]}(.`);
+  throw new Error(k.open ? `A quote ${k.open} is not closed after ${m[1]}(.` : `Unbalanced brackets after ${m[1]}(.`);
 }
 function splitArgs(s) {
-  const out = []; let depth = 0, cur = '', quote = null;
-  for (const ch of s) {
-    if (quote) { cur += ch; if (ch === quote) quote = null; continue; }
-    if (ch === '"' || ch === "'") { quote = ch; cur += ch; continue; }
-    if (ch === '(') depth++;
-    if (ch === ')') depth--;
-    if (ch === ',' && depth === 0) { out.push(cur); cur = ''; } else cur += ch;
+  const k = maskQuotes(s).text, out = [];
+  let depth = 0, start = 0;
+  for (let i = 0; i < s.length; i++) {
+    if (k[i] === '(') depth++;
+    else if (k[i] === ')') depth--;
+    else if (k[i] === ',' && depth === 0) { out.push(s.slice(start, i)); start = i + 1; }
   }
-  if (cur.trim() !== '' || out.length) out.push(cur);
+  const rest = s.slice(start);
+  if (rest.trim() !== '' || out.length) out.push(rest);
   return out.map(x => x.trim()).filter(x => x !== '');
 }
-const unquote = s => s.trim().replace(/^["'`]|["'`]$/g, '');
+/* A quoted name loses its quotes, and \", \', \` and \\ inside become ", ', ` and \ (1.4.28). Anything else as up to 1.4.27 */
+const unquote = s => {
+  const t = s.trim(), m = /^(["'`])([\s\S]*)\1$/.exec(t);
+  return m && t.length >= 2 ? m[2].replace(/\\(["'`\\])/g, '$1') : t.replace(/^["'`]|["'`]$/g, '');
+};
 function parseVector(src) {
   let s = stripAssign(src);
   const call = callInner(s, ['c']);
@@ -1499,7 +1572,7 @@ function parseVector(src) {
   const values = [], names = [];
   for (const t of tokens) {
     let v = t, nm = null;
-    const m = /^("[^"]*"|'[^']*'|`[^`]*`|[A-Za-z_.][\w.]*)\s*=\s*(.+)$/.exec(t);
+    const m = new RegExp('^(' + R_NAME + ')\\s*=\\s*(.+)$').exec(t);
     if (m) { nm = unquote(m[1]); v = m[2]; }
     const q = Q.parse(v);
     if (!q) throw new Error(`Could not read "${t}" as a number. Use decimals such as 0.25 or fractions such as 1/3.`);
@@ -1571,18 +1644,25 @@ function parseMatrix(src, m) {
    Values may be numbers, fractions or gMCP's quoted expressions ("1-\\epsilon"). Variables are resolved from
    earlier assignments. Returns { m, names, c: [string], comps: [{ w: [string], rows: [[string]] }] } or throws. */
 function parseEntangledR(text) {
-  const src = String(text).replace(/\r/g, '').split('\n').map(l => l.replace(/#.*$/, '')).join('\n');
-  /* statements: top-level, split at newlines or semicolons when brackets are balanced */
-  const stmts = []; let cur = '', depth = 0, quote = null;
-  for (const ch of src) {
-    if (quote) { cur += ch; if (ch === quote) quote = null; continue; }
-    if (ch === '"' || ch === "'") { quote = ch; cur += ch; continue; }
+  /* a # outside quoted text starts a comment, to the end of its line (1.4.28: a # inside quotes is part of a name) */
+  const raw = String(text).replace(/\r/g, '');
+  let src = '';
+  for (let i = 0, q = null; i < raw.length; i++) {
+    const c = raw[i];
+    if (q) { src += c; if (c === '\\' && i + 1 < raw.length) src += raw[++i]; else if (c === q) q = null; }
+    else if (c === '#') { while (i + 1 < raw.length && raw[i + 1] !== '\n') i++; }
+    else { if (c === '"' || c === "'" || c === '`') q = c; src += c; }
+  }
+  /* statements: top-level, split at newlines or semicolons when brackets are balanced, outside quoted text */
+  const k = maskQuotes(src).text, stmts = [];
+  let depth = 0, start = 0;
+  for (let i = 0; i < src.length; i++) {
+    const ch = k[i];
     if (ch === '(' || ch === '[' || ch === '{') depth++;
     if (ch === ')' || ch === ']' || ch === '}') depth--;
-    if ((ch === '\n' || ch === ';') && depth <= 0) { if (cur.trim()) stmts.push(cur.trim()); cur = ''; depth = 0; continue; }
-    cur += ch;
+    if ((ch === '\n' || ch === ';') && depth <= 0) { const t = src.slice(start, i).trim(); if (t) stmts.push(t); start = i + 1; depth = 0; }
   }
-  if (cur.trim()) stmts.push(cur.trim());
+  { const t = src.slice(start).trim(); if (t) stmts.push(t); }
   const vars = new Map();
   let result = null;
   const value = tok => {
@@ -1597,13 +1677,13 @@ function parseEntangledR(text) {
     if (/^[A-Za-z_.][\w.]*$/.test(e)) { if (!vars.has(e)) throw new Error(`"${e}" is used before it is defined.`); return vars.get(e); }
     return evalR(e);
   };
-  const vecOf = call => { const toks = splitArgs(call.inner); const names = [], values = []; for (const t of toks) { const m = /^("[^"]*"|'[^']*'|[A-Za-z_.][\w.]*)\s*=\s*([\s\S]+)$/.exec(t); names.push(m ? unquote(m[1]) : null); values.push(value(m ? m[2] : t)); } return { kind: 'vec', values, names: names.some(Boolean) ? names : null }; };
+  const vecOf = call => { const toks = splitArgs(call.inner); const names = [], values = []; for (const t of toks) { const m = new RegExp('^(' + R_NAME + ')\\s*=\\s*([\\s\\S]+)$').exec(t); names.push(m ? unquote(m[1]) : null); values.push(value(m ? m[2] : t)); } return { kind: 'vec', values, names: names.some(Boolean) ? names : null }; };
   const evalR = e => {
     let call;
     if ((call = callInner(e, ['c']))) return vecOf(call);
     if ((call = callInner(e, ['rbind']))) {
       const rows = [], names = [];
-      for (const a of splitArgs(call.inner)) { const m = /^("[^"]*"|'[^']*'|[A-Za-z_.][\w.]*)\s*=\s*([\s\S]+)$/.exec(a); names.push(m ? unquote(m[1]) : null); const v = resolve(m ? m[2] : a); if (v.kind !== 'vec') throw new Error('rbind() needs vectors.'); rows.push(v.values); }
+      for (const a of splitArgs(call.inner)) { const m = new RegExp('^(' + R_NAME + ')\\s*=\\s*([\\s\\S]+)$').exec(a); names.push(m ? unquote(m[1]) : null); const v = resolve(m ? m[2] : a); if (v.kind !== 'vec') throw new Error('rbind() needs vectors.'); rows.push(v.values); }
       return { kind: 'mat', rows, names: names.some(Boolean) ? names : null };
     }
     if ((call = callInner(e, ['matrix']))) {
@@ -1669,7 +1749,7 @@ function textOnColor(hex) {
    would come closer than ROOM_CLEAR px edge to edge (enough for an arrow and its weight). So a graph whose hypotheses fit
    is laid out as up to 1.4.24, when the gap did not depend on how wide the hypotheses were and wide ones overlapped. A
    hypothesis's extent: its half-width (a description under a circle counts) and how far it reaches above and below its
-   centre. Rows stay the 1.4.24 distance apart. */
+   centre. Rows stay the 1.4.24 distance apart, unless that leaves less than ROOM_CLEAR between them (1.4.28). */
 const ROOM_CLEAR = 40;
 function nodeExtent(n, Gx) { const k = nodeLook(n, Gx); return { hw: Math.max(k.rx, k.descW / 2), up: k.ry, down: k.ry + k.descH }; }
 /* One step between centres for every row, so rows and columns stay even: the gap, or the widest pair of neighbours in a
@@ -1678,6 +1758,16 @@ function rowStep(rows, ext, gap) {
   let s = gap;
   for (const row of rows) for (let k = 1; k < row.length; k++) s = Math.max(s, ext[row[k - 1]].hw + ext[row[k]].hw + ROOM_CLEAR);
   return s > gap ? Math.ceil(s) + 1 : gap;
+}
+/* One step down between rows, so the rows stay even (1.4.28): 0.85 of the gap, as up to 1.4.27, or the deepest pair of
+   neighbouring rows plus the clear space. A pair's depth: the furthest any hypothesis in the upper row reaches below its
+   centre (a description under a circle counts) and the furthest any in the lower row reaches above its centre. Up to
+   1.4.27 the step was always 0.85 of the gap, and two-line descriptions under circles came 37 px from the next row at
+   Compact. A widened step is a whole number of pixels with 1 px more, as in rowStep */
+function rowStepDown(rows, ext, vgap) {
+  let s = vgap;
+  for (let r = 1; r < rows.length; r++) s = Math.max(s, Math.max(...rows[r - 1].map(i => ext[i].down)) + Math.max(...rows[r].map(i => ext[i].up)) + ROOM_CLEAR);
+  return s > vgap ? Math.ceil(s) + 1 : vgap;
 }
 /* The least radius, from r0 up, at which every two hypotheses on a circle (unit: their places on the unit circle) are the
    clear space apart across or down, that is, their bounding boxes do not come closer than ROOM_CLEAR */
@@ -1703,8 +1793,8 @@ function arrangePositions(G, shape, gap, cx, cy, room = true) {
   const ext = room ? G.nodes.map(n => nodeExtent(n, G)) : null;
   let pos;
   const rowsOf = rows => {
-    const out = new Array(m), step = room ? rowStep(rows, ext, gap) : gap;
-    rows.forEach((row, r) => row.forEach((i, k) => { out[i] = { x: (k - (row.length - 1) / 2) * step, y: r * vgap }; }));
+    const out = new Array(m), step = room ? rowStep(rows, ext, gap) : gap, down = room ? rowStepDown(rows, ext, vgap) : vgap;
+    rows.forEach((row, r) => row.forEach((i, k) => { out[i] = { x: (k - (row.length - 1) / 2) * step, y: r * down }; }));
     return out;
   };
   const idx = G.nodes.map((_, i) => i);
@@ -1723,7 +1813,8 @@ function arrangePositions(G, shape, gap, cx, cy, room = true) {
     const cols = Math.ceil(m / 2);
     pos = rowsOf([idx.slice(0, cols), idx.slice(cols)].filter(r => r.length));
   } else if (shape === 'column') {
-    pos = idx.map(i => ({ x: 0, y: i * vgap }));
+    /* each hypothesis a row of its own (1.4.28) */
+    pos = rowsOf(idx.map(i => [i]));
   } else if (shape === 'layers') {
     /* Rows by how many transitions away from a hypothesis that starts with weight */
     const ids = G.nodes.map(n => n.id);
@@ -2200,6 +2291,8 @@ function exportTikZ(vm, layout, opts = {}) {
   /* opts.title (1.4.18): a node above the picture, wrapped as in the SVG picture */
   if (opts.title) { const b = svgBounds(vm, layout), lines = titleLines(opts.title, b.maxX - b.minX); if (lines.length) L.push(tikzTitle(lines)); }
   L.push('\\end{tikzpicture}');
+  /* characters pdflatex cannot print: a note under the "% Needs" line (1.4.28) */
+  if (!opts.inner) L.splice(1, 0, ...texCharsNote(L));
   return L.join('\n') + '\n';
 }
 /* The component graphs side by side (Fig. 2, p. 1746): one tikzpicture, one scope per panel with a name prefix so
@@ -2242,6 +2335,7 @@ function exportTikZPanels(panels, opts = {}) {
   });
   if (opts.title) { const lines = titleLines(opts.title, P.W - 2 * P.pad); if (lines.length) L.push(tikzTitle(lines)); }
   L.push('\\end{tikzpicture}');
+  if (!opts.inner) L.splice(1, 0, ...texCharsNote(L));
   const rows = Math.ceil(panels.length / cols);
   return { text: L.join('\n') + '\n', widthCm: cols * bw + (cols - 1) * gap, heightCm: rows * (bh + labelCm + 0.45) + (rows - 1) * gap, box };
 }
@@ -2328,6 +2422,8 @@ function exportBeamer(frames, title) {
      it was measured (a space there can push a long caption onto a second line) */
   frames.forEach((f, k) => L.push(`\\only<${k + 1}>{\\small ${texEscape(f.caption)}}${descShown ? '%' : ''}`));
   L.push('\\end{frame}');
+  /* characters pdflatex cannot print: a note under the "% Needs" line (1.4.28) */
+  L.splice(1, 0, ...texCharsNote(L));
   return L.join('\n') + '\n';
 }
 const xmlEsc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -2411,6 +2507,39 @@ function titleTeX(line) {
 /* A description in TikZ (1.4.21): as the title, and a few more symbols that stop pdflatex's default set-up; … as \dots */
 const DESC_TEX = { '≈': '$\\approx$', '∞': '$\\infty$', '√': '$\\surd$', '∼': '$\\sim$', '≪': '$\\ll$', '≫': '$\\gg$', '′': '$^\\prime$', '″': '$^{\\prime\\prime}$', '…': '\\dots{}' };
 function descTeX(line) { return titleTeX(line).replace(/[≈∞√∼≪≫′″…]/g, ch => DESC_TEX[ch]); }
+/* Characters pdflatex can print (1.4.28). PDFLATEX_OK: besides plain ASCII, what pdflatex prints in an article with no font
+   packages; PDFLATEX_T1: what it prints only with \usepackage[T1]{fontenc}. Both measured with pdfTeX 1.40.25 (TeX Live
+   2023) on every code point from U+00A0 to U+2BFF and samples of other scripts, one per line. Up to 1.4.27 a label,
+   description or title in Cyrillic, Chinese, Japanese or Korean, an emoji, or a symbol such as ★ or ∞ stopped pdflatex,
+   and nothing in the code said why or what to use instead. */
+const PDFLATEX_OK = /[\u00A0-\u00AA\u00AC-\u00BA\u00BC-\u00CF\u00D1-\u00DD\u00DF-\u00EF\u00F1-\u00FD\u00FF-\u0103\u0106-\u010F\u0112-\u0117\u011A-\u0125\u0128-\u012D\u0130-\u0137\u0139-\u013E\u0141-\u0148\u014C-\u0165\u0168-\u0171\u0174-\u017E\u0192\u01C4-\u01D4\u01E2-\u01E3\u01E6-\u01E9\u01F0\u01F4-\u01F5\u0218-\u021B\u0232-\u0233\u0237\u02C6-\u02C7\u02D8-\u02D9\u02DC-\u02DD\u0E3F\u1E02-\u1E03\u1E0D\u1E1E-\u1E21\u1E25\u1E30-\u1E31\u1E37\u1E43\u1E45\u1E47\u1E5B\u1E63\u1E6D\u1E8E-\u1E91\u1E9E\u1EF2-\u1EF3\u200C\u2010-\u2016\u2018-\u2019\u201C-\u201D\u2020-\u2022\u2026\u2030-\u2031\u203B\u203D\u2044\u204E\u2052\u20A1\u20A4\u20A6\u20A9\u20AB-\u20AC\u20B1\u2103\u2116-\u2117\u211E\u2120\u2122\u2126-\u2127\u212E\u2190-\u2193\u2329-\u232A\u2422-\u2423\u25E6\u25EF\u266A\u27E8-\u27E9\u3008-\u3009\uFB00-\uFB06]/;
+const PDFLATEX_T1 = /[\u00AB\u00BB\u00D0\u00DE\u00F0\u00FE\u0104-\u0105\u0110-\u0111\u0118-\u0119\u012E-\u012F\u014A-\u014B\u0172-\u0173\u01EA-\u01EB\u02DB\u201A\u201E\u2039-\u203A]/;
+/* The comment lines a picture's TeX code gets under its "% Needs" line when its text (comment lines aside) holds characters
+   pdflatex cannot print: which ones, and what to compile with. None when it holds none, so that code is as in 1.4.27.
+   lines: the code, as the list of lines (or groups of lines) it is built from */
+function texCharsNote(lines) {
+  const other = [], t1 = [], emoji = [];
+  const add = (list, g) => { if (!list.includes(g)) list.push(g); };
+  for (const line of lines.flatMap(x => String(x).split('\n'))) {
+    if (/^\s*%/.test(line) || !/[^\x00-\x7E]/.test(line)) continue;
+    for (const g of graphemes(line)) {
+      if (!/[^\x00-\x7E]/.test(g)) continue;
+      if (EMOJI_ONE.test(g)) { add(emoji, g); continue; }
+      const bad = [...g].filter(ch => ch.codePointAt(0) > 0x7E && !PDFLATEX_OK.test(ch));
+      if (bad.some(ch => !PDFLATEX_T1.test(ch))) add(other, g);
+      else if (bad.length) add(t1, g);
+    }
+  }
+  const show = list => list.slice(0, 8).join(' ') + (list.length > 8 ? ' …' : '');
+  const out = [];
+  if (other.length) {
+    out.push(`% Some text in this picture holds characters pdflatex cannot print: ${show(other)}`);
+    out.push('% Compile with XeLaTeX or LuaLaTeX instead, with \\usepackage{fontspec} and a font that has them, for example');
+    out.push('% \\setmainfont{DejaVu Sans} (Latin, Greek, Cyrillic and many symbols) or \\setmainfont{Noto Sans CJK SC} (Chinese, Japanese, Korean).');
+  } else if (t1.length) out.push(`% With pdflatex, some letters here need \\usepackage[T1]{fontenc}: ${show(t1)}`);
+  if (emoji.length) out.push(`% Emoji stop pdflatex, and XeLaTeX leaves them out with the usual fonts: replace them with words (${show(emoji)}).`);
+  return out;
+}
 function tikzTitle(lines) {
   return `\\node[anchor=south, font=\\large\\bfseries, align=center] at ([yshift=6pt]current bounding box.north) {${lines.map(titleTeX).join(' \\\\ ')}};`;
 }
