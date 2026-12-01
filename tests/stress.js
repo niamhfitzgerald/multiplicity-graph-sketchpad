@@ -4,7 +4,7 @@ if (!process.argv[2]) process.argv[2] = require('path').join(__dirname, '..', 's
 const src = fs.readFileSync(process.argv[2], 'utf8');
 const ctx = { console, performance, TextEncoder, TextDecoder, btoa, atob, setTimeout, clearTimeout };
 vm.createContext(ctx);
-vm.runInContext(src + '\nthis.__X = { Q, gKey, NODE_R, DESC_WRAP: typeof DESC_WRAP === "undefined" ? undefined : DESC_WRAP, TEMPLATES, TEMPLATE_GEN, TEST_TYPES, pnormUpper, PRIMES, GREEK, SKETCHPAD_JSON_R, ENTANGLED_TEMPLATES };', ctx);
+vm.runInContext(src + '\nthis.__X = { Q, gKey, NODE_R, DESC_WRAP: typeof DESC_WRAP === "undefined" ? undefined : DESC_WRAP, TEMPLATES, TEMPLATE_GEN, TEST_TYPES, pnormUpper, PRIMES, GREEK, SKETCHPAD_JSON_R, ENTANGLED_TEMPLATES, rStr: typeof rStr === "undefined" ? undefined : rStr };', ctx);
 const C = Object.assign({}, ctx, ctx.__X);
 const { Q } = C;
 
@@ -1519,6 +1519,302 @@ check('Room for wide hypotheses (1.4.25): every template (ordinary, entangled an
   if (C.textWidth(dak, 10) !== C.textWidth('か', 10)) return 'a decomposed dakuten adds width';
   if (C.textWidth('한국어'.normalize('NFD'), 10) !== C.textWidth('한국어', 10)) return 'decomposed Korean is wider than composed';
   if (C.descLines('あああああああああ' + dak + 'いいいいいいいいいい').some(l => /^\u3099/.test(l))) return 'a line starts with a lone dakuten';
+  return true;
+});
+
+check('R names with quotes (1.4.28): brackets, commas, # and escaped quotes inside a quoted name are part of the name, in the names box, in named weights and in the entangled gMCP import; every label the R exports write (rStr) reads back as itself (3,000 random labels); names with no quotes, brackets, # or backslashes read exactly as in 1.4.27 (a frozen copy, 3,000 random lists)', () => {
+  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  const cases = [
+    ['c("Quality of life (EORTC", "Overall survival")', ['Quality of life (EORTC', 'Overall survival']],
+    ['c("QoL)", "OS")', ['QoL)', 'OS']],
+    ['c("a\\"b", "c")', ['a"b', 'c']],
+    ['c(`H(1`, "H2")', ['H(1', 'H2']],
+    ['c("a, b", "c")', ['a, b', 'c']],
+    ['c("back\\\\slash", "H2")', ['back\\slash', 'H2']],
+    ['names <- c("H#1", "H2");', ['H#1', 'H2']]
+  ];
+  for (const [src, want] of cases) {
+    let got; try { got = C.parseNames(src); } catch (e) { got = 'error: ' + e.message; }
+    if (!same(got, want)) return `names ${src} gave ${JSON.stringify(got)}`;
+  }
+  try { C.parseNames('c("open, "b")'); return 'an open quote read without an error'; } catch (e) { if (!/quote " is not closed/.test(e.message)) return 'open quote: ' + e.message; }
+  const v = C.parseVector('c("Quality of life (EORTC" = 1/2, `x(` = 1/4, "a\\"b" = 1/4)');
+  if (!same(v.names, ['Quality of life (EORTC', 'x(', 'a"b']) || v.values.length !== 3) return 'named weights: ' + JSON.stringify(v.names);
+  const ent = 'h <- c("H#1" = 1/2, "H2 (QoL)" = 1/2) # weights, don\'t change\nm1 <- rbind("H#1" = c(0, 1), "H2 (QoL)" = c(1, 0))\nm2 <- rbind("H#1" = c(0, 1), "H2 (QoL)" = c(1, 0))\ng1 <- new("graphMCP", m = m1, weights = h)\ng2 <- new("graphMCP", m = m2, weights = h)\ngraph <- new("entangledMCP", subgraphs = list(g1, g2), weights = c(0.5, 0.5))';
+  const er = C.parseEntangledR(ent);
+  if (!same(er.names, ['H#1', 'H2 (QoL)'])) return 'entangled import names: ' + JSON.stringify(er.names);
+  /* every label the exports write reads back */
+  const pool = ['a', 'B', 'Q', 'o', 'L', ' ', '(', ')', ',', '#', '"', "'", '`', '\\', '=', ';', 'é', 'Ж', '主', '1', '.', '-', '[', ']'];
+  for (let t = 0; t < 3000; t++) {
+    const k = ri(1, 4), labels = Array.from({ length: k }, () => { let l = ''; const n = ri(1, 10); for (let i = 0; i < n; i++) l += pool[ri(0, pool.length - 1)]; return l.trim() || 'H'; });
+    const code = 'c(' + labels.map(C.rStr).join(', ') + ')';
+    let got; try { got = C.parseNames(code); } catch (e) { return `${code}: ${e.message}`; }
+    if (!same(got, labels)) return `${code} read back as ${JSON.stringify(got)}`;
+    const named = C.parseVector('c(' + labels.map(l => C.rStr(l) + ' = 1/' + k).join(', ') + ')');
+    if (!same(named.names, labels)) return `named ${JSON.stringify(labels)} read back as ${JSON.stringify(named.names)}`;
+  }
+  /* the 1.4.27 code, frozen, on names with no quotes inside, brackets, # or backslashes */
+  const old = (() => {
+    const callInner = (s, names) => { const m = new RegExp('^(' + names.join('|') + ')\\s*\\(', 'i').exec(s); if (!m) return null; let d = 0; for (let i = m[0].length - 1; i < s.length; i++) { if (s[i] === '(') d++; else if (s[i] === ')') { d--; if (d === 0) return { inner: s.slice(m[0].length, i) }; } } throw new Error('Unbalanced'); };
+    const splitArgs = s => { const out = []; let d = 0, cur = '', q = null; for (const ch of s) { if (q) { cur += ch; if (ch === q) q = null; continue; } if (ch === '"' || ch === "'") { q = ch; cur += ch; continue; } if (ch === '(') d++; if (ch === ')') d--; if (ch === ',' && d === 0) { out.push(cur); cur = ''; } else cur += ch; } if (cur.trim() !== '' || out.length) out.push(cur); return out.map(x => x.trim()).filter(x => x !== ''); };
+    const unquote = s => s.trim().replace(/^["'`]|["'`]$/g, '');
+    const stripAssign = s => s.trim().replace(/^[A-Za-z_.][\w.]*\s*<-\s*/, '').replace(/;\s*$/, '').trim();
+    return src => { const s = stripAssign(src); const call = callInner(s, ['c']); const tokens = call ? splitArgs(call.inner) : s.split(/[,\s;]+/).filter(Boolean); return tokens.map(unquote); };
+  })();
+  const plain = ['H', '1', 'O', 's', ' ', '_', '.', 'é', 'Ж', '-', '+', '/'];
+  for (let t = 0; t < 3000; t++) {
+    const k = ri(1, 6), q = ['"', "'", '`', ''][ri(0, 3)];
+    const labels = Array.from({ length: k }, () => { let l = ''; const n = ri(1, 8); for (let i = 0; i < n; i++) l += plain[ri(0, plain.length - 1)]; return l.trim() || 'H'; });
+    const srcs = [`c(${labels.map(l => q + l + q).join(', ')})`, `nm <- c(${labels.map(l => q + l + q).join(',')});`, labels.map(l => q + l.replace(/\s/g, '') + q).join(', ')];
+    for (const src of srcs) {
+      let a, b; try { a = old(src); } catch (e) { a = 'error'; } try { b = C.parseNames(src); } catch (e) { b = 'error'; }
+      if (!same(a, b)) return `${src}: 1.4.27 read ${JSON.stringify(a)}, now ${JSON.stringify(b)}`;
+    }
+  }
+  return true;
+});
+
+check('Room between rows (1.4.28): after Arrange in Two rows, Grid, Order of testing and Column (3,000 random graphs: 2 to 12 hypotheses, short and long labels, no description, one line or two lines, shown or hidden, circles and boxes, every gap), the rows are evenly spaced and the hypotheses of two neighbouring rows, shape and description, are at least 40 px apart down and at most 42; every layout where 1.4.27 already left 40 px gets exactly the 1.4.27 places (a frozen copy), and no hypothesis moves across; up to 1.4.27 rows were always 0.85 of the gap apart', () => {
+  /* frozen copy of the 1.4.27 arrangePositions(), with room */
+  const arrange27 = function (G, shape, gap, cx, cy) {
+    const m = G.nodes.length;
+    if (!m) return [];
+    const vgap = Math.round(gap * 0.85);
+    const ext = G.nodes.map(n => C.nodeExtent(n, G));
+    let pos;
+    const rowsOf = rows => {
+      const out = new Array(m), step = C.rowStep(rows, ext, gap);
+      rows.forEach((row, r) => row.forEach((i, k) => { out[i] = { x: (k - (row.length - 1) / 2) * step, y: r * vgap }; }));
+      return out;
+    };
+    const idx = G.nodes.map((_, i) => i);
+    if (shape === 'circle' && m >= 3) {
+      const ang = i => -Math.PI / 2 + 2 * Math.PI * i / m;
+      const r0 = Math.max(gap * 0.6, gap / (2 * Math.sin(Math.PI / m)));
+      const r = C.circleRadius(idx.map(i => ({ x: Math.cos(ang(i)), y: Math.sin(ang(i)) })), ext, r0);
+      pos = idx.map(i => { const a = ang(i); return { x: r * Math.cos(a), y: r * Math.sin(a) }; });
+    } else if (shape === 'circle' || shape === 'line') {
+      pos = rowsOf([idx]);
+    } else if (shape === 'grid') {
+      const cols = Math.ceil(Math.sqrt(m));
+      const rows = []; for (let i = 0; i < m; i += cols) rows.push(idx.slice(i, i + cols));
+      pos = rowsOf(rows);
+    } else if (shape === 'tworows') {
+      const cols = Math.ceil(m / 2);
+      pos = rowsOf([idx.slice(0, cols), idx.slice(cols)].filter(r => r.length));
+    } else if (shape === 'column') {
+      pos = idx.map(i => ({ x: 0, y: i * vgap }));
+    } else if (shape === 'layers') {
+      const ids = G.nodes.map(n => n.id);
+      let starts = idx.filter(i => Q.cmp(G.nodes[i].w, Q.ZERO) > 0);
+      if (!starts.length) starts = idx.filter(i => !G.edges.some(e => e.to === ids[i]));
+      if (!starts.length) starts = [0];
+      const depth = new Array(m).fill(-1);
+      const queue = [...starts];
+      starts.forEach(i => { depth[i] = 0; });
+      while (queue.length) {
+        const i = queue.shift();
+        for (const e of G.edges) {
+          if (e.from !== ids[i] || Q.isZero(e.g)) continue;
+          const j = ids.indexOf(e.to);
+          if (depth[j] < 0) { depth[j] = depth[i] + 1; queue.push(j); }
+        }
+      }
+      const maxD = Math.max(0, ...depth);
+      idx.forEach(i => { if (depth[i] < 0) depth[i] = maxD + 1; });
+      const rows = [];
+      idx.forEach(i => { (rows[depth[i]] = rows[depth[i]] || []).push(i); });
+      pos = rowsOf(rows.filter(Boolean));
+    } else pos = rowsOf([idx]);
+    const mx = pos.reduce((a, p) => a + p.x, 0) / m, my = pos.reduce((a, p) => a + p.y, 0) / m;
+    return pos.map(p => ({ x: Math.round(p.x - mx + cx), y: Math.round(p.y - my + cy) }));
+  };
+  /* the rows of a layout, top to bottom, and the least clear space down between neighbouring rows */
+  const rowsAt = pos => [...new Set(pos.map(p => p.y))].sort((a, b) => a - b);
+  const clearDown = (pos, ext) => {
+    const ys = rowsAt(pos); let least = Infinity;
+    for (let r = 1; r < ys.length; r++) {
+      const upper = pos.map((p, i) => i).filter(i => pos[i].y === ys[r - 1]), lower = pos.map((p, i) => i).filter(i => pos[i].y === ys[r]);
+      least = Math.min(least, Math.min(...lower.map(i => pos[i].y - ext[i].up)) - Math.max(...upper.map(i => pos[i].y + ext[i].down)));
+    }
+    return least;
+  };
+  const shortL = ['H1', 'OS', 'PFS', 'ORR', 'QoL'], longL = ['Overall survival in the full population', 'Progression-free survival', 'Objective response rate at week 24'];
+  const descs = ['', 'Week 52', 'Endpoint in the full population at week 52', 'Endpoint in the full population at week 52, with a much longer tail that is cut'];
+  let moved = 0, kept = 0;
+  for (let t = 0; t < 3000; t++) {
+    const m = ri(2, 12), o = randomGraphJSON(m, { zeroW: 0.4 });
+    o.nodes.forEach((n, i) => { n.label = rnd() < 0.3 ? longL[ri(0, 2)] + ' ' + (i + 1) : shortL[ri(0, 4)] + (i + 1); n.desc = descs[ri(0, 3)]; });
+    o.showDesc = rnd() < 0.7; if (rnd() < 0.3) o.shape = 'box';
+    const G = toG(o), shape = ['tworows', 'grid', 'layers', 'column'][ri(0, 3)], gap = [170, 230, 300][ri(0, 2)];
+    const ext = G.nodes.map(n => C.nodeExtent(n, G));
+    const before = arrange27(G, shape, gap, 0, 0), now = C.arrangePositions(G, shape, gap, 0, 0);
+    const where = `${m} hypotheses, ${shape} at ${gap}${G.shape === 'box' ? ', boxes' : ''}${G.showDesc ? ', descriptions shown' : ''}`;
+    if (now.some((p, i) => p.x !== before[i].x)) return `${where}: a hypothesis moved across`;
+    const ys = rowsAt(now);
+    if (ys.length !== rowsAt(before).length || now.some((p, i) => ys.indexOf(p.y) !== rowsAt(before).indexOf(before[i].y))) return `${where}: the rows changed`;
+    if (ys.some((y, r) => r > 1 && y - ys[r - 1] !== ys[1] - ys[0])) return `${where}: rows unevenly spaced (${ys.join(', ')})`;
+    if (ys.length < 2) continue;
+    const old = clearDown(before, ext), fresh = clearDown(now, ext);
+    if (old >= 40) { kept++; if (JSON.stringify(now) !== JSON.stringify(before)) return `${where}: 1.4.27 left ${old.toFixed(1)} px, but the rows moved`; continue; }
+    moved++;
+    if (!(fresh >= 40 && fresh <= 42)) return `${where}: rows ${fresh.toFixed(1)} px apart (1.4.27: ${old.toFixed(1)})`;
+  }
+  if (moved < 300 || kept < 1000) return `too few cases: ${moved} moved, ${kept} kept`;
+  return true;
+});
+
+check('Emoji in labels (1.4.28): an emoji counts 1.27 of the font size however many code points it is made of (joined, skin tone, flag, keycap, tag sequence, a pictograph such as 🕊 without U+FE0F), and a symbol from U+2600 to U+27BF drawn as text 1.0; text without them (20,000 random strings of Latin, accented, Greek, Cyrillic, Chinese, Japanese, Korean, jamo, marks, arrows, © ™ ↔ ‼) has exactly its 1.4.27 width and its circle exactly its 1.4.27 size, and arrow labels exactly their 1.4.27 width whatever they hold (a frozen copy); descriptions without them wrap and cut exactly as in 1.4.27; a description with emoji (2,000 random) never splits one when it is cut with "…" and no line is counted wider than 130 px; without Intl.Segmenter the widths are the same except that a flag counts as two emoji', () => {
+  /* frozen copy of the 1.4.27 textWidth() and descLines() */
+  const width27 = (s, size, scripts = true) => {
+    let w = 0;
+    for (const ch of String(s)) {
+      if (/[ilj.,:;|!'1 ]/.test(ch)) w += 0.32;
+      else if (/[mwMW]/.test(ch)) w += 0.86;
+      else if (/[A-Z0-9]/.test(ch)) w += 0.64;
+      else { const k = scripts && ch.codePointAt(0) >= 0x370 ? C.scriptWidth(ch) : null; w += k == null ? 0.54 : k; }
+    }
+    return w * size;
+  };
+  const lines27 = desc => {
+    const t = String(desc || '').replace(/\s+/g, ' ').trim();
+    if (!t) return [];
+    const wid = x => width27(x, 12);
+    const dropLast = y => { const z = y.replace(/[\p{M}ᅠ-ᇿ]+$/u, ''); return z.slice(0, /[\uDC00-\uDFFF]$/.test(z) ? -2 : -1); };
+    const cut = x => { let y = x; while (y && wid(y + '…') > 130) y = dropLast(y); return y.replace(/[\s,;:.]+$/, '') + '…'; };
+    const lines = [], gaps = [];
+    let cur = '';
+    for (const { text: w, gap } of C.descPieces(t)) {
+      if (cur && wid(cur + gap + w) > 130) { lines.push(cur); gaps.push(gap); cur = w; }
+      else cur = cur ? cur + gap + w : w;
+    }
+    lines.push(cur);
+    const out = lines.slice(0, 2).map(x => (wid(x) > 130 ? cut(x) : x));
+    if (lines.length > 2 && !out[1].endsWith('…')) out[1] = cut(out[1] + gaps[1] + lines[2]);
+    return out;
+  };
+  if (C.DESC_WRAP !== 130) return `DESC_WRAP is ${C.DESC_WRAP}, the frozen copy assumes 130`;
+  /* frozen copy of the 1.4.27 nodeRx() */
+  const CJK27 = /[\u2E80-\u9FFF\uF900-\uFAFF\uFE30-\uFE4F\uFF01-\uFF60\uFFE0-\uFFE6\u{20000}-\u{3FFFF}]/u, HANGUL27 = /[\u1100-\u115F\uAC00-\uD7AF]/;
+  const rx27 = label => {
+    const lp = C.labelParts(label), w = lp ? width27(lp.base, 17) + width27(lp.sub, 12) : width27(label, 15), rx = Math.max(36, w / 2 + 14);
+    if (CJK27.test(label) || HANGUL27.test(label)) return Math.max(rx, w / 2 / Math.sqrt(1 - (23 / 36) ** 2) + 4);
+    return rx <= 110 ? rx : Math.max(rx, w / 2 / Math.sqrt(1 - (19 / 36) ** 2) + 4);
+  };
+  if (C.NODE_R !== 36) return `NODE_R is ${C.NODE_R}, the frozen copy assumes 36`;
+  /* 1. the counted widths, in units of the font size */
+  const fam = '👨‍👩‍👧', scot = '🏴󠁧󠁢󠁳󠁣󠁴󠁿';
+  const cases = [['😀', 1.27], ['😀'.repeat(8), 8 * 1.27], [fam + fam, 2 * 1.27], ['👍🏽'.repeat(3), 3 * 1.27], ['🇬🇧🇫🇷🇩🇪', 3 * 1.27], ['1️⃣2️⃣3️⃣', 3 * 1.27], ['#️⃣', 1.27], [scot, 1.27],
+    ['★✓♥☀', 4], ['♥️', 1.27], ['✓️', 1], ['☀︎', 1], ['✅', 1.27], ['⭐', 1.27], ['☝🏽', 1.27], ['☝', 1], ['🕊', 1.27], ['🕊'.repeat(8), 8 * 1.27], ['🌡️', 1.27], ['© ™ ↔ ‼', width27('© ™ ↔ ‼', 1)], ['OS 🫀', width27('OS ', 1) + 1.27], ['Dose 1 ✅', width27('Dose 1 ', 1) + 1.27]];
+  /* a wide label of emoji keeps its top corners inside (the 19 px rule at any width) */
+  if (!(C.nodeRx('😀'.repeat(8)) >= 8 * 1.27 * 15 / 2 / Math.sqrt(1 - (19 / 36) ** 2) + 4 - 1e-9)) return `eight emoji get a circle of half-width ${C.nodeRx('😀'.repeat(8)).toFixed(1)}`;
+  for (const [s, u] of cases) if (!near(C.textWidth(s, 15), u * 15, 1e-9)) return `"${s}" counts ${(C.textWidth(s, 15) / 15).toFixed(3)} of the font size, not ${u.toFixed(3)}`;
+  /* 2. text without emoji or such symbols, and arrow labels */
+  const pool = ['a', 'e', 'i', 'm', 'W', 'Q', '1', '7', ' ', ' ', ' ', ',', '.', '(', ')', '-', 'é', 'ß', 'Ł', 'é', 'α', 'Ω', 'ж', 'Я', '总', '生', '存', 'の', 'が', '한', '각', '←', '→', '≤', '€', '©', '™', '↔', '‼', '‍', '️', '「', '。'];
+  /* ☝🏽 and ✌🏽: without the skin tone the hand is a symbol drawn as text, so a cut a code point at a time could stop there */
+  const emo = ['😀', fam, '👍🏽', '🇬🇧', '1️⃣', '★', '✓', '♥️', '✅', scot, '🫀', '☝🏽', '✌🏽', '🕊'];
+  for (let t = 0; t < 20000; t++) {
+    const n = ri(1, 40); let s = ''; for (let k = 0; k < n; k++) s += pool[ri(0, pool.length - 1)];
+    /* ©, ™, ↔ or ‼ followed by U+FE0F asks for the emoji form, so it is an emoji */
+    while (/[©™↔‼]\uFE0F/.test(s)) s = s.replace(/([©™↔‼])\uFE0F/g, '$1');
+    if (C.textWidth(s, 15) !== width27(s, 15)) return `"${s}": ${C.textWidth(s, 15)}, in 1.4.27 ${width27(s, 15)}`;
+    if (C.textWidth(s, 12.5, false) !== width27(s, 12.5, false)) return `"${s}" as an arrow label moved`;
+    if (C.nodeRx(s) !== rx27(s)) return `the circle round "${s}" is ${C.nodeRx(s)} wide, in 1.4.27 ${rx27(s)}`;
+    const h = 'H' + ri(1, 99); if (C.nodeRx(h) !== rx27(h)) return `the circle round "${h}" changed`;
+    const se = s + emo[ri(0, emo.length - 1)] + s;
+    if (C.textWidth(se, 12.5, false) !== width27(se, 12.5, false)) return `"${se}" as an arrow label moved`;
+    if (JSON.stringify(C.descLines(s)) !== JSON.stringify(lines27(s))) return `the description "${s}" wraps as ${JSON.stringify(C.descLines(s))}, in 1.4.27 ${JSON.stringify(lines27(s))}`;
+  }
+  /* 3. descriptions with emoji */
+  const words = ['Overall', 'survival', 'in', 'the', 'full', 'population', 'at', 'week', '52', 'OS', '总生存期'];
+  for (let t = 0; t < 2000; t++) {
+    const n = ri(1, 24), parts = [];
+    for (let k = 0; k < n; k++) { const r = rnd(); parts.push(r < 0.4 ? words[ri(0, words.length - 1)] : r < 0.7 ? emo[ri(0, emo.length - 1)] : Array.from({ length: ri(2, 12) }, () => emo[ri(0, emo.length - 1)]).join('')); }
+    const d = parts.join(' '), lines = C.descLines(d), whole = new Set(C.graphemes(d));
+    if (!lines.length || lines.length > 2) return `"${d}": ${lines.length} lines`;
+    for (const l of lines) {
+      if (!(C.textWidth(l, 12) <= 130 + 1e-9)) return `"${d}": the line "${l}" counts ${C.textWidth(l, 12).toFixed(1)} px`;
+      const bad = C.graphemes(l.replace(/…$/, '')).filter(g => g !== ' ' && !whole.has(g));
+      if (bad.length) return `"${d}": the line "${l}" holds a split character (${JSON.stringify(bad[0])})`;
+    }
+  }
+  /* the lines of a description are kept, and a caller changing the list it gets back does not change them */
+  { const d = 'Overall survival 😀 in the full population at week 52 with more words', a = C.descLines(d), b0 = JSON.stringify(a); a.push('x'); a[0] = 'y'; if (JSON.stringify(C.descLines(d)) !== b0) return 'a changed list of description lines came back'; }
+  /* 4. without Intl.Segmenter */
+  const ctx2 = { console };
+  vm.createContext(ctx2);
+  vm.runInContext('delete Intl.Segmenter', ctx2);
+  vm.runInContext(src + '\nthis.__W = textWidth;', ctx2);
+  const old = [['😀', 1], [fam, 1], ['👍🏽', 1], ['1️⃣', 1], ['♥️', 1], [scot, 1], ['★✓', 2 / 1.27], ['🇬🇧', 2]];
+  for (const [s, k] of old) if (!near(ctx2.__W(s, 10), k * 12.7, 1e-9)) return `without Intl.Segmenter "${s}" counts ${ctx2.__W(s, 10).toFixed(2)} at 10 px, not ${(k * 12.7).toFixed(2)}`;
+  return true;
+});
+
+check('TeX note (1.4.28): the TikZ code (one picture, panels side by side) and the beamer frame get comment lines right under the "% Needs" line exactly when their text holds characters pdflatex cannot print with its default set-up (measured with pdfTeX 1.40.25): three lines naming them and XeLaTeX or LuaLaTeX with fontspec and a font, one line for letters that need only \\usepackage[T1]{fontenc}, one for emoji; comment lines do not count; every template\'s code has none, nor have 2,000 random labels of characters pdflatex prints; up to 1.4.27 nothing in the code said why pdflatex stopped', () => {
+  if (typeof C.texCharsNote !== 'function') return 'no texCharsNote(): the TikZ and beamer code never says which characters stop pdflatex';
+  const note = lines => C.texCharsNote(lines);
+  const xe = n => n.length === 3 && /pdflatex cannot print/.test(n[0]) && /XeLaTeX or LuaLaTeX/.test(n[1]) && /fontspec/.test(n[1]) && /DejaVu Sans/.test(n[2]) && /Noto Sans CJK SC/.test(n[2]);
+  /* 1. single characters and mixes */
+  const fine = 'é ß Ł ő – — ‘ ’ “ ” … • € ‰ ° × ± → ™ ½ Ș © ¿ ñ ç ø å æ œ Ž ğ ı † ‡ ¶ § ← ↑ ↓ ﬁ';
+  if (note(['\\node {' + fine + '};']).length) return `"${fine}" gets a note: ${note(['\\node {' + fine + '};'])[0]}`;
+  for (const ch of ['ą', 'ę', '«', '»', 'Þ', 'ð', '„']) { const n = note([`\\node {Name ${ch}};`]); if (!(n.length === 1 && /usepackage\[T1\]\{fontenc\}/.test(n[0]) && n[0].endsWith(ch))) return `"${ch}": ${JSON.stringify(n)}`; }
+  for (const ch of ['Ж', 'я', '总', 'の', '한', 'א', 'ب', 'ก', 'क', '≤', '★', '✓', '∞', '−', '√', 'é']) { const n = note([`\\node {X ${ch}};`]); if (!xe(n) || !n[0].endsWith(': ' + ch)) return `"${ch}": ${JSON.stringify(n)}`; }
+  for (const e of ['😀', '👨‍👩‍👧', '1️⃣', '🇬🇧', '♥️', '👍🏽']) { const n = note([`\\node {OS ${e}};`]); if (!(n.length === 1 && /^% Emoji stop pdflatex/.test(n[0]) && n[0].includes('(' + e + ')'))) return `"${e}": ${JSON.stringify(n)}`; }
+  { const n = note(['\\node {ą Ж};']); if (!xe(n) || /ą/.test(n[0])) return `"ą Ж": ${JSON.stringify(n)}`; }
+  { const n = note(['\\node {Ж 😀};']); if (!(n.length === 4 && xe(n.slice(0, 3)) && /Emoji/.test(n[3]))) return `"Ж 😀": ${JSON.stringify(n)}`; }
+  if (note(['% Общая выживаемость 😀', '  % ★', '\\node {H1}; % ą']).length !== 1) return 'a comment counted (or a code line with a trailing comment did not)';
+  { const n = note(['\\node {абвгдеёжзий};']); if (!n[0].endsWith('а б в г д е ё ж …')) return `nine Cyrillic letters listed as ${n[0]}`; }
+  /* 2. the exports */
+  const vmOf = Gx => ({ nodes: Gx.nodes.map(n => Object.assign({ id: n.id, label: n.label, x: n.x, y: n.y }, C.nodeLook(n, Gx), { w: n.w, p: n.p, rejected: false, group: n.group || '', color: n.color || '' })), edges: Gx.edges.map(e => ({ from: e.from, to: e.to, g: e.g, bend: e.bend, text: Q.exact(e.g) })) });
+  const tikzOf = (labels, opts = {}, desc) => { const o = C.templateJSON('bretz'); labels.forEach((l, i) => { o.nodes[i].label = l; if (desc) o.nodes[i].desc = desc; }); if (desc) o.showDesc = true; const Gx = toG(o), v = vmOf(Gx); return C.exportTikZ(v, C.layoutEdges(v), opts).split('\n'); };
+  const head = (L, what) => /^% Needs/.test(L[0]) ? '' : `${what}: the first line is ${L[0]}`;
+  let L = tikzOf(['Общая выживаемость']);
+  if (head(L, 'Cyrillic label') || !xe(L.slice(1, 4)) || !/^\\begin\{tikzpicture\}/.test(L[4])) return `Cyrillic label: ${L.slice(0, 5).join(' | ')}`;
+  L = tikzOf(['Zażółć gęślą']);
+  if (head(L, 'Polish label') || !/fontenc/.test(L[1]) || !/^\\begin\{tikzpicture\}/.test(L[2])) return `Polish label: ${L.slice(0, 3).join(' | ')}`;
+  L = tikzOf(['H1'], { title: '主要终点' });
+  if (!xe(L.slice(1, 4)) || !/主 要 终 点/.test(L[1])) return `Chinese title: ${L.slice(0, 4).join(' | ')}`;
+  L = tikzOf(['H1'], {}, 'Endpoint 😀 at week 52');
+  if (!/^% Emoji stop pdflatex/.test(L[1])) return `emoji in a description: ${L.slice(0, 3).join(' | ')}`;
+  L = tikzOf(['H1'], { title: 'Primary – week 52, p ≤ 0.025' }, 'p ≤ 0.025 ≈ 1/40, ∞ … √2');
+  if (!/^\\begin\{tikzpicture\}/.test(L[1])) return `≤ ≈ ∞ … √ (written as LaTeX maths) got a note: ${L[1]}`;
+  { /* beamer: a label and the frame title */
+    const o = C.templateJSON('bretz'); o.nodes[0].label = 'Ж'; const Gx = toG(o), v = vmOf(Gx);
+    const B = C.exportBeamer([{ vm: v, layout: C.layoutEdges(v), caption: 'start', alpha: 0.025 }], 'Title').split('\n');
+    if (!/^% Needs in the preamble/.test(B[0]) || !xe(B.slice(1, 4)) || !/^% One overlay per step/.test(B[4])) return `beamer, Cyrillic label: ${B.slice(0, 5).join(' | ')}`;
+    const v0 = vmOf(toG(C.templateJSON('bretz'))), B2 = C.exportBeamer([{ vm: v0, layout: C.layoutEdges(v0), caption: 'start', alpha: 0.025 }], '★ results').split('\n');
+    if (!xe(B2.slice(1, 4)) || !/: ★$/.test(B2[1])) return `beamer, ★ in the frame title: ${B2.slice(0, 4).join(' | ')}`;
+  }
+  { /* panels side by side, with and without the comment line */
+    const fq = q => Q.fmt(q), j = C.entangledTemplateJSON(Object.keys(C.ENTANGLED_TEMPLATES)[0]); j.nodes[0].label = 'Ж';
+    const Ge = C.deserializeGraph(j, false, 1).G, panels = C.componentPanels(Ge, null, null, fq);
+    for (const opts of [{}, { comment: '% A comment.' }]) {
+      const P = C.exportTikZPanels(panels, opts).text.split('\n');
+      if (!/^% Needs/.test(P[0]) || !xe(P.slice(1, 4)) || (opts.comment ? P[4] !== '% A comment.' : !/^% The component graphs/.test(P[4]))) return `panels${opts.comment ? ' with a comment' : ''}: ${P.slice(0, 5).join(' | ')}`;
+    }
+  }
+  /* 3. every template, ordinary and entangled, TikZ and beamer: no note */
+  const fq = q => Q.fmt(q);
+  for (const k of Object.keys(C.TEMPLATES)) {
+    const v = vmOf(toG(C.templateJSON(k))), lay = C.layoutEdges(v);
+    const T = C.exportTikZ(v, lay, { title: 'Primary and secondary endpoints – week 52' }).split('\n'), B = C.exportBeamer([{ vm: v, layout: lay, caption: 'Rejected H1: p = 0.004 ≤ 0.0125.', alpha: 0.025 }], 'Graphical multiple testing procedure').split('\n');
+    if (!/^\\begin\{tikzpicture\}/.test(T[1]) || !/^% One overlay/.test(B[1])) return `template ${k} got a note: ${T[1]} | ${B[1]}`;
+  }
+  for (const k of Object.keys(C.ENTANGLED_TEMPLATES)) {
+    const P = C.exportTikZPanels(C.componentPanels(C.deserializeGraph(C.entangledTemplateJSON(k), false, 1).G, null, null, fq)).text.split('\n');
+    if (P.slice(1).some(l => /pdflatex cannot print|fontenc|^% Emoji/.test(l))) return `entangled template ${k} got a note`;
+  }
+  /* 4. random labels of characters pdflatex prints, and one it does not */
+  const pool = [...'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 ()-+=/.,:;!?\'"*@'].concat([...'éèêëàâäçñöüßøåæœŁłőűŠšŽžğıİ–—‘’“”…•€£¥°±×÷½¼¾²³©®™§¶†‡←→↑↓']);
+  const odd = ['Ж', '总', '★', '∞', 'ą', '😀'];
+  for (let t = 0; t < 2000; t++) {
+    const lab = Array.from({ length: ri(1, 30) }, () => pool[ri(0, pool.length - 1)]).join('').trim() || 'H';
+    const T = tikzOf([lab]);
+    if (!/^\\begin\{tikzpicture\}/.test(T[1])) return `label "${lab}" got a note: ${T[1]}`;
+    const ch = odd[t % odd.length], k = ri(0, lab.length), lab2 = lab.slice(0, k) + ch + lab.slice(k);
+    const T2 = tikzOf([lab2]);
+    if (!/^% (Some text|With pdflatex|Emoji)/.test(T2[1]) || !T2[1].includes(ch)) return `label "${lab2}": ${T2[1]}`;
+  }
   return true;
 });
 

@@ -4234,7 +4234,7 @@ async function step(name, fn) {
     if (out) return out;
   });
 
-  await step('Room for wide hypotheses (1.4.25): after Arrange in every shape at every gap, and after Import from R and the default-graph text with long names (in two rows and on a circle), no two hypotheses (shape and description) overlap, two in the same row are at least 40 px apart, and on a circle or after an import every two are 40 px apart across or down (the rows\' vertical spacing is as in 1.4.24); every template, ordinary and entangled, in circles and boxes, arranges exactly as with the 1.4.24 spacing, and an import of 1 to 40 hypotheses with no names or short names lands in the 1.4.24 places (a frozen copy of the 1.4.24 code); up to 1.4.24 the gap did not depend on how wide the hypotheses were', async () => {
+  await step('Room for wide hypotheses (1.4.25): after Arrange in every shape at every gap, and after Import from R and the default-graph text with long names (in two rows and on a circle), no two hypotheses (shape and description) overlap, two in the same row are at least 40 px apart, and on a circle or after an import every two are 40 px apart across or down (the space between rows: check "Room between rows (1.4.28)"); every template, ordinary and entangled, in circles and boxes, arranges exactly as with the 1.4.24 spacing, and an import of 1 to 40 hypotheses with no names or short names lands in the 1.4.24 places (a frozen copy of the 1.4.24 code); up to 1.4.24 the gap did not depend on how wide the hypotheses were', async () => {
     const ctx = await b.newContext({ viewport: { width: 1400, height: 900 }, reducedMotion: 'reduce' });
     ctx.setDefaultTimeout(8000);
     let out = '';
@@ -4447,6 +4447,118 @@ async function step(name, fn) {
         judge(`${at}, then scrolled down to it`, await look(p));
       } finally { await c.close(); }
     }
+    if (out) return out;
+  });
+
+  /* 1.4.28: room between rows. Up to 1.4.27 rows were always 0.85 of the gap apart, and at Compact a two-line description
+     under a circle came 37 px from the next row in Two rows, Grid and Column, and 38 px in Order of testing */
+  await step('Room between rows (1.4.28): after Arrange in Two rows, Grid, Order of testing and Column, at Compact, Normal and Wide, with two-line descriptions under every circle, under the first two circles only, and inside boxes, two neighbouring rows (shape and description, measured on the drawing) are at least 40 px apart down and the rows are evenly spaced; where 1.4.27 already left the room (boxes, Normal, Wide, descriptions hidden) the rows are 0.85 of the gap apart, as in 1.4.27; up to 1.4.27 descriptions under circles came 37 px from the next row at Compact', async () => {
+    const ctx = await b.newContext({ viewport: { width: 1400, height: 900 }, reducedMotion: 'reduce' });
+    ctx.setDefaultTimeout(8000);
+    let out = '';
+    try {
+      const p2 = await ctx.newPage();
+      p2.on('pageerror', e => errors.push('pageerror (rows): ' + e.message));
+      await p2.goto(FILE); await p2.waitForTimeout(700);
+      const two = 'Endpoint in the full population at week 52';
+      const looks = [
+        ['circles, two-line descriptions under every one', Array(6).fill(two), false, true],
+        ['circles, two-line descriptions under the first two only', [two, two, '', '', '', ''], false, true],
+        ['boxes, two-line descriptions', Array(6).fill(two), true, true],
+        ['circles, descriptions hidden', Array(6).fill(two), false, false]
+      ];
+      const gaps = await p2.evaluate(() => GAPS);
+      for (const [look, descs, box, shown] of looks) {
+        await p2.evaluate(([descs, box, shown]) => {
+          const o = templateJSON('holm');
+          o.nodes = descs.map((d, i) => ({ id: String(i), label: 'H' + (i + 1), weight: i < 2 ? '1/2' : '0', x: i * 30, y: 0, p: '', group: '', desc: d }));
+          o.edges = [['0', '2'], ['1', '3'], ['2', '4'], ['3', '5']].map(([a, c]) => ({ from: a, to: c, weight: '1', bend: null }));
+          if (box) o.shape = 'box'; o.showDesc = shown;
+          loadGraph(o); setTab('graph');
+        }, [descs, box, shown]);
+        for (const gapName of Object.keys(gaps)) for (const arr of ['tworows', 'grid', 'layers', 'column']) {
+          await p2.evaluate(([g, a]) => { setGap(g); arrangeAs(a); }, [gapName, arr]); await p2.waitForTimeout(60);
+          const r = await p2.evaluate(() => {
+            const bx = G.nodes.map(n => { const g = document.querySelector(`#world [data-node="${n.id}"]`); const parts = [...g.querySelectorAll('.node-body, .ndesc')].map(e => e.getBBox()); return { y: n.y, y0: n.y + Math.min(...parts.map(q => q.y)), y1: n.y + Math.max(...parts.map(q => q.y + q.height)) }; });
+            const ys = [...new Set(bx.map(q => q.y))].sort((a, c) => a - c);
+            let least = Infinity;
+            for (let k = 1; k < ys.length; k++) least = Math.min(least, Math.min(...bx.filter(q => q.y === ys[k]).map(q => q.y0)) - Math.max(...bx.filter(q => q.y === ys[k - 1]).map(q => q.y1)));
+            return { steps: ys.slice(1).map((y, k) => y - ys[k]), least };
+          });
+          const where = `Arrange ${arr}, ${gapName}, ${look}`;
+          if (r.steps.length < 1) { out += `${where}: only one row. `; continue; }
+          if (r.steps.some(d => d !== r.steps[0])) out += `${where}: rows unevenly spaced (${r.steps.join(', ')}). `;
+          if (!(r.least >= 39.5)) out += `${where}: neighbouring rows are ${r.least.toFixed(1)} px apart. `;
+          const keep = box || !shown || gapName !== 'compact', vgap = Math.round(gaps[gapName] * 0.85);
+          if (keep && r.steps[0] !== vgap) out += `${where}: rows ${r.steps[0]} px apart, not ${vgap} as in 1.4.27. `;
+          if (!keep && !(r.steps[0] > vgap)) out += `${where}: rows still ${r.steps[0]} px apart. `;
+        }
+      }
+    } finally { await ctx.close(); }
+    if (out) return out;
+  });
+
+  /* 1.4.28: emoji in labels. Up to 1.4.27 each code point counted as an average letter (0.54 of the font size) where an
+     emoji is drawn 1.25 to 1.27: eight emoji were drawn 150 px wide in a 93 px circle, and a joined family counted 81 px
+     for 38 px drawn */
+  await step('Emoji in labels (1.4.28): labels of emoji (plain, joined, with a skin tone, flags, keycaps, pictographs such as 🕊) and of symbols such as ★ ✓ ♥ ☀ fit inside their circle and their box with at least 4 px each side, on the drawing and in the SVG picture, a circle\'s top corners inside the ellipse, and a label of joined emoji, skin tones, flags or keycaps gets the circle of the same number of plain emoji; a description with emoji keeps every emoji whole, on lines no wider than 130 px, and a longer one is cut with "…" after a whole emoji; up to 1.4.27 eight emoji ran 57 px past their circle', async () => {
+    const ctx = await b.newContext({ viewport: { width: 1400, height: 900 } });
+    ctx.setDefaultTimeout(8000);
+    let out = '';
+    try {
+      const p2 = await ctx.newPage();
+      p2.on('pageerror', e => errors.push('pageerror (emoji labels): ' + e.message));
+      await p2.goto(FILE); await p2.waitForTimeout(700);
+      const labels = ['😀😀😀😀', '😀😀😀😀😀😀😀😀', 'OS 🫀', '👍🏽👍🏽👍🏽', '🇬🇧🇫🇷🇩🇪', '👨‍👩‍👧👨‍👩‍👧', '1️⃣2️⃣3️⃣', '★✓♥☀', 'Dose 1 ✅', '☝🏽✌🏽', '😀😀😀', '😀😀', '🕊🕊🕊🕊🕊🕊🕊🕊'];
+      for (const shape of ['circle', 'box']) {
+        const r = await p2.evaluate(([labels, shape]) => {
+          const o = templateJSON('holm');
+          o.nodes = labels.map((l, i) => ({ id: String(i), label: l, weight: i ? '0' : '1', x: (i % 2) * 420, y: Math.floor(i / 2) * 150, p: '', group: '' })); o.edges = [];
+          if (shape === 'box') o.shape = 'box';
+          loadGraph(o);
+          const corner = (t, cx, cy, rx, ry) => Math.max(...[t.x, t.x + t.width].map(x => ((x - cx) / rx) ** 2 + ((t.y - cy) / ry) ** 2));
+          const drawn = [...document.querySelectorAll('#world [data-node]')].map(g => { const t = g.querySelector('.nlabel').getBBox(), e = g.querySelector('.node-body').getBBox(); return [t.width, e.width, corner(t, e.x + e.width / 2, e.y + e.height / 2, e.width / 2, e.height / 2)]; });
+          showExport('svg');
+          const host = document.createElement('div'); host.innerHTML = exportPayload; document.body.appendChild(host);
+          const pic = [...host.querySelectorAll('text[font-weight="700"]')].map((t, i) => { const tb = t.getBBox(), e = host.querySelectorAll('ellipse, rect[rx="8"]')[i]; if (!e) return [tb.width, 0, 9]; const eb = e.getBBox(); return [tb.width, eb.width, corner(tb, eb.x + eb.width / 2, eb.y + eb.height / 2, eb.width / 2, eb.height / 2)]; });
+          host.remove();
+          return { drawn, pic };
+        }, [labels, shape]);
+        for (const [where, list] of [['drawing', r.drawn], ['picture', r.pic]]) {
+          if (list.length !== labels.length) { out += `${shape}, ${where}: ${list.length} labels found. `; continue; }
+          list.forEach(([tw, sw, cn], i) => {
+            if (!(tw + 8 <= sw)) out += `${shape}, ${where}: "${labels[i]}" is ${tw.toFixed(0)} px in a shape ${sw.toFixed(0)} px wide. `;
+            if (shape === 'circle' && !(cn <= 1)) out += `${shape}, ${where}: a top corner of "${labels[i]}" is outside the ellipse (${cn.toFixed(3)}). `;
+          });
+          /* an emoji made of several code points gets the circle of one plain emoji: three with a skin tone, three flags and
+             three keycaps that of three plain emoji, two joined families that of two (how wide an emoji is drawn depends on
+             the browser and its fonts: 1.04 to 1.27 of the font size) */
+          if (shape === 'circle' && where === 'drawing') for (const [i, j] of [[3, 10], [4, 10], [6, 10], [5, 11]]) if (!(Math.abs(list[i][1] - list[j][1]) < 0.5)) out += `circle: "${labels[i]}" is in a circle ${list[i][1].toFixed(0)} px wide, "${labels[j]}" in one ${list[j][1].toFixed(0)} px wide. `;
+        }
+      }
+      const descs = ['OS 👨‍👩‍👧 ☝🏽 in the full population 🇬🇧', 'Overall survival 👨‍👩‍👧 ☝🏽 in the full population 🇬🇧 and quality of life ✅ at week 52 😀😀😀😀😀😀😀😀😀😀 with more words'];
+      for (const shape of ['circle', 'box']) {
+        const d = await p2.evaluate(([descs, shape]) => {
+          const o = templateJSON('holm');
+          o.nodes = descs.map((t, i) => ({ id: String(i), label: 'H' + (i + 1), weight: i ? '0' : '1', x: i * 420, y: 0, p: '', group: '', desc: t })); o.edges = [];
+          o.showDesc = true; if (shape === 'box') o.shape = 'box';
+          loadGraph(o);
+          const seg = s => Array.from(new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(s), x => x.segment);
+          return [...document.querySelectorAll('#world [data-node]')].map((g, i) => { const e = g.querySelector('.node-body').getBBox(), whole = new Set(seg(descs[i])); return { body: [e.x, e.x + e.width], lines: [...g.querySelectorAll('.ndesc')].map(t => { const b = t.getBBox(); return [t.textContent, b.width, b.x, b.x + b.width, seg(t.textContent.replace(/…$/, '')).filter(c => c !== ' ' && !whole.has(c))]; }) }; });
+        }, [descs, shape]);
+        if (d.length !== 2) { out += `${shape}: ${d.length} hypotheses with descriptions. `; continue; }
+        d.forEach((n, i) => {
+          if (!n.lines.length || n.lines.length > 2) out += `${shape}: description ${i + 1} has ${n.lines.length} lines. `;
+          for (const [txt, w, x0, x1, split] of n.lines) {
+            if (!(w <= 132)) out += `${shape}: the line "${txt}" is ${w.toFixed(0)} px wide (wrap at 130). `;
+            if (split.length) out += `${shape}: the line "${txt}" holds a split character (${JSON.stringify(split[0])}). `;
+            if (shape === 'box' && !(x0 >= n.body[0] + 4 && x1 <= n.body[1] - 4)) out += `${shape}: the line "${txt}" is not inside its box. `;
+          }
+        });
+        if (d[0].lines.map(l => l[0]).join(' ') !== descs[0]) out += `${shape}: the short description changed (${d[0].lines.map(l => l[0]).join(' | ')}). `;
+        if (!d[1].lines.length || !d[1].lines[d[1].lines.length - 1][0].endsWith('…')) out += `${shape}: the long description is not cut with "…". `;
+      }
+    } finally { await ctx.close(); }
     if (out) return out;
   });
 
