@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.4.28 (2026-12-01)
+
+Four points the 1.4.25 review left. No test result, weight or level the app shows has changed.
+
+- Import from R: a name in quotes may hold brackets, commas, `#` and escaped quotes, as R allows. Up to 1.4.27, `c("Quality of life (EORTC", "OS")` gave "Unbalanced brackets", `c("QoL)", "OS")` read as one name, `c("a\"b", "c")` ran the two names together, and a `#` in a quoted name in gMCP code was taken as the start of a comment. An unclosed quote now says so. Names without quotes inside, brackets, `#` or backslashes read as before.
+- Arrange: rows move apart where they would be less than 40 px apart, as neighbours in a row already do. Up to 1.4.27, two-line descriptions under circles at Compact came 37 px from the next row (Two rows, Grid, Order of testing and Column). Every other layout keeps its places.
+- Emoji and symbols in labels: an emoji is given the room it is drawn in, however many parts it is made of, and symbols such as ★ ✓ ♥ ☀ a little more. Up to 1.4.27 eight emoji ran 57 px past their circle, and two joined family emoji got a circle 109 px wide for a 38 px label. A description cut with "…" no longer splits an emoji. Labels without emoji or such symbols keep their size.
+- TikZ and beamer: when a label, description or title holds characters pdflatex cannot print, comment lines under the first line name them and say what to compile with. Up to 1.4.27 pdflatex stopped with no hint in the code. Code that needs no such note is as before.
+- Tests: 2 new browser checks (100 and 101) and 4 new stress checks (65 to 68). Self-tests: 164.
+
 ## 1.4.27 (2026-11-30)
 
 The Arrange menu fits inside the drawing. No result the app shows has changed.
