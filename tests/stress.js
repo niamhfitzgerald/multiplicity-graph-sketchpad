@@ -4,7 +4,7 @@ if (!process.argv[2]) process.argv[2] = require('path').join(__dirname, '..', 's
 const src = fs.readFileSync(process.argv[2], 'utf8');
 const ctx = { console, performance, TextEncoder, TextDecoder, btoa, atob, setTimeout, clearTimeout };
 vm.createContext(ctx);
-vm.runInContext(src + '\nthis.__X = { Q, gKey, NODE_R, DESC_WRAP: typeof DESC_WRAP === "undefined" ? undefined : DESC_WRAP, TEMPLATES, TEMPLATE_GEN, TEST_TYPES, pnormUpper, PRIMES, GREEK, SKETCHPAD_JSON_R, ENTANGLED_TEMPLATES, rStr: typeof rStr === "undefined" ? undefined : rStr };', ctx);
+vm.runInContext(src + '\nthis.__X = { Q, gKey, NODE_R, DESC_WRAP: typeof DESC_WRAP === "undefined" ? undefined : DESC_WRAP, IMPORT_W: typeof IMPORT_W === "undefined" ? undefined : IMPORT_W, IMPORT_G: typeof IMPORT_G === "undefined" ? undefined : IMPORT_G, IMPORT_NAMES: typeof IMPORT_NAMES === "undefined" ? undefined : IMPORT_NAMES, SYMBOL_WIDE: typeof SYMBOL_WIDE === "undefined" ? undefined : SYMBOL_WIDE, TEMPLATES, TEMPLATE_GEN, TEST_TYPES, pnormUpper, PRIMES, GREEK, SKETCHPAD_JSON_R, ENTANGLED_TEMPLATES, rStr: typeof rStr === "undefined" ? undefined : rStr };', ctx);
 const C = Object.assign({}, ctx, ctx.__X);
 const { Q } = C;
 
@@ -1664,7 +1664,7 @@ check('Room between rows (1.4.28): after Arrange in Two rows, Grid, Order of tes
   return true;
 });
 
-check('Emoji in labels (1.4.28): an emoji counts 1.27 of the font size however many code points it is made of (joined, skin tone, flag, keycap, tag sequence, a pictograph such as 🕊 without U+FE0F), and a symbol from U+2600 to U+27BF drawn as text 1.0; text without them (20,000 random strings of Latin, accented, Greek, Cyrillic, Chinese, Japanese, Korean, jamo, marks, arrows, © ™ ↔ ‼) has exactly its 1.4.27 width and its circle exactly its 1.4.27 size, and arrow labels exactly their 1.4.27 width whatever they hold (a frozen copy); descriptions without them wrap and cut exactly as in 1.4.27; a description with emoji (2,000 random) never splits one when it is cut with "…" and no line is counted wider than 130 px; without Intl.Segmenter the widths are the same except that a flag counts as two emoji', () => {
+check('Emoji in labels (1.4.28): an emoji counts 1.27 of the font size however many code points it is made of (joined, skin tone, flag, keycap, tag sequence, a pictograph such as 🕊 without U+FE0F), and a symbol from U+2600 to U+27BF drawn as text 1.0 (from 1.4.29, 39 of them their wider drawn width); text without them (20,000 random strings of Latin, accented, Greek, Cyrillic, Chinese, Japanese, Korean, jamo, marks, arrows, © ™ ↔ ‼) has exactly its 1.4.27 width and its circle exactly its 1.4.27 size, and arrow labels exactly their 1.4.27 width whatever they hold (a frozen copy); descriptions without them wrap and cut exactly as in 1.4.27; a description with emoji (2,000 random) never splits one when it is cut with "…" and no line is counted wider than 130 px; without Intl.Segmenter the widths are the same except that a flag counts as two emoji', () => {
   /* frozen copy of the 1.4.27 textWidth() and descLines() */
   const width27 = (s, size, scripts = true) => {
     let w = 0;
@@ -1705,7 +1705,8 @@ check('Emoji in labels (1.4.28): an emoji counts 1.27 of the font size however m
   /* 1. the counted widths, in units of the font size */
   const fam = '👨‍👩‍👧', scot = '🏴󠁧󠁢󠁳󠁣󠁴󠁿';
   const cases = [['😀', 1.27], ['😀'.repeat(8), 8 * 1.27], [fam + fam, 2 * 1.27], ['👍🏽'.repeat(3), 3 * 1.27], ['🇬🇧🇫🇷🇩🇪', 3 * 1.27], ['1️⃣2️⃣3️⃣', 3 * 1.27], ['#️⃣', 1.27], [scot, 1.27],
-    ['★✓♥☀', 4], ['♥️', 1.27], ['✓️', 1], ['☀︎', 1], ['✅', 1.27], ['⭐', 1.27], ['☝🏽', 1.27], ['☝', 1], ['🕊', 1.27], ['🕊'.repeat(8), 8 * 1.27], ['🌡️', 1.27], ['© ™ ↔ ‼', width27('© ™ ↔ ‼', 1)], ['OS 🫀', width27('OS ', 1) + 1.27], ['Dose 1 ✅', width27('Dose 1 ', 1) + 1.27]];
+    /* 1.4.29: ★ ♥ ☀ ☝ are drawn wider than 1.0 and count their drawn width (SYMBOL_WIDE); ✓ stays 1.0 */
+    ['★✓♥☀', 1.05 + 1 + 1.03 + 1.07], ['♥️', 1.27], ['✓️', 1], ['☀︎', 1.07], ['✅', 1.27], ['⭐', 1.27], ['☝🏽', 1.27], ['☝', 1.27], ['🕊', 1.27], ['🕊'.repeat(8), 8 * 1.27], ['🌡️', 1.27], ['© ™ ↔ ‼', width27('© ™ ↔ ‼', 1)], ['OS 🫀', width27('OS ', 1) + 1.27], ['Dose 1 ✅', width27('Dose 1 ', 1) + 1.27]];
   /* a wide label of emoji keeps its top corners inside (the 19 px rule at any width) */
   if (!(C.nodeRx('😀'.repeat(8)) >= 8 * 1.27 * 15 / 2 / Math.sqrt(1 - (19 / 36) ** 2) + 4 - 1e-9)) return `eight emoji get a circle of half-width ${C.nodeRx('😀'.repeat(8)).toFixed(1)}`;
   for (const [s, u] of cases) if (!near(C.textWidth(s, 15), u * 15, 1e-9)) return `"${s}" counts ${(C.textWidth(s, 15) / 15).toFixed(3)} of the font size, not ${u.toFixed(3)}`;
@@ -1745,7 +1746,7 @@ check('Emoji in labels (1.4.28): an emoji counts 1.27 of the font size however m
   vm.createContext(ctx2);
   vm.runInContext('delete Intl.Segmenter', ctx2);
   vm.runInContext(src + '\nthis.__W = textWidth;', ctx2);
-  const old = [['😀', 1], [fam, 1], ['👍🏽', 1], ['1️⃣', 1], ['♥️', 1], [scot, 1], ['★✓', 2 / 1.27], ['🇬🇧', 2]];
+  const old = [['😀', 1], [fam, 1], ['👍🏽', 1], ['1️⃣', 1], ['♥️', 1], [scot, 1], ['★✓', (1.05 + 1) / 1.27], ['🇬🇧', 2]];
   for (const [s, k] of old) if (!near(ctx2.__W(s, 10), k * 12.7, 1e-9)) return `without Intl.Segmenter "${s}" counts ${ctx2.__W(s, 10).toFixed(2)} at 10 px, not ${(k * 12.7).toFixed(2)}`;
   return true;
 });
@@ -1814,6 +1815,234 @@ check('TeX note (1.4.28): the TikZ code (one picture, panels side by side) and t
     const ch = odd[t % odd.length], k = ri(0, lab.length), lab2 = lab.slice(0, k) + ch + lab.slice(k);
     const T2 = tikzOf([lab2]);
     if (!/^% (Some text|With pdflatex|Emoji)/.test(T2[1]) || !T2[1].includes(ch)) return `label "${lab2}": ${T2[1]}`;
+  }
+  return true;
+});
+
+check('amssymb for ✓ (1.4.29): a ✓ in a label, description, title or caption is written as $\\checkmark$, which needs amssymb, and the "% Needs" line of the TikZ code (one picture, panels side by side, the steps with captions) names \\usepackage{amssymb} exactly when the code holds \\checkmark outside comments; the beamer frame (beamer loads amssymb itself) and code without a ✓ keep their 1.4.28 "% Needs" line; up to 1.4.28 pdflatex stopped at \\checkmark in an article with no hint', () => {
+  if (typeof C.needsLineAmssymb !== 'function') return 'no needsLineAmssymb(): the "% Needs" line never names amssymb';
+  const AMS = /^% Needs: \\usepackage\{tikz\}, \\usepackage\{amssymb\} and \\usetikzlibrary\{/, OLD = /^% Needs: \\usepackage\{tikz\} and \\usetikzlibrary\{/;
+  /* 1. the line itself: comment lines do not count */
+  const n0 = '% Needs: \\usepackage{tikz} and \\usetikzlibrary{arrows.meta, shapes.geometric}';
+  if (!AMS.test(C.needsLineAmssymb([n0, '\\node {H1 $\\checkmark$};']))) return 'a code line with \\checkmark: ' + C.needsLineAmssymb([n0, '\\node {H1 $\\checkmark$};']);
+  if (C.needsLineAmssymb([n0, '% \\checkmark', '  % $\\checkmark$', '\\node {H1};']) !== n0) return 'a comment line with \\checkmark changed the "% Needs" line';
+  if (C.needsLineAmssymb([n0, '\\node {H1};']) !== n0) return 'code without \\checkmark changed the "% Needs" line';
+  /* 2. one picture: a ✓ in a label, a description or the title */
+  const vmOf = Gx => ({ nodes: Gx.nodes.map(n => Object.assign({ id: n.id, label: n.label, x: n.x, y: n.y }, C.nodeLook(n, Gx), { w: n.w, p: n.p, rejected: false, group: n.group || '', color: n.color || '' })), edges: Gx.edges.map(e => ({ from: e.from, to: e.to, g: e.g, bend: e.bend, text: Q.exact(e.g) })) });
+  const tikzOf = (labels, opts = {}, desc) => { const o = C.templateJSON('bretz'); labels.forEach((l, i) => { o.nodes[i].label = l; if (desc) o.nodes[i].desc = desc; }); if (desc) o.showDesc = true; const Gx = toG(o), v = vmOf(Gx); return C.exportTikZ(v, C.layoutEdges(v), opts).split('\n'); };
+  const cases = [[['H1 ✓'], {}, null, 'a label'], [['H1'], { title: 'Done ✓' }, null, 'the title'], [['H1'], {}, 'Met ✓ at week 52', 'a description'], [['H1 ✕', 'H2 ×'], {}, null, null], [['H1 ✔'], {}, null, null]];
+  for (const [labels, opts, desc, where] of cases) {
+    const L = tikzOf(labels, opts, desc), code = L.filter(l => !/^\s*%/.test(l)).join('\n');
+    if (where && !code.includes('\\checkmark')) return `a ✓ in ${where} is not written as \\checkmark`;
+    if (where ? !AMS.test(L[0]) : !OLD.test(L[0])) return `${where ? 'a ✓ in ' + where : JSON.stringify(labels)}: ${L[0]}`;
+    if (L.slice(1).some(l => /amssymb/.test(l))) return 'amssymb named again below the "% Needs" line';
+  }
+  { /* with the shapes and the fit library in the line too */
+    const o = C.templateJSON('bretz'); o.nodes[0].label = 'H1 ✓'; o.nodes.forEach(n => { n.group = 'Primary'; n.desc = 'Overall survival'; }); o.showDesc = true;
+    const Gx = toG(o), v = vmOf(Gx), L = C.exportTikZ(v, C.layoutEdges(v)).split('\n');
+    if (!AMS.test(L[0]) || !/backgrounds, fit\}$/.test(L[0])) return `with bands and descriptions: ${L[0]}`;
+  }
+  /* 3. panels side by side and the steps with captions */
+  const fq = q => Q.fmt(q), j = C.entangledTemplateJSON(Object.keys(C.ENTANGLED_TEMPLATES)[0]);
+  { const P = C.exportTikZPanels(C.componentPanels(C.deserializeGraph(j, false, 1).G, null, null, fq)).text.split('\n'); if (!OLD.test(P[0])) return `panels without a ✓: ${P[0]}`; }
+  j.nodes[0].label = 'H1 ✓';
+  { const P = C.exportTikZPanels(C.componentPanels(C.deserializeGraph(j, false, 1).G, null, null, fq)).text.split('\n'); if (!AMS.test(P[0]) || !/^% The component graphs/.test(P[1])) return `panels with a ✓ in a label: ${P.slice(0, 2).join(' | ')}`; }
+  { const j2 = C.entangledTemplateJSON(Object.keys(C.ENTANGLED_TEMPLATES)[0]), panels = C.componentPanels(C.deserializeGraph(j2, false, 1).G, null, null, fq);
+    panels.forEach((p, k) => { p.title = k ? 'After H1 is rejected ✓' : 'Initial graph'; });
+    const P = C.exportTikZPanels(panels, { captions: true, comment: '% Steps.' }).text.split('\n');
+    if (!AMS.test(P[0]) || P[1] !== '% Steps.') return `steps with a ✓ in a caption: ${P.slice(0, 2).join(' | ')}`; }
+  /* 4. beamer: its own line, as in 1.4.28 */
+  { const o = C.templateJSON('bretz'); o.nodes[0].label = 'H1 ✓'; const Gx = toG(o), v = vmOf(Gx);
+    const B = C.exportBeamer([{ vm: v, layout: C.layoutEdges(v), caption: 'start ✓', alpha: 0.025 }], 'Title ✓').split('\n');
+    if (!/\\checkmark/.test(B.join('\n')) || /amssymb/.test(B.join('\n')) || !/^% Needs in the preamble: \\usepackage\{tikz\} \\usetikzlibrary\{/.test(B[0])) return `beamer: ${B[0]}`; }
+  /* 5. every template, and 2,000 random labels without ✓: the 1.4.28 line; with a ✓ put in: amssymb */
+  for (const k of Object.keys(C.TEMPLATES)) { const v = vmOf(toG(C.templateJSON(k))), T = C.exportTikZ(v, C.layoutEdges(v), { title: 'Primary – week 52' }).split('\n'); if (!OLD.test(T[0])) return `template ${k}: ${T[0]}`; }
+  const pool = [...'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 ()-+=/.,:;!?\'"*@'].concat([...'éàçñöüß–—‘’“”…€°±×÷½©™§←→≤≥✕✔★Ж']);
+  for (let t = 0; t < 2000; t++) {
+    const lab = Array.from({ length: ri(1, 30) }, () => pool[ri(0, pool.length - 1)]).join('').trim() || 'H';
+    const T = tikzOf([lab]);
+    if (!OLD.test(T[0])) return `label "${lab}": ${T[0]}`;
+    const k = ri(0, lab.length), T2 = tikzOf([lab.slice(0, k) + '✓' + lab.slice(k)]);
+    if (!AMS.test(T2[0])) return `label "${lab.slice(0, k) + '✓' + lab.slice(k)}": ${T2[0]}`;
+    if (T2[0].replace(', \\usepackage{amssymb}', '') !== T[0]) return `label "${lab}": the rest of the "% Needs" line changed`;
+  }
+  return true;
+});
+
+check('R comments in the import boxes (1.4.29): in R code in the Names, Weights and Transition matrix boxes (c(), matrix(), rbind(), cbind(), with or without "x <-"), a # outside quotes starts a comment to the end of its line, as in R, so a comment holding quotes, an apostrophe, brackets, commas or # changes nothing (2,000 random names lists, weight vectors and matrices with random comments); a # inside a quoted name stays; a plain list without R code (H#1, H#2) and text with no comment read exactly as in 1.4.28, and the gMCP box\'s comment rule is unchanged (a frozen copy, 3,000 random texts); up to 1.4.28 c("H1", # primary, a line break, "H2") gave the name \'# primary "H2\' with no message', () => {
+  if (typeof C.importText !== 'function' || typeof C.stripRComments !== 'function') return 'no importText(): the import boxes do not read R comments';
+  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  const NM = C.IMPORT_NAMES, W = C.IMPORT_W, G = C.IMPORT_G;
+  /* the helpers the import box uses (importWeights, importMatrix, importNames) */
+  const names = s => C.importNames(s);
+  const wts = s => { const r = C.importWeights(s); return { v: r.values.map(Q.exact), names: r.names }; };
+  const mat = (s, m) => C.importMatrix(s, m).rows.map(r => r.map(Q.exact));
+  /* 1. the cases that were wrong or failed */
+  const cases = [
+    [() => names('c("H1", # primary\n"H2")'), ['H1', 'H2']],
+    [() => names("c(\"H1\", # it's primary\n\"H2\")"), ['H1', 'H2']],
+    [() => names('# endpoints\nc("H1", "H2")'), ['H1', 'H2']],
+    [() => names('names <- c("OS (ITT)", # primary, see (SAP) "9.2"\n  "H#2") # end'), ['OS (ITT)', 'H#2']],
+    [() => names('c(`H 1`, # a `quote`\n\'H2\')'), ['H 1', 'H2']],
+    [() => wts('c(1/2, # primary\n1/2)'), { v: ['1/2', '1/2'], names: null }],
+    [() => wts('w <- c(H1 = 1/2, # first (of two)\n "H#2" = 1/2) # weights'), { v: ['1/2', '1/2'], names: ['H1', 'H#2'] }],
+    [() => mat('matrix(c(0, 1, # row 1\n1, 0), nrow = 2, byrow = TRUE)', 2), [['0', '1'], ['1', '0']]],
+    [() => mat('m <- rbind(H1 = c(0, 1), # H1 passes all (100%)\n H2 = c(1, 0)) # Holm', 2), [['0', '1'], ['1', '0']]],
+    [() => mat('cbind(c(0, 1), # column 1\n c(1/2, 0))', 2), [['0', '1/2'], ['1', '0']]],
+    [() => mat('# Holm\nc(0, 1, 1, 0)', 2), [['0', '1'], ['1', '0']]],
+    /* a line break inside a quoted name becomes one space (the review of 1.4.29) */
+    [() => names('c("Overall\n  survival", "PFS")'), ['Overall survival', 'PFS']],
+    [() => names('c("A\r\nB", "C")'), ['A B', 'C']]
+  ];
+  for (const [f, want] of cases) { let got; try { got = f(); } catch (e) { got = 'error: ' + e.message; } if (!same(got, want)) return `${f.toString().slice(6, 90)} gave ${JSON.stringify(got)}`; }
+  /* 2. plain lists without R code, and text with no comment, are passed on exactly as typed */
+  for (const s of ['H#1, H#2', 'H1 H2 # two', '1/2 1/2 # weights', '# Holm\n0 1\n1 0', 'OS # ITT', '']) for (const f of [NM, W, G]) if (C.importText(s, f) !== s) return `"${s}" was changed to "${C.importText(s, f)}"`;
+  if (!same(names('H#1, H#2'), ['H#1', 'H#2'])) return 'the plain list H#1, H#2 no longer reads as H#1 and H#2';
+  try { names('c("open, "b")'); return 'an open quote read without an error'; } catch (e) { if (!/quote " is not closed/.test(e.message) || /starts a comment/.test(e.message)) return 'open quote: ' + e.message; }
+  /* c(H#1, H#2) read as two names up to 1.4.28; now the # starts a comment, and the message says so */
+  try { names('c(H#1, H#2)'); return 'c(H#1, H#2) read without an error'; } catch (e) { if (!/Unbalanced brackets/.test(e.message) || !/A # outside quotes starts a comment, as in R\. Put a name holding # in quotes/.test(e.message)) return 'c(H#1, H#2): ' + e.message; }
+  try { wts('c(1/2, # x\n 1/2'); return 'an open bracket read without an error'; } catch (e) { if (!/starts a comment/.test(e.message)) return 'weights with a comment and an open bracket: ' + e.message; }
+  /* 3. random lists with random comments read as without them */
+  const npool = ['a', 'B', 'Q', 'o', ' ', '(', ')', ',', '#', '"', "'", '`', '\\', '=', ';', 'é', 'Ж', '1', '.', '-'];
+  const cpool = ['a', 'b', ' ', '(', ')', ',', '#', '"', "'", '`', '=', ';', '%', 'é', '1', '\\'];
+  const word = (pool, n) => { let s = ''; for (let i = 0; i < n; i++) s += pool[ri(0, pool.length - 1)]; return s; };
+  const comment = () => (rnd() < 0.5 ? ' # ' + word(cpool, ri(0, 20)) : '') + '\n  ';
+  const wvals = ['0', '1', '1/2', '1/3', '0.25', '2/3', '1/4'];
+  for (let t = 0; t < 2000; t++) {
+    const k = ri(1, 5), labels = Array.from({ length: k }, () => word(npool, ri(1, 8)).trim() || 'H');
+    const join = items => items.map((x, i) => x + (i < items.length - 1 ? ',' + comment() : '')).join('');
+    const lead = rnd() < 0.3 ? '# ' + word(cpool, ri(0, 15)) + '\n' : '', tail = rnd() < 0.5 ? ' # ' + word(cpool, ri(0, 15)) : '';
+    const asg = rnd() < 0.5 ? 'x <- ' : '';
+    const nPlain = 'c(' + labels.map(C.rStr).join(', ') + ')', nCom = lead + asg + 'c(' + join(labels.map(C.rStr)) + ')' + tail;
+    if (!same(names(nCom), C.parseNames(nPlain))) return `names ${JSON.stringify(nCom)} read as ${JSON.stringify(names(nCom))}`;
+    const vs = labels.map(() => wvals[ri(0, wvals.length - 1)]), named = rnd() < 0.5;
+    const items = vs.map((v, i) => (named ? C.rStr(labels[i]) + ' = ' : '') + v);
+    const wPlain = 'c(' + items.join(', ') + ')', wCom = lead + asg + 'c(' + join(items) + ')' + tail;
+    if (!same(wts(wCom), wts(wPlain))) return `weights ${JSON.stringify(wCom)} read as ${JSON.stringify(wts(wCom))}`;
+    const rows = Array.from({ length: k }, () => Array.from({ length: k }, () => wvals[ri(0, wvals.length - 1)]));
+    const rb = rows.map((r, i) => (named ? C.rStr(labels[i]).replace(/^"(.*)"$/, (m0, x) => /^[A-Za-z_.][\w.]*$/.test(x) ? x : 'H' + (i + 1)) + ' = ' : '') + 'c(' + r.join(', ') + ')');
+    const mPlain = rnd() < 0.5 ? 'rbind(' + rb.join(', ') + ')' : `matrix(c(${rows.flat().join(', ')}), nrow = ${k}, byrow = TRUE)`;
+    const mCom = mPlain.startsWith('rbind') ? lead + asg + 'rbind(' + join(rb) + ')' + tail : lead + asg + `matrix(c(${join(rows.flat())}), nrow = ${k}, byrow = TRUE)` + tail;
+    /* where both fail, the same message, less the hint about comments that the commented one adds */
+    let a, b; try { a = mat(mCom, k); } catch (e) { a = 'error: ' + e.message.replace(/ A # outside quotes starts a comment[\s\S]*$/, ''); } try { b = mat(mPlain, k); } catch (e) { b = 'error: ' + e.message; }
+    if (!same(a, b)) return `matrix ${JSON.stringify(mCom)} read as ${JSON.stringify(a)}, without comments ${JSON.stringify(b)}`;
+  }
+  /* 4. the gMCP box's comment rule, frozen from 1.4.28 (it was a loop in parseEntangledR), and text with no # outside quotes */
+  const old = text => { const raw = String(text).replace(/\r/g, ''); let src = ''; for (let i = 0, q = null; i < raw.length; i++) { const c = raw[i]; if (q) { src += c; if (c === '\\' && i + 1 < raw.length) src += raw[++i]; else if (c === q) q = null; } else if (c === '#') { while (i + 1 < raw.length && raw[i + 1] !== '\n') i++; } else { if (c === '"' || c === "'" || c === '`') q = c; src += c; } } return src; };
+  const tpool = ['a', 'c', '(', ')', ',', '#', '"', "'", '`', '\\', '\n', '\r', ' ', '=', '<-', '1'];
+  for (let t = 0; t < 3000; t++) {
+    const s = word(tpool, ri(0, 40));
+    if (C.stripRComments(s.replace(/\r/g, '')) !== old(s)) return `the comment rule changed for ${JSON.stringify(s)}`;
+    if (C.stripRComments(s) === s) for (const f of [NM, W, G]) if (C.importText(s, f) !== s) return `${JSON.stringify(s)} has no comment but was changed`;
+  }
+  return true;
+});
+
+check('gMCP export read back (1.4.29): "Entangled graph from gMCP code" reads the app\'s own gMCP export of 1,000 random entangled graphs (2 to 6 hypotheses, 1 to 4 components, ε in some transitions, names with quotes, brackets, # and backslashes, p-values and each of the four test types) to the same names, component weights, weights and transitions, and a copy of the Power tab\'s gMCP code (set.seed() and calcPower() after the graph; browser check 103 reads the real one); rownames() and colnames() name a matrix, alone or chained; matrix2graph() takes the row names, else the column names, else H1, H2, ..., and weights of 1/m when none are given (gMCP 0.8-17); a call it does not read is skipped, and its stored result, if used, is named in the message; up to 1.4.28 the export stopped at its first rownames() line', () => {
+  const near = (s, q) => { const a = Q.parse(s); return !!a && Math.abs(Q.toNum(a) - Q.toNum(q)) < 1e-12; };
+  const pool = ['a', 'B', 'Q', 'o', ' ', '(', ')', ',', '#', '"', "'", '`', '\\', '=', ';', 'é', 'Ж', '1', '.', '-', '[', ']'];
+  /* 1. random graphs: export, read back, compare */
+  for (let t = 0; t < 1000; t++) {
+    const m = ri(2, 6), k = ri(1, 4);
+    const labels = Array.from({ length: m }, () => { let l = ''; const n = ri(1, 8); for (let i = 0; i < n; i++) l += pool[ri(0, pool.length - 1)]; return l.trim() || 'H'; });
+    const comps = Array.from({ length: k }, () => {
+      const raw = Array.from({ length: m }, () => ri(0, 4)); if (raw.every(x => !x)) raw[0] = 1; const tot = raw.reduce((a, b) => a + b, 0);
+      const edges = [];
+      for (let i = 0; i < m; i++) { const row = Array.from({ length: m }, (_, j) => (i === j || rnd() < 0.4 ? 0 : ri(1, 3))); const rs = row.reduce((a, b) => a + b, 0); row.forEach((v, j) => { if (v) edges.push([i, j, rnd() < 0.15 && rs > v ? (rnd() < 0.5 ? 'ε' : '1-ε') : `${v}/${rs}`]); }); }
+      return { w: raw.map(x => `${x}/${tot}`), edges };
+    });
+    const craw = Array.from({ length: k }, () => ri(1, 3)), ct = craw.reduce((a, b) => a + b, 0);
+    const o = C.entangledJSON({ nodes: labels.map((l, i) => [l, i * 100, 0]), c: craw.map(x => `${x}/${ct}`), comps });
+    if (rnd() < 0.5) { o.nodes.forEach((nd, i) => { nd.p = String(ri(1, 50) / 1000); nd.group = i % 2 ? 'B' : 'A'; }); o.test = { type: ['bonferroni', 'simes', 'simes-groups', 'parametric'][ri(0, 3)], upscale: rnd() < 0.5 }; }
+    const Gx = toG(o), code = C.exportGMCPEntangled(Gx);
+    /* the Power tab's code: the export up to the entangledMCP object, then set.seed() and calcPower() */
+    const power = code.split('\ngraph\n')[0] + '\n\nset.seed(2009)\ncalcPower(weights = getWeights(graph), alpha = 0.025 * graph@weights, G = getMatrices(graph),\n  mean = c(' + labels.map(() => '2.5').join(', ') + '),\n  corr.sim = diag(' + m + '),\n  n.sim = 1e5)\n';
+    for (const [what, src] of [['export', code], ['Power tab code', power]]) {
+      let r; try { r = C.parseEntangledR(src); } catch (e) { return `${what} of ${JSON.stringify(labels)}: ${e.message}`; }
+      if (JSON.stringify(r.names) !== JSON.stringify(Gx.nodes.map(x => x.label))) return `${what}: names ${JSON.stringify(r.names)} for ${JSON.stringify(Gx.nodes.map(x => x.label))}`;
+      if (r.c.length !== k || r.c.some((s, h) => !near(s, Gx.ent.c[h]))) return `${what}: c ${r.c.join()}`;
+      for (let h = 0; h < k; h++) {
+        const v = C.entViewGraph(Gx, h), rows = C.matrixRows(v, q => q);
+        if (r.comps[h].w.some((s, i) => !near(s, v.nodes[i].w))) return `${what}: weights of graph ${h + 1}: ${r.comps[h].w.join()}`;
+        if (r.comps[h].rows.some((row, i) => row.some((s, j) => !near(s, rows[i][j])))) return `${what}: transitions of graph ${h + 1}: ${JSON.stringify(r.comps[h].rows)}`;
+      }
+    }
+  }
+  /* 2. names and matrix2graph() */
+  const one = (mat, extra, call) => C.parseEntangledR(`m <- ${mat}\n${extra}\ng <- ${call}\ngraph <- new("entangledMCP", subgraphs = list(g), weights = c(1))`);
+  const M = 'matrix(c(0, 1, 1, 0), nrow = 2, byrow = TRUE)';
+  const nameCases = [
+    ['rownames(m) <- c("A", "B")', 'matrix2graph(m, c(1, 0))', 'A,B'],
+    ['colnames(m) <- c("A", "B")', 'matrix2graph(m, c(1, 0))', 'A,B'],
+    ['rownames(m) <- c("A", "B")\ncolnames(m) <- c("X", "Y")', 'matrix2graph(m, c(1, 0))', 'A,B'],
+    ['rownames(m) = colnames(m) <- c("A (1)", "B#2")', 'matrix2graph(m = m, weights = c(1, 0))', 'A (1),B#2'],
+    ['', 'matrix2graph(m, c(1, 0))', 'H1,H2'],
+    ['rownames(m) <- c("A", "B")\nrownames(m) <- NULL', 'matrix2graph(m, c(1, 0))', 'H1,H2'],
+    ['rownames(m) <- c("A", "B")', 'new("graphMCP", m = m, weights = c(1, 0))', 'A,B'],
+    /* named elements, as R reads them (the review of 1.4.29) */
+    ['rownames(m) <- c(a = "A", b = "B")', 'matrix2graph(m, c(1, 0))', 'A,B']
+  ];
+  /* matrix2graph() arguments, matched as R matches them (the review of 1.4.29) */
+  for (const [call, w] of [['matrix2graph(m, w = c(1, 0))', '1,0'], ['matrix2graph(weights = c(0, 1), m)', '0,1'], ['matrix2graph(wei = c(1, 0), m = m)', '1,0'], ['matrix2graph(m = m)', '1/2,1/2']]) {
+    let got; try { got = one(M, '', call).comps[0].w.join(); } catch (e) { got = 'error: ' + e.message; } if (got !== w) return `${call}: weights ${got}`; }
+  for (const [extra, call, want] of nameCases) { let got; try { got = one(M, extra, call).names.join(); } catch (e) { got = 'error: ' + e.message; } if (got !== want) return `${JSON.stringify(extra)} with ${call}: names ${got}`; }
+  { const r = one('rbind(P = c(0, 1, 1), Q = c(1, 0, 1), R = c(1, 1, 0))', '', 'matrix2graph(m)'); if (r.comps[0].w.join() !== '1/3,1/3,1/3' || r.names.join() !== 'P,Q,R') return `matrix2graph(m) with no weights: ${r.comps[0].w.join()}, ${r.names.join()}`; }
+  { /* a graph keeps the names its matrix had when it was built, as in R */
+    const r = C.parseEntangledR(`m <- ${M}\nrownames(m) <- c("A", "B")\ng1 <- matrix2graph(m, c(1, 0))\nrownames(m) <- c("C", "D")\ng2 <- matrix2graph(m, c(0, 1))\ngraph <- new("entangledMCP", subgraphs = list(g1, g2), weights = c(1/2, 1/2))`);
+    if (r.names.join() !== 'A,B') return 'renaming a matrix renamed a graph already built from it: ' + r.names.join(); }
+  /* 3. messages */
+  const err = src => { try { C.parseEntangledR(src); return 'no error'; } catch (e) { return e.message; } };
+  const msgs = [
+    [`m <- ${M}\nrownames(m) <- c("A", "B", "C")\ng <- matrix2graph(m, c(1, 0))\ngraph <- new("entangledMCP", subgraphs = list(g), weights = c(1))`, /rownames\(m\) gives 3 names for 2 rows/],
+    [`m <- ${M}\nnms <- c(1, 2)\nrownames(m) <- nms\ng <- matrix2graph(m, c(1, 0))\ngraph <- new("entangledMCP", subgraphs = list(g), weights = c(1))`, /written out, as c\("H1", "H2"\)/],
+    [`w <- generateWeights(x)\nm <- ${M}\ng <- matrix2graph(m, w)\ngraph <- new("entangledMCP", subgraphs = list(g), weights = c(1))`, /"w" comes from generateWeights\(\), which this box does not read/],
+    [`rownames(z) <- c("A", "B")`, /"z" is used before it is defined/],
+    [`v <- c(1, 0)\nrownames(v) <- c("A", "B")`, /rownames\(v\) needs v to be a matrix/],
+    [`m <- ${M}\ng <- matrix2graph(m, c(1, 0))\nsummary(g)\nprint(g)\nset.seed(1)`, /No new\("entangledMCP"/],
+    [`m <- ${M}\ng <- matrix2graph(m, c(1, 0), extra = 1)\ngraph <- new("entangledMCP", subgraphs = list(g), weights = c(1))`, /matrix2graph\(\) has no argument "extra"/],
+    [`m <- ${M}\ng <- matrix2graph(m, c(1, 0), c(0, 1))\ngraph <- new("entangledMCP", subgraphs = list(g), weights = c(1))`, /takes two arguments/],
+    [`m <- ${M}\ng <- matrix2graph(m, weights = c(1, 0), w = c(0, 1))\ngraph <- new("entangledMCP", subgraphs = list(g), weights = c(1))`, /given weights twice/],
+    [`m <- ${M}\ng <- matrix2graph(m, c(1, 0))\ngraph <- new("entangledMCP", subgraphs = list(g), weights = c(1))\ngraph <- substituteEps(graph, eps = 0.1)`, /"graph" is changed by substituteEps\(\), which this box does not read/]
+  ];
+  for (const [src, re] of msgs) { const e = err(src); if (!re.test(e)) return `${JSON.stringify(src.slice(0, 60))}: ${e}`; }
+  return true;
+});
+
+check('Wide symbols (1.4.29): the 39 symbols from U+2600 to U+27BF that are drawn wider than 1.0 of the font size (➀ to ➈ 1.40; ☝ ⛹ ✌ ✍ 1.27; ☎ 1.25; ★ 1.05 and so on, measured in Chromium with two sets of fonts and on a Mac) count that width, alone, in a run of eight and among other text, and a circle of eight keeps its top corners inside; with a skin tone or U+FE0F they are emoji (1.27) as before; every other character, and text without them (10,000 random strings), has exactly its 1.4.28 width and circle, and descriptions without them wrap exactly as in 1.4.28 (a copy of this build without the table); up to 1.4.28 each counted 1.0, so eight ➀ ran 18 px past their circle', () => {
+  const T = C.SYMBOL_WIDE;
+  if (!T || typeof T !== 'object') return 'no SYMBOL_WIDE: every symbol from U+2600 to U+27BF counts 1.0';
+  const keys = Object.keys(T);
+  if (keys.length !== 39) return `${keys.length} wide symbols, not 39`;
+  /* the 1.4.28 widths: this build with an empty table */
+  const ctx28 = { console, Intl };
+  vm.createContext(ctx28);
+  const src28 = src.replace(/const SYMBOL_WIDE = \{[\s\S]*?\};/, 'const SYMBOL_WIDE = {};');
+  if (src28 === src) return 'could not make the 1.4.28 copy';
+  vm.runInContext(src28 + '\nthis.__X = { textWidth, nodeRx, descLines };', ctx28);
+  const O = ctx28.__X;
+  /* 1. each wide symbol */
+  for (const k of keys) {
+    const c = k.codePointAt(0);
+    if (k.length !== 1 || c < 0x2600 || c > 0x27BF) return `"${k}" is outside U+2600 to U+27BF`;
+    if (!(T[k] > 1 && T[k] <= 1.4)) return `"${k}" counts ${T[k]}`;
+    if (!near(C.textWidth(k, 15), T[k] * 15, 1e-9) || !near(C.textWidth(k.repeat(8), 15), 8 * T[k] * 15, 1e-9)) return `"${k}" counts ${C.textWidth(k, 15) / 15}`;
+    if (!near(O.textWidth(k, 15), 15, 1e-9)) return `"${k}" did not count 1.0 in the 1.4.28 copy`;
+    if (!near(C.textWidth('OS ' + k + ' 1', 15), O.textWidth('OS ' + k + ' 1', 15) + (T[k] - 1) * 15, 1e-9)) return `"OS ${k} 1" is not counted with its symbol's width`;
+    if (!(C.nodeRx(k.repeat(8)) >= 8 * T[k] * 15 / 2 / Math.sqrt(1 - (19 / 36) ** 2) + 4 - 1e-9)) return `eight "${k}" get a circle of half-width ${C.nodeRx(k.repeat(8)).toFixed(1)}`;
+  }
+  if (!near(C.textWidth('➀'.repeat(8), 15), 168, 1e-9) || !near(C.textWidth('✓', 15), 15, 1e-9) || !near(C.textWidth('➉', 15), 15, 1e-9)) return 'eight ➀ should count 168 px, ✓ and ➉ 15 px';
+  /* 2. emoji forms are still emoji */
+  for (const s of ['☝🏽', '✌🏽', '✍🏽', '⛹🏽', '☝️', '✌️', '♥️', '☀️', '✈️', '⚠️']) if (!near(C.textWidth(s, 15), 1.27 * 15, 1e-9)) return `"${s}" counts ${(C.textWidth(s, 15) / 15).toFixed(3)}, not 1.27 as an emoji`;
+  /* 3. random strings: the wide ones add their extra width, nothing else moves */
+  const pool = ['a', 'W', '1', ' ', 'é', 'Ж', '总', '→', '©', '😀', '👍🏽', '✓', '♣', '☂', '❶', '➉', '⭐', '✅', '☝🏽'];
+  for (let t = 0; t < 10000; t++) {
+    let s = ''; const n = ri(1, 25); for (let i = 0; i < n; i++) s += pool[ri(0, pool.length - 1)];
+    if (C.textWidth(s, 15) !== O.textWidth(s, 15)) return `"${s}" without a wide symbol counts ${C.textWidth(s, 15)}, in 1.4.28 ${O.textWidth(s, 15)}`;
+    if (C.nodeRx(s) !== O.nodeRx(s)) return `the circle round "${s}" moved`;
+    if (JSON.stringify(C.descLines(s)) !== JSON.stringify(O.descLines(s))) return `the description "${s}" wraps differently`;
+    const k = keys[ri(0, keys.length - 1)], j = ri(0, s.length), s2 = s.slice(0, j).replace(/[\uD800-\uDBFF]$/, '') + ' ' + k + ' ' + s.slice(j).replace(/^[\uDC00-\uDFFF]/, '');
+    const extra = C.graphemes(s2).reduce((a, g) => a + (T[g] ? (T[g] - 1) * 15 : 0), 0);
+    if (!near(C.textWidth(s2, 15), O.textWidth(s2, 15) + extra, 1e-9)) return `"${s2}" counts ${C.textWidth(s2, 15)}, expected ${O.textWidth(s2, 15) + extra}`;
   }
   return true;
 });

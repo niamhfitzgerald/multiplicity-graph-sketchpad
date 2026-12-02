@@ -4562,6 +4562,114 @@ async function step(name, fn) {
     if (out) return out;
   });
 
+  /* 1.4.29: R comments in the import boxes. Up to 1.4.28 the Names box was one line, so the browser took the line breaks out
+     of pasted R code, and a comment in c(...) became part of a name with no message */
+  await step('R comments in the import boxes (1.4.29): the Names box keeps line breaks; R code with comments pasted into Weights, Transition matrix and Names builds the graph the code describes (comments with quotes, brackets and #); a plain list such as H#1, H#2 still gives those names; a line break inside a quoted name becomes a space; up to 1.4.28 c("H1", # primary, a line break, "H2") gave the name \'# primary "H2\' with no message', async () => {
+    const ctx = await b.newContext({ viewport: { width: 1400, height: 900 } });
+    ctx.setDefaultTimeout(8000);
+    let out = '';
+    try {
+      const p2 = await ctx.newPage();
+      p2.on('pageerror', e => errors.push('pageerror (R comments): ' + e.message));
+      await p2.goto(FILE); await p2.waitForTimeout(700);
+      await p2.evaluate(() => openImport()); await p2.waitForTimeout(150);
+      const tag = await p2.evaluate(() => document.getElementById('imp-names').tagName);
+      if (tag !== 'TEXTAREA') out += `the Names box is ${tag}, which takes line breaks out. `;
+      /* typed as a person pastes: line breaks kept by the box itself */
+      const put = async (sel, text) => { await p2.fill(sel, ''); await p2.focus(sel); await p2.keyboard.insertText(text); };
+      await put('#imp-w', 'w <- c(1/2, # primary (OS)\n       1/2, 0) # "weights"');
+      await put('#imp-g', 'm <- rbind(H1 = c(0, 1, 0), # H1 passes all (100%)\n           H2 = c(0, 0, 1),\n           H3 = c(1, 0, 0))');
+      await put('#imp-names', 'c("OS, ITT", # it\'s primary\n  "H#2", "QoL (EORTC)")');
+      const kept = await p2.evaluate(() => document.getElementById('imp-names').value);
+      if (!kept.includes('\n')) out += `the Names box lost its line break: ${JSON.stringify(kept)}. `;
+      await p2.click('[data-action="import"]'); await p2.waitForTimeout(250);
+      const msg = await p2.locator('#imp-msg').innerText();
+      if (!/Built a graph with 3 hypotheses/.test(msg)) out += `message: ${msg}. `;
+      const g = await p2.evaluate(() => ({ labels: G.nodes.map(n => n.label), w: G.nodes.map(n => Q.exact(n.w)), e: G.edges.map(e => `${G.nodes.findIndex(n => n.id === e.from)}>${G.nodes.findIndex(n => n.id === e.to)}=${Q.exact(e.g)}`).sort() }));
+      if (JSON.stringify(g.labels) !== JSON.stringify(['OS, ITT', 'H#2', 'QoL (EORTC)'])) out += `names ${JSON.stringify(g.labels)}. `;
+      if (g.w.join() !== '1/2,1/2,0') out += `weights ${g.w.join()}. `;
+      if (g.e.join() !== '0>1=1,1>2=1,2>0=1') out += `transitions ${g.e.join()}. `;
+      await put('#imp-w', '1/2 1/2'); await put('#imp-g', ''); await put('#imp-names', 'H#1, H#2');
+      await p2.click('[data-action="import"]'); await p2.waitForTimeout(200);
+      const plain = await p2.evaluate(() => G.nodes.map(n => n.label).join('|'));
+      if (plain !== 'H#1|H#2') out += `the plain list H#1, H#2 gave ${plain}. `;
+      /* a line break inside a quoted name becomes one space (the review of 1.4.29) */
+      await put('#imp-w', 'c(1/2, 1/2)'); await put('#imp-g', ''); await put('#imp-names', 'c("Overall\n  survival", "PFS")');
+      await p2.click('[data-action="import"]'); await p2.waitForTimeout(200);
+      const lb = await p2.evaluate(() => G.nodes.map(n => n.label).join('|'));
+      if (lb !== 'Overall survival|PFS') out += `a name with a line break gave ${JSON.stringify(lb)}. `;
+    } finally { await ctx.close(); }
+    if (out) return out;
+  });
+
+  /* 1.4.29: the app's own gMCP export read back. Up to 1.4.28 it stopped at the first rownames() line */
+  await step('gMCP export read back (1.4.29): for each entangled template, the R code for gMCP from the Export tab and the Power tab\'s gMCP code, pasted into "Entangled graph from gMCP code", build an entangled graph with the same names, component weights and transitions (ε as 1/1000)', async () => {
+    const ctx = await b.newContext({ viewport: { width: 1400, height: 900 } });
+    ctx.setDefaultTimeout(8000);
+    let out = '';
+    try {
+      const p2 = await ctx.newPage();
+      p2.on('pageerror', e => errors.push('pageerror (gMCP read back): ' + e.message));
+      await p2.goto(FILE); await p2.waitForTimeout(700);
+      const keys = await p2.evaluate(() => Object.keys(ENTANGLED_TEMPLATES));
+      for (const key of keys) {
+        const want = await p2.evaluate(k => { loadGraph(entangledTemplateJSON(k)); showExport('gmcp'); return { code: exportPayload, power: powerRCode(), sig: entSig() }; function entSig() { return JSON.stringify({ l: G.nodes.map(n => n.label), c: G.ent.c.map(q => Q.toNum(q)), g: G.ent.comps.map((_, h) => { const v = entViewGraph(G, h); return { w: v.nodes.map(n => Q.toNum(n.w)), r: matrixRows(v, q => Q.toNum(q)) }; }) }); } }, key);
+        if (!/matrix2graph/.test(want.code) || !/calcPower/.test(want.power)) { out += `${key}: the Export or Power tab code is not gMCP code. `; continue; }
+        for (const [what, code] of [['Export tab', want.code], ['Power tab', want.power]]) {
+          await p2.evaluate(() => openImport()); await p2.waitForTimeout(100);
+          await p2.fill('#imp-ent', code);
+          await p2.click('[data-action="import-ent"]'); await p2.waitForTimeout(250);
+          const msg = await p2.locator('#imp-ent-msg').innerText();
+          if (!/Built an entangled graph/.test(msg)) { out += `${key}, ${what}: ${msg}. `; continue; }
+          const got = await p2.evaluate(() => JSON.stringify({ l: G.nodes.map(n => n.label), c: G.ent.c.map(q => Q.toNum(q)), g: G.ent.comps.map((_, h) => { const v = entViewGraph(G, h); return { w: v.nodes.map(n => Q.toNum(n.w)), r: matrixRows(v, q => Q.toNum(q)) }; }) }));
+          if (got !== want.sig) out += `${key}, ${what}: read back as ${got.slice(0, 200)}. `;
+          await p2.evaluate(k => loadGraph(entangledTemplateJSON(k)), key);
+        }
+      }
+    } finally { await ctx.close(); }
+    if (out) return out;
+  });
+
+  /* 1.4.29: symbols drawn wider than 1.0 of the font size. Up to 1.4.28 each counted 1.0, so eight ➀ ran past their circle */
+  await step('Wide symbols (1.4.29): a label of eight of each of the 39 symbols from U+2600 to U+27BF that are drawn wider than 1.0 (➀ to ➈, ☎ ☏ ☝ ✌ ✍ ⛹, ★ ☀ ♥ and the rest) fits inside its circle and its box with at least 4 px each side, on the drawing and in the SVG picture, with a circle\'s top corners inside the ellipse', async () => {
+    const ctx = await b.newContext({ viewport: { width: 1400, height: 900 } });
+    ctx.setDefaultTimeout(8000);
+    let out = '';
+    try {
+      const p2 = await ctx.newPage();
+      p2.on('pageerror', e => errors.push('pageerror (wide symbols): ' + e.message));
+      await p2.goto(FILE); await p2.waitForTimeout(700);
+      const all = await p2.evaluate(() => Object.keys(SYMBOL_WIDE));
+      if (all.length !== 39) out += `${all.length} wide symbols. `;
+      for (let k0 = 0; k0 < all.length; k0 += 13) {
+        const labels = all.slice(k0, k0 + 13).map(ch => ch.repeat(8));
+        for (const shape of ['circle', 'box']) {
+          const r = await p2.evaluate(([labels, shape]) => {
+            const o = templateJSON('holm');
+            o.nodes = labels.map((l, i) => ({ id: String(i), label: l, weight: i ? '0' : '1', x: (i % 3) * 300, y: Math.floor(i / 3) * 130, p: '', group: '' })); o.edges = [];
+            if (shape === 'box') o.shape = 'box';
+            loadGraph(o);
+            const corner = (t, cx, cy, rx, ry) => Math.max(...[t.x, t.x + t.width].map(x => ((x - cx) / rx) ** 2 + ((t.y - cy) / ry) ** 2));
+            const drawn = [...document.querySelectorAll('#world [data-node]')].map(g => { const t = g.querySelector('.nlabel').getBBox(), e = g.querySelector('.node-body').getBBox(); return [t.width, e.width, corner(t, e.x + e.width / 2, e.y + e.height / 2, e.width / 2, e.height / 2)]; });
+            showExport('svg');
+            const host = document.createElement('div'); host.innerHTML = exportPayload; document.body.appendChild(host);
+            const pic = [...host.querySelectorAll('text[font-weight="700"]')].map((t, i) => { const tb = t.getBBox(), e = host.querySelectorAll('ellipse, rect[rx="8"]')[i]; if (!e) return [tb.width, 0, 9]; const eb = e.getBBox(); return [tb.width, eb.width, corner(tb, eb.x + eb.width / 2, eb.y + eb.height / 2, eb.width / 2, eb.height / 2)]; });
+            host.remove();
+            return { drawn, pic };
+          }, [labels, shape]);
+          for (const [where, list] of [['drawing', r.drawn], ['picture', r.pic]]) {
+            if (list.length !== labels.length) { out += `${shape}, ${where}: ${list.length} labels found. `; continue; }
+            list.forEach(([tw, sw, cn], i) => {
+              if (!(tw + 8 <= sw)) out += `${shape}, ${where}: "${labels[i]}" is ${tw.toFixed(0)} px in a shape ${sw.toFixed(0)} px wide. `;
+              if (shape === 'circle' && !(cn <= 1)) out += `${shape}, ${where}: a top corner of "${labels[i]}" is outside the ellipse (${cn.toFixed(3)}). `;
+            });
+          }
+        }
+      }
+    } finally { await ctx.close(); }
+    if (out) return out;
+  });
+
   for (const r of results) console.log((r.ok ? 'PASS ' : 'FAIL ') + r.name + ` (${r.ms} ms)` + (r.ok ? '' : '\n      ' + r.detail));
   console.log(`\n${results.length - fails}/${results.length} browser checks passed`);
   console.log('page errors:', errors.length ? errors : 'none');
