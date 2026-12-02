@@ -1869,7 +1869,7 @@ check('amssymb for ✓ (1.4.29): a ✓ in a label, description, title or caption
   return true;
 });
 
-check('R comments in the import boxes (1.4.29): in R code in the Names, Weights and Transition matrix boxes (c(), matrix(), rbind(), cbind(), with or without "x <-"), a # outside quotes starts a comment to the end of its line, as in R, so a comment holding quotes, an apostrophe, brackets, commas or # changes nothing (2,000 random names lists, weight vectors and matrices with random comments); a # inside a quoted name stays; a plain list without R code (H#1, H#2) and text with no comment read exactly as in 1.4.28, and the gMCP box\'s comment rule is unchanged (a frozen copy, 3,000 random texts); up to 1.4.28 c("H1", # primary, a line break, "H2") gave the name \'# primary "H2\' with no message', () => {
+check('R comments in the import boxes (1.4.29): in R code in the Names, Weights and Transition matrix boxes (c(), matrix(), rbind(), cbind(), with or without "x <-"), a # outside quotes starts a comment to the end of its line, as in R, so a comment holding quotes, an apostrophe, brackets, commas or # changes nothing (2,000 random names lists, weight vectors and matrices with random comments); a # inside a quoted name stays; a plain list without R code (H#1, H#2) and text with no comment read exactly as in 1.4.28, and the gMCP box\'s comment rule is unchanged (a frozen copy, 3,000 random texts); up to 1.4.28 c("H1", # primary, a line break, "H2") gave the name \'# primary "H2\' with no message; a line break inside a quoted name becomes one space, in the Names box and, from 1.4.30, in named weights', () => {
   if (typeof C.importText !== 'function' || typeof C.stripRComments !== 'function') return 'no importText(): the import boxes do not read R comments';
   const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
   const NM = C.IMPORT_NAMES, W = C.IMPORT_W, G = C.IMPORT_G;
@@ -1892,7 +1892,10 @@ check('R comments in the import boxes (1.4.29): in R code in the Names, Weights 
     [() => mat('# Holm\nc(0, 1, 1, 0)', 2), [['0', '1'], ['1', '0']]],
     /* a line break inside a quoted name becomes one space (the review of 1.4.29) */
     [() => names('c("Overall\n  survival", "PFS")'), ['Overall survival', 'PFS']],
-    [() => names('c("A\r\nB", "C")'), ['A B', 'C']]
+    [() => names('c("A\r\nB", "C")'), ['A B', 'C']],
+    /* and in named weights (1.4.30) */
+    [() => wts('c("Overall\n  survival" = 1/2, PFS = 1/2)'), { v: ['1/2', '1/2'], names: ['Overall survival', 'PFS'] }],
+    [() => wts('w <- c("A\r\nB" = 1, C = 0)'), { v: ['1', '0'], names: ['A B', 'C'] }]
   ];
   for (const [f, want] of cases) { let got; try { got = f(); } catch (e) { got = 'error: ' + e.message; } if (!same(got, want)) return `${f.toString().slice(6, 90)} gave ${JSON.stringify(got)}`; }
   /* 2. plain lists without R code, and text with no comment, are passed on exactly as typed */
@@ -1938,7 +1941,7 @@ check('R comments in the import boxes (1.4.29): in R code in the Names, Weights 
   return true;
 });
 
-check('gMCP export read back (1.4.29): "Entangled graph from gMCP code" reads the app\'s own gMCP export of 1,000 random entangled graphs (2 to 6 hypotheses, 1 to 4 components, ε in some transitions, names with quotes, brackets, # and backslashes, p-values and each of the four test types) to the same names, component weights, weights and transitions, and a copy of the Power tab\'s gMCP code (set.seed() and calcPower() after the graph; browser check 103 reads the real one); rownames() and colnames() name a matrix, alone or chained; matrix2graph() takes the row names, else the column names, else H1, H2, ..., and weights of 1/m when none are given (gMCP 0.8-17); a call it does not read is skipped, and its stored result, if used, is named in the message; up to 1.4.28 the export stopped at its first rownames() line', () => {
+check('gMCP export read back (1.4.29): "Entangled graph from gMCP code" reads the app\'s own gMCP export of 1,000 random entangled graphs (2 to 6 hypotheses, 1 to 4 components, ε in some transitions, names with quotes, brackets, # and backslashes, p-values and each of the four test types) to the same names, component weights, weights and transitions, and a copy of the Power tab\'s gMCP code (set.seed() and calcPower() after the graph; browser check 103 reads the real one); rownames() and colnames() name a matrix, alone or chained; matrix2graph() takes the row names, else the column names, else H1, H2, ..., and weights of 1/m when none are given (gMCP 0.8-17); a call it does not read is skipped, and its stored result, if used, is named in the message; up to 1.4.28 the export stopped at its first rownames() line; from 1.4.30 a line break inside a quoted name becomes one space', () => {
   const near = (s, q) => { const a = Q.parse(s); return !!a && Math.abs(Q.toNum(a) - Q.toNum(q)) < 1e-12; };
   const pool = ['a', 'B', 'Q', 'o', ' ', '(', ')', ',', '#', '"', "'", '`', '\\', '=', ';', 'é', 'Ж', '1', '.', '-', '[', ']'];
   /* 1. random graphs: export, read back, compare */
@@ -2005,6 +2008,15 @@ check('gMCP export read back (1.4.29): "Entangled graph from gMCP code" reads th
     [`m <- ${M}\ng <- matrix2graph(m, c(1, 0))\ngraph <- new("entangledMCP", subgraphs = list(g), weights = c(1))\ngraph <- substituteEps(graph, eps = 0.1)`, /"graph" is changed by substituteEps\(\), which this box does not read/]
   ];
   for (const [src, re] of msgs) { const e = err(src); if (!re.test(e)) return `${JSON.stringify(src.slice(0, 60))}: ${e}`; }
+  /* 4. a line break inside a quoted name becomes one space (1.4.30), in rbind(), rownames() and matrix2graph()'s names;
+     up to 1.4.29 it reached the label */
+  { const tail = '\ng1 <- new("graphMCP", m = m, weights = c(1, 0))\ng2 <- new("graphMCP", m = m, weights = c(0, 1))\ngraph <- new("entangledMCP", subgraphs = list(g1, g2), weights = c(1/2, 1/2))';
+    const lb = [
+      ['m <- rbind("Overall\n  survival" = c(0, 1), PFS = c(1, 0))' + tail, 'Overall survival,PFS'],
+      ['m <- rbind(c(0, 1), c(1, 0))\nrownames(m) <- c("A\r\n B", "C")' + tail, 'A B,C'],
+      [`m <- ${M}\ncolnames(m) <- c("Quality of\nlife", "OS")\ng <- matrix2graph(m, c(1, 0))\ngraph <- new("entangledMCP", subgraphs = list(g), weights = c(1))`, 'Quality of life,OS']
+    ];
+    for (const [src, want] of lb) { let got; try { got = C.parseEntangledR(src).names.join(); } catch (e) { got = 'error: ' + e.message; } if (got !== want) return `${JSON.stringify(src.slice(0, 50))}: names ${JSON.stringify(got)}`; } }
   return true;
 });
 
@@ -2043,6 +2055,126 @@ check('Wide symbols (1.4.29): the 39 symbols from U+2600 to U+27BF that are draw
     const k = keys[ri(0, keys.length - 1)], j = ri(0, s.length), s2 = s.slice(0, j).replace(/[\uD800-\uDBFF]$/, '') + ' ' + k + ' ' + s.slice(j).replace(/^[\uDC00-\uDFFF]/, '');
     const extra = C.graphemes(s2).reduce((a, g) => a + (T[g] ? (T[g] - 1) * 15 : 0), 0);
     if (!near(C.textWidth(s2, 15), O.textWidth(s2, 15) + extra, 1e-9)) return `"${s2}" counts ${C.textWidth(s2, 15)}, expected ${O.textWidth(s2, 15) + extra}`;
+  }
+  return true;
+});
+
+check('TeX text of labels (1.4.30): a backslash in a label, group name or beamer caption is written as \\textbackslash{} (up to 1.4.29 as \\textbackslash\\{\\}, which pdflatex prints as \\{}), and < > | get the title\'s text commands \\textless{}, \\textgreater{} and \\textbar{} (pdflatex\'s default fonts printed them as ¡ ¿ and a long dash in labels and captions, and | as a long dash in group names); random labels with these characters read back as themselves; labels without them are written exactly as in 1.4.29, in the TikZ and beamer code too', () => {
+  const OLD_LINE = "const t = String(s).replace(/\\\\/g, '\\\\textbackslash{}').replace(/([#$%&_{}])/g, '\\\\$1').replace(/~/g, '\\\\textasciitilde{}').replace(/\\^/g, '\\\\textasciicircum{}');";
+  const NEW_LINE = "const t = String(s).replace(/[\\\\{}#$%&_~^<>|]/g, c => TITLE_TEX[c]);";
+  if (!src.includes(NEW_LINE)) return 'texEscape() does not write the special characters in one pass with TITLE_TEX';
+  /* the 1.4.29 copy: this build with the old line put back */
+  const ctx29 = { console, performance, TextEncoder, TextDecoder, btoa, atob, setTimeout, clearTimeout };
+  vm.createContext(ctx29);
+  vm.runInContext(src.replace(NEW_LINE, OLD_LINE) + '\nthis.__X = { texEscape, texLabel };', ctx29);
+  const O = ctx29.__X;
+  if (O.texEscape('a\\b') !== 'a\\textbackslash\\{\\}b') return 'could not make the 1.4.29 copy';
+  /* 1. the cases of the plan */
+  const cases = [['a\\b', 'a\\textbackslash{}b'], ['\\alpha', '\\textbackslash{}alpha'], ['p<0.05', 'p\\textless{}0.05'], ['A>B', 'A\\textgreater{}B'], ['a|b', 'a\\textbar{}b'],
+    ['\\{x}', '\\textbackslash{}\\{x\\}'], ['50% & #1_a ~ ^', '50\\% \\& \\#1\\_a \\textasciitilde{} \\textasciicircum{}'], ['p ≤ 0.05 ✓', 'p $\\le$ 0.05 $\\checkmark$']];
+  for (const [a, b] of cases) if (C.texEscape(a) !== b) return `"${a}" is written ${C.texEscape(a)}, not ${b}`;
+  if (C.texLabel('H\\1') !== 'H\\textbackslash{}1' || C.texLabel('H1') !== O.texLabel('H1')) return `texLabel: ${C.texLabel('H\\1')}`;
+  /* 2. random labels: without \ < > | as in 1.4.29; with them, the 1.4.29 text with only those four changed; plain ASCII
+     labels read back as themselves */
+  const back = t => t.replace(/\\(textbackslash|textless|textgreater|textbar|textasciitilde|textasciicircum)\{\}|\\([{}#$%&_])/g, (m, cmd, ch) => ch || { textbackslash: '\\', textless: '<', textgreater: '>', textbar: '|', textasciitilde: '~', textasciicircum: '^' }[cmd]);
+  const ascii = [...'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789 ()-+=/.,:;!?\'"*@[]\\<>|{}#$%&_~^'];
+  const pool = ascii.concat([...'éàñöß–—‘’“”…€°±×→≤≥✓✕★Жαβγδεω']);
+  let withFour = 0;
+  for (let t = 0; t < 4000; t++) {
+    const from = t % 2 ? pool : ascii, lab = Array.from({ length: ri(1, 24) }, () => from[ri(0, from.length - 1)]).join('');
+    const now = C.texEscape(lab), was = O.texEscape(lab);
+    if (!/[\\<>|]/.test(lab)) { if (now !== was) return `"${lab}" is written ${now}, in 1.4.29 ${was}`; continue; }
+    withFour++;
+    const want = was.split('\\textbackslash\\{\\}').join('\\textbackslash{}').replace(/</g, '\\textless{}').replace(/>/g, '\\textgreater{}').replace(/\|/g, '\\textbar{}');
+    if (now !== want) return `"${lab}" is written ${now}, expected ${want}`;
+    if (from === ascii && back(now) !== lab) return `"${lab}" is written ${now}, which reads back as ${back(now)}`;
+    if (/\\textbackslash\\\{\\\}|[<>|]/.test(now)) return `"${lab}" is written ${now}`;
+  }
+  if (withFour < 1000) return `only ${withFour} labels held \\ < > or |`;
+  /* 3. the TikZ code (label and group name) and the beamer captions */
+  const vmOf = Gx => ({ nodes: Gx.nodes.map(n => Object.assign({ id: n.id, label: n.label, x: n.x, y: n.y }, C.nodeLook(n, Gx), { w: n.w, p: n.p, rejected: false, group: n.group || '', color: n.color || '' })), edges: Gx.edges.map(e => ({ from: e.from, to: e.to, g: e.g, bend: e.bend || 0 })) });
+  const o = C.templateJSON('bretz'); o.nodes[0].label = 'a\\b'; o.nodes[1].label = 'p<0.05'; o.nodes.forEach(n => { n.group = 'A|B > C'; });
+  const v = vmOf(toG(o)), T = C.exportTikZ(v, C.layoutEdges(v)).split('\n').filter(l => !/^\s*%/.test(l)).join('\n');
+  if (!T.includes('a\\textbackslash{}b') || !T.includes('p\\textless{}0.05') || !T.includes('{A\\textbar{}B \\textgreater{} C}')) return 'the TikZ code does not hold the new text';
+  if (/\\textbackslash\\\{\\\}/.test(T)) return 'the TikZ code still holds \\textbackslash\\{\\}';
+  const B = C.exportBeamer([{ vm: v, layout: C.layoutEdges(v), caption: 'Rejected a\\b: p < 0.05 | done', alpha: 0.025 }], 'Title');
+  if (!B.includes('Rejected a\\textbackslash{}b: p \\textless{} 0.05 \\textbar{} done')) return 'the beamer caption does not hold the new text';
+  /* every template: the TikZ and beamer code as in 1.4.29 (no template label holds these characters) */
+  if (typeof ctx29.exportTikZ !== 'function' || typeof ctx29.exportBeamer !== 'function') return 'no exports in the 1.4.29 copy';
+  for (const k of Object.keys(C.TEMPLATES)) {
+    const vv = vmOf(toG(C.templateJSON(k))), lay = C.layoutEdges(vv), fr = [{ vm: vv, layout: lay, caption: 'Rejected H1: p = 0.004 ≤ 0.0125', alpha: 0.025 }];
+    if (C.exportTikZ(vv, lay) !== ctx29.exportTikZ(vv, lay)) return `template ${k}: the TikZ code changed`;
+    if (C.exportBeamer(fr, 'Title') !== ctx29.exportBeamer(fr, 'Title')) return `template ${k}: the beamer code changed`;
+  }
+  return true;
+});
+
+check('Code after the closing bracket (1.4.30): in the Weights, Names, Transition matrix, p-values and gMCP boxes, code after the closing bracket of c(), matrix(), rbind() or cbind() on the same line, such as w <- c(1, 0)/2, stops with a message that names it (up to 1.4.29 it was dropped with no message, so this read as 1 and 0); spaces, a ;, a # comment, a right assignment (-> w), a comma at the end of a row (graphicalMCP\'s one c(...) row per line), zero-width characters and later lines are read as in 1.4.29; inside matrix(), rbind() or the gMCP code, code after the bracket on a later line counts too, as R reads on to the closing bracket of the enclosing call; 3,000 random vectors, name lists and matrices read exactly as in 1.4.29', () => {
+  const HOOK = 'const after = textAfterCall(s, k.text, i + 1, all);';
+  if (!src.includes(HOOK)) return 'callInner() does not look at the code after the closing bracket';
+  /* the 1.4.29 copy: this build with the check taken out, so the closing bracket ends the call as before */
+  const ctx29 = { console, performance, TextEncoder, TextDecoder, btoa, atob, setTimeout, clearTimeout };
+  vm.createContext(ctx29);
+  const HINT = 'if (t !== src && !e.afterCall) e.message += IMPORT_HINT;';
+  if (!src.includes(HINT)) return 'importRead() adds the # hint to this message';
+  vm.runInContext(src.replace(HOOK, "const after = '';").replace(HINT, 'if (t !== src) e.message += IMPORT_HINT;') + '\nthis.__X = { importWeights, importNames, importMatrix, parseVector, parseEntangledR };', ctx29);
+  const O = ctx29.__X;
+  const fq = x => (x && typeof x === 'object' && 'n' in x) ? Q.fmt(x) : x;
+  const same = (a, b) => JSON.stringify(a, (k, v) => typeof v === 'bigint' ? String(v) : fq(v)) === JSON.stringify(b, (k, v) => typeof v === 'bigint' ? String(v) : fq(v));
+  const msgOf = f => { try { f(); return null; } catch (e) { return e; } };
+  const ent = w2 => `m <- rbind(H1 = c(0, 1), H2 = c(1, 0))\ng1 <- new("graphMCP", m = m, weights = c(1, 0))\ng2 <- new("graphMCP", m = m, weights = ${w2})\ngraph <- new("entangledMCP", subgraphs = list(g1, g2), weights = c(1/2, 1/2))`;
+  /* 1. the cases of the plan: a message naming the code, where 1.4.29 read the values before it */
+  const cases = [
+    ['Weights', 'importWeights', ['w <- c(1, 0)/2'], '"/2" after c(...)'],
+    ['Weights', 'importWeights', ['c(1, 0) * 0.5'], '"* 0.5" after c(...)'],
+    ['Names', 'importNames', ['c("A", "B")[2:1]'], '"[2:1]" after c(...)'],
+    ['Transition matrix', 'importMatrix', ['matrix(c(0, 1, 1, 0), 2)/2', 2], '"/2" after matrix(...)'],
+    ['Transition matrix', 'importMatrix', ['rbind(c(0, 1), c(1, 0)) * 1', 2], '"* 1" after rbind(...)'],
+    ['p-values', 'parseVector', ['c(0.01, 0.02)/2'], '"/2" after c(...)'],
+    ['gMCP', 'parseEntangledR', [ent('c(0, 2)/2')], '"/2" after c(...)'],
+    ['gMCP', 'parseEntangledR', [ent('c(0, 1)').replace('weights = c(1/2, 1/2))', 'weights = c(1, 1)/2)')], '"/2" after c(...)'],
+    ['gMCP', 'parseEntangledR', [ent('c(0, 1)').replace('H2 = c(1, 0))', 'H2 = c(1, 0))[2:1, ]')], '"[2:1, ]" after rbind(...)'],
+    /* an argument read on across a line break, as R does (the review of 1.4.30) */
+    ['Transition matrix', 'importMatrix', ['matrix(c(0, 1, 1, 0)\n  / 2, nrow = 2)', 2], '"/ 2" after c(...)'],
+    ['Transition matrix', 'importMatrix', ['rbind(c(0, 1)\n  * 2,\n  c(1, 0))', 2], '"* 2" after c(...)'],
+    ['gMCP', 'parseEntangledR', [ent('c(0, 2)\n    / 2')], '"/ 2" after c(...)']
+  ];
+  for (const [box, fn, args, want] of cases) {
+    const e = msgOf(() => C[fn](...args));
+    if (!e || !e.message.startsWith('The text ' + want + ' cannot be read. Write the values out in full inside the brackets.')) return `${box} box, ${JSON.stringify(args[0])}: ${e ? e.message : 'no message'}`;
+    if (msgOf(() => O[fn](...args))) return `${box} box, ${JSON.stringify(args[0])}: the 1.4.29 copy did not read it`;
+  }
+  { const e = msgOf(() => C.importWeights('w <- c(1, 0)/2 # half')); if (!e || /A # outside quotes/.test(e.message)) return `with a comment: ${e && e.message}`; }
+  /* 2. endings that are read as in 1.4.29 */
+  for (const end of ['', '  ', ';', ' ; x <- 1', ' # note /2', '\nnames(w) <- c("a", "b")', '\nw <- w/2', ' -> w', ' ->> w', '\r\n', ',', ' ,  ', '\u200B', ' \uFEFF']) {
+    for (const [fn, code, ex] of [['importWeights', 'w <- c(H1 = 1/2, H2 = 1/2)'], ['importNames', 'c("A", "B (2)")'], ['importMatrix', 'matrix(c(0, 1, 1, 0), nrow = 2, byrow = TRUE)', 2], ['parseVector', 'c(0.01, 0.02)']]) {
+      const a = msgOf(() => C[fn](code + end, ex)), r = a ? null : C[fn](code + end, ex);
+      if (a) return `${JSON.stringify(code + end)}: ${a.message}`;
+      if (!same(r, O[fn](code + end, ex))) return `${JSON.stringify(code + end)} is read differently from 1.4.29`;
+    }
+  }
+  /* graphicalMCP's examples (graph_create reference page): one c(...) row per line, each but the last ending in a comma,
+     alone or in rbind(); and matrix() with its values over two lines (the review of 1.4.30) */
+  for (const code of ['c(0, 0, 1, 0),\nc(0, 0, 0, 1),\nc(0, 1, 0, 0),\nc(1, 0, 0, 0)', 'rbind(\n  c(0, 0, 1, 0),\n  c(0, 0, 0, 1),\n  c(0, 1, 0, 0),\n  c(1, 0, 0, 0)\n)', 'matrix(c(0, 0, 1, 0,\n  0, 0, 0, 1,\n  0, 1, 0, 0,\n  1, 0, 0, 0), nrow = 4, byrow = TRUE)']) {
+    const a = msgOf(() => C.importMatrix(code, 4));
+    if (a) return `${JSON.stringify(code)}: ${a.message}`;
+    if (!same(C.importMatrix(code, 4), O.importMatrix(code, 4))) return `${JSON.stringify(code)} is read differently from 1.4.29`;
+  }
+  /* 3. random code: with an ending of section 2, as in 1.4.29; with code after the bracket, a message naming it */
+  const ends = ['', ' ', ';', ' # x', '\nnames(w) <- c("a")', ' -> w', ','], ops = ['/2', '* 3', '[1:2]', '+ 1', '- 0', '%*% m', '|> rev()', '/ 4 # half'];
+  const num = () => [String(ri(0, 9)), `${ri(1, 9)}/${ri(2, 12)}`, `0.${ri(0, 99)}`][ri(0, 2)];
+  const nm = () => { const s = Array.from({ length: ri(1, 8) }, () => 'abcXYZ (),#;019'[ri(0, 14)]).join(''); return '"' + s + '"'; };
+  for (let t = 0; t < 3000; t++) {
+    const m = ri(1, 5), kind = t % 3;
+    let code, fn, ex;
+    if (kind === 0) { fn = 'importWeights'; code = (ri(0, 1) ? 'w <- ' : '') + 'c(' + Array.from({ length: m }, (_, i) => (ri(0, 1) ? `H${i + 1} = ` : '') + num()).join(', ') + ')'; }
+    else if (kind === 1) { fn = 'importNames'; code = 'c(' + Array.from({ length: m }, nm).join(', ') + ')'; }
+    else { fn = 'importMatrix'; ex = m; const v = Array.from({ length: m * m }, num); code = ri(0, 1) ? `matrix(c(${v.join(', ')}), nrow = ${m}, byrow = TRUE)` : 'rbind(' + Array.from({ length: m }, (_, i) => 'c(' + v.slice(i * m, i * m + m).join(', ') + ')').join(', ') + ')'; }
+    const end = ends[ri(0, ends.length - 1)], a = msgOf(() => C[fn](code + end, ex)), b = msgOf(() => O[fn](code + end, ex));
+    if (!!a !== !!b || (a && a.message !== b.message)) return `${JSON.stringify(code + end)}: ${a ? a.message : 'read'}; 1.4.29: ${b ? b.message : 'read'}`;
+    if (!a && !same(C[fn](code + end, ex), O[fn](code + end, ex))) return `${JSON.stringify(code + end)} is read differently from 1.4.29`;
+    const op = ops[ri(0, ops.length - 1)], e = msgOf(() => C[fn](code + op, ex)), shown = op.replace(/\s*#.*$/, '');
+    if (!e || !e.afterCall || !e.message.startsWith(`The text "${shown}" after `)) return `${JSON.stringify(code + op)}: ${e ? e.message : 'no message'}`;
   }
   return true;
 });

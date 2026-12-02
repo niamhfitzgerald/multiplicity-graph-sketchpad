@@ -4564,7 +4564,7 @@ async function step(name, fn) {
 
   /* 1.4.29: R comments in the import boxes. Up to 1.4.28 the Names box was one line, so the browser took the line breaks out
      of pasted R code, and a comment in c(...) became part of a name with no message */
-  await step('R comments in the import boxes (1.4.29): the Names box keeps line breaks; R code with comments pasted into Weights, Transition matrix and Names builds the graph the code describes (comments with quotes, brackets and #); a plain list such as H#1, H#2 still gives those names; a line break inside a quoted name becomes a space; up to 1.4.28 c("H1", # primary, a line break, "H2") gave the name \'# primary "H2\' with no message', async () => {
+  await step('R comments in the import boxes (1.4.29): the Names box keeps line breaks; R code with comments pasted into Weights, Transition matrix and Names builds the graph the code describes (comments with quotes, brackets and #); a plain list such as H#1, H#2 still gives those names; a line break inside a quoted name becomes a space, in the Names box and, from 1.4.30, in named weights; up to 1.4.28 c("H1", # primary, a line break, "H2") gave the name \'# primary "H2\' with no message', async () => {
     const ctx = await b.newContext({ viewport: { width: 1400, height: 900 } });
     ctx.setDefaultTimeout(8000);
     let out = '';
@@ -4598,6 +4598,11 @@ async function step(name, fn) {
       await p2.click('[data-action="import"]'); await p2.waitForTimeout(200);
       const lb = await p2.evaluate(() => G.nodes.map(n => n.label).join('|'));
       if (lb !== 'Overall survival|PFS') out += `a name with a line break gave ${JSON.stringify(lb)}. `;
+      /* and in named weights in the Weights box (1.4.30); up to 1.4.29 the line break reached the label */
+      await put('#imp-w', 'c("Overall\n  survival" = 1/2, PFS = 1/2)'); await put('#imp-g', ''); await put('#imp-names', '');
+      await p2.click('[data-action="import"]'); await p2.waitForTimeout(200);
+      const lbw = await p2.evaluate(() => G.nodes.map(n => n.label).join('|'));
+      if (lbw !== 'Overall survival|PFS') out += `a named weight with a line break gave ${JSON.stringify(lbw)}. `;
     } finally { await ctx.close(); }
     if (out) return out;
   });
@@ -4666,6 +4671,55 @@ async function step(name, fn) {
           }
         }
       }
+    } finally { await ctx.close(); }
+    if (out) return out;
+  });
+
+  /* 1.4.30: code after the closing bracket stops with a message (up to 1.4.29 it was dropped, so w <- c(1, 0)/2 read as 1 and 0) */
+  await step('Code after the closing bracket (1.4.30): w <- c(1, 0)/2 in the Weights box, weights = c(0, 2)/2 in the gMCP box and c(...)/2 in the Test tab\'s p-values box each show "The text "/2" after c(...) cannot be read." and leave the graph as it was; a comment and a right assignment (-> nm) after the bracket are read as before; up to 1.4.29 the /2 was dropped with no message', async () => {
+    const ctx = await b.newContext({ viewport: { width: 1400, height: 900 } });
+    ctx.setDefaultTimeout(8000);
+    let out = '';
+    try {
+      const p2 = await ctx.newPage();
+      p2.on('pageerror', e => errors.push('pageerror (code after the bracket): ' + e.message));
+      await p2.goto(FILE); await p2.waitForTimeout(700);
+      const MSG = 'The text "/2" after c(...) cannot be read. Write the values out in full inside the brackets.';
+      const graph = () => p2.evaluate(() => JSON.stringify({ l: G.nodes.map(n => n.label), w: G.nodes.map(n => Q.exact(n.w)), p: G.nodes.map(n => n.p), ent: !!G.ent }));
+      const before = await graph();
+      await p2.evaluate(() => openImport()); await p2.waitForTimeout(150);
+      const put = async (sel, text) => { await p2.fill(sel, ''); await p2.focus(sel); await p2.keyboard.insertText(text); };
+      /* the Weights box */
+      await put('#imp-w', 'w <- c(1, 0)/2'); await put('#imp-g', ''); await put('#imp-names', '');
+      await p2.click('[data-action="import"]'); await p2.waitForTimeout(250);
+      let msg = await p2.locator('#imp-msg').innerText();
+      if (msg.trim() !== '✕ ' + MSG) out += `Weights box: ${msg}. `;
+      if (await graph() !== before) out += 'the Weights box changed the graph. ';
+      /* a comment and a right assignment are read as before */
+      await put('#imp-w', 'w <- c(1/2, 1/2) # weights'); await put('#imp-names', 'c("A", "B") -> nm');
+      await p2.click('[data-action="import"]'); await p2.waitForTimeout(250);
+      msg = await p2.locator('#imp-msg').innerText();
+      const ab = await p2.evaluate(() => G.nodes.map(n => n.label + ' ' + Q.exact(n.w)).join(', '));
+      if (!/Built a graph with 2 hypotheses/.test(msg) || ab !== 'A 1/2, B 1/2') out += `a comment and -> nm: ${msg} (${ab}). `;
+      /* the gMCP box */
+      const before2 = await graph();
+      await put('#imp-ent', 'm <- rbind(H1 = c(0, 1), H2 = c(1, 0))\ng1 <- new("graphMCP", m = m, weights = c(1, 0))\ng2 <- new("graphMCP", m = m, weights = c(0, 2)/2)\ngraph <- new("entangledMCP", subgraphs = list(g1, g2), weights = c(1/2, 1/2))');
+      await p2.click('[data-action="import-ent"]'); await p2.waitForTimeout(300);
+      msg = await p2.locator('#imp-ent-msg').innerText();
+      if (!msg.includes(MSG)) out += `gMCP box: ${msg}. `;
+      if (await graph() !== before2) out += 'the gMCP box changed the graph. ';
+      /* the Test tab's p-values box */
+      await p2.goto(FILE); await p2.waitForTimeout(700);
+      const before3 = await graph();
+      await p2.evaluate(() => setTab('test')); await p2.waitForTimeout(200);
+      const paste = async text => { await p2.evaluate(t => { document.getElementById('pastePs').value = t; document.querySelector('[data-action="paste-p"]').click(); }, text); await p2.waitForTimeout(250); };
+      await paste('c(0.004, 0.009, 0.011, 0.03)/2');
+      msg = await p2.evaluate(() => { const m = document.getElementById('pasteMsg'); return m.hidden ? '' : m.textContent; });
+      if (msg.trim() !== '✕ ' + MSG) out += `p-values box: ${JSON.stringify(msg)}. `;
+      if (await graph() !== before3) out += 'the p-values box changed the graph. ';
+      await paste('c(0.001, 0.002, 0.003, 0.004) # p');
+      const ps = await p2.evaluate(() => G.nodes.map(n => n.p).join(' '));
+      if (ps !== '0.001 0.002 0.003 0.004') out += `p-values with a comment: ${ps}. `;
     } finally { await ctx.close(); }
     if (out) return out;
   });
