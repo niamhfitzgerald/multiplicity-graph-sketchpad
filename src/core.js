@@ -1,7 +1,7 @@
 'use strict';
 /* Version shown in About, the footer and the exports. Bump on every published change. */
-const APP_VERSION = '1.4.29';
-const APP_DATE = '2026-12-01';
+const APP_VERSION = '1.4.30';
+const APP_DATE = '2026-12-02';
 /* Public home of the source; shown in About when set. Repository name: multiplicity-graph-sketchpad. */
 const REPO_URL = 'https://github.com/niamhfitzgerald/multiplicity-graph-sketchpad';
 /* The author's LinkedIn profile; the header byline and About link to it. */
@@ -863,7 +863,20 @@ function maskQuotes(s) {
 }
 /* A name as R writes it before "=": quoted (with escapes) or bare */
 const R_NAME = '"(?:[^"\\\\]|\\\\.)*"|\'(?:[^\'\\\\]|\\\\.)*\'|`(?:[^`\\\\]|\\\\.)*`|[A-Za-z_.][\\w.]*';
-function callInner(s, names) {
+/* Code after the closing bracket (1.4.30). For a whole statement, up to a line break, a ; or a # outside quoted text, as R
+   ends a top-level statement or starts a comment there. For an argument of another call (all), everything after the
+   bracket, since R reads on across line breaks until the enclosing call closes: matrix(c(0, 1, 1, 0) followed by / 2 on
+   the next line is c(0, 1, 1, 0) / 2. A right assignment such as -> w and a comma at the end of a row, as in
+   graphicalMCP's examples with one c(...) row per line, do not change the values, so they are left out, and so are
+   zero-width characters. Up to 1.4.29 this text was dropped with no message, so w <- c(1, 0)/2 read as 1 and 0 */
+function textAfterCall(s, mask, from, all) {
+  let end = from;
+  if (all) end = s.length;
+  else while (end < s.length && mask[end] !== '\n' && mask[end] !== ';' && mask[end] !== '#') end++;
+  const rest = s.slice(from, end).replace(/[\u200B-\u200D\u2060\uFEFF]/g, '').trim();
+  return /^(?:->>?\s*[A-Za-z_.][\w.]*|,)$/.test(rest) ? '' : rest;
+}
+function callInner(s, names, all = false) {
   const re = new RegExp('^(' + names.join('|') + ')\\s*\\(', 'i');
   const m = re.exec(s);
   if (!m) return null;
@@ -871,7 +884,17 @@ function callInner(s, names) {
   let depth = 0;
   for (let i = m[0].length - 1; i < s.length; i++) {
     if (k.text[i] === '(') depth++;
-    else if (k.text[i] === ')') { depth--; if (depth === 0) return { fn: m[1].toLowerCase(), inner: s.slice(m[0].length, i) }; }
+    else if (k.text[i] === ')') {
+      depth--;
+      if (depth > 0) continue;
+      const after = textAfterCall(s, k.text, i + 1, all);
+      if (after) {
+        const e = new Error(`The text "${after.length > 30 ? after.slice(0, 30) + '…' : after}" after ${m[1]}(...) cannot be read. Write the values out in full inside the brackets.`);
+        e.afterCall = true;
+        throw e;
+      }
+      return { fn: m[1].toLowerCase(), inner: s.slice(m[0].length, i) };
+    }
   }
   throw new Error(k.open ? `A quote ${k.open} is not closed after ${m[1]}(.` : `Unbalanced brackets after ${m[1]}(.`);
 }
@@ -920,16 +943,19 @@ const IMPORT_W = ['c'], IMPORT_G = ['matrix', 'rbind', 'cbind', 'c'], IMPORT_NAM
 const IMPORT_HINT = ' A # outside quotes starts a comment, as in R. Put a name holding # in quotes, such as "H#1".';
 function importRead(src, fns, parse) {
   const t = importText(src, fns);
-  try { return parse(t); } catch (e) { if (t !== src) e.message += IMPORT_HINT; throw e; }
+  /* not for code after a closing bracket (1.4.30): the message says what was not read */
+  try { return parse(t); } catch (e) { if (t !== src && !e.afterCall) e.message += IMPORT_HINT; throw e; }
 }
-function importWeights(src) { return importRead(src, IMPORT_W, parseVector); }
-function importMatrix(src, m) { return importRead(src, IMPORT_G, t => parseMatrix(t, m)); }
 /* A line break inside a quoted name, with the white space round it, becomes one space: the Names box keeps line breaks
-   from 1.4.29, and a label holding one broke the comment lines of the R exports */
-function importNames(src) { return importRead(src, IMPORT_NAMES, parseNames).map(n => n.replace(/\s*[\r\n]+\s*/g, ' ')); }
-function parseVector(src) {
+   from 1.4.29, and a label holding one broke the comment lines of the R exports. From 1.4.30 also for named weights in
+   the Weights box and for the names in the gMCP box (parseEntangledR); up to 1.4.29 the line break reached the label */
+const oneLineName = n => (typeof n === 'string' ? n.replace(/\s*[\r\n]+\s*/g, ' ') : n);
+function importWeights(src) { const r = importRead(src, IMPORT_W, parseVector); if (r.names) r.names = r.names.map(oneLineName); return r; }
+function importMatrix(src, m) { return importRead(src, IMPORT_G, t => parseMatrix(t, m)); }
+function importNames(src) { return importRead(src, IMPORT_NAMES, parseNames).map(oneLineName); }
+function parseVector(src, all = false) {
   let s = stripAssign(src);
-  const call = callInner(s, ['c']);
+  const call = callInner(s, ['c'], all);
   let tokens;
   if (call) tokens = splitArgs(call.inner);
   else if (/,/.test(s)) tokens = splitArgs(s.replace(/\n/g, ','));
@@ -963,7 +989,7 @@ function parseMatrix(src, m) {
       const nm = /^(\w+)\s*=\s*([\s\S]+)$/.exec(a);
       const key = nm ? nm[1].toLowerCase() : ['data', 'nrow', 'ncol', 'byrow'][pos++];
       const val = nm ? nm[2] : a;
-      if (key === 'data') data = parseVector(val).values;
+      if (key === 'data') data = parseVector(val, true).values;
       else if (key === 'nrow') nrow = parseInt(val, 10);
       else if (key === 'ncol') ncol = parseInt(val, 10);
       else if (key === 'byrow') byrow = /^(T|TRUE)$/i.test(val.trim());
@@ -982,7 +1008,7 @@ function parseMatrix(src, m) {
     }
     if (!byrow) notes.push('Read column by column, as R does when byrow = TRUE is not given.');
   } else if (call) {
-    const vecs = splitArgs(call.inner).map(a => parseVector(a.replace(/^\w+\s*=\s*/, '')).values);
+    const vecs = splitArgs(call.inner).map(a => parseVector(a.replace(/^\w+\s*=\s*/, ''), true).values);
     if (call.fn === 'rbind') rows = vecs;
     else rows = vecs[0].map((_, i) => vecs.map(v => v[i]));
   } else {
@@ -1043,13 +1069,13 @@ function parseEntangledR(text) {
   const vecOf = call => { const toks = splitArgs(call.inner); const names = [], values = []; for (const t of toks) { const m = new RegExp('^(' + R_NAME + ')\\s*=\\s*([\\s\\S]+)$').exec(t); names.push(m ? unquote(m[1]) : null); values.push(value(m ? m[2] : t)); } return { kind: 'vec', values, names: names.some(Boolean) ? names : null }; };
   const evalR = e => {
     let call;
-    if ((call = callInner(e, ['c']))) return vecOf(call);
-    if ((call = callInner(e, ['rbind']))) {
+    if ((call = callInner(e, ['c'], true))) return vecOf(call);
+    if ((call = callInner(e, ['rbind'], true))) {
       const rows = [], names = [];
       for (const a of splitArgs(call.inner)) { const m = new RegExp('^(' + R_NAME + ')\\s*=\\s*([\\s\\S]+)$').exec(a); names.push(m ? unquote(m[1]) : null); const v = resolve(m ? m[2] : a); if (v.kind !== 'vec') throw new Error('rbind() needs vectors.'); rows.push(v.values); }
       return { kind: 'mat', rows, names: names.some(Boolean) ? names : null };
     }
-    if ((call = callInner(e, ['matrix']))) {
+    if ((call = callInner(e, ['matrix'], true))) {
       const args = splitArgs(call.inner); let data = null, nrow = null, ncol = null, byrow = false, pos = 0;
       for (const a of args) { const nm = /^(\w+)\s*=\s*([\s\S]+)$/.exec(a); const key = nm ? nm[1].toLowerCase() : ['data', 'nrow', 'ncol', 'byrow'][pos++]; const val = nm ? nm[2] : a; if (key === 'data') data = resolve(val).values; else if (key === 'nrow') nrow = parseInt(val, 10); else if (key === 'ncol') ncol = parseInt(val, 10); else if (key === 'byrow') byrow = /^(T|TRUE)$/i.test(val.trim()); }
       if (!data) throw new Error('matrix() needs its values.');
@@ -1058,11 +1084,11 @@ function parseEntangledR(text) {
       const rows = []; for (let i = 0; i < nrow; i++) { rows.push([]); for (let j = 0; j < ncol; j++) rows[i].push(byrow ? data[i * ncol + j] : data[j * nrow + i]); }
       return { kind: 'mat', rows, names: null };
     }
-    if ((call = callInner(e, ['list']))) return { kind: 'list', items: splitArgs(call.inner).map(resolve) };
+    if ((call = callInner(e, ['list'], true))) return { kind: 'list', items: splitArgs(call.inner).map(resolve) };
     /* matrix2graph(m, weights) (1.4.29), as the app's own gMCP export writes each component. As in gMCP 0.8-17 (reference
        manual, matrix2graph): weights default to 1/m each; the names are the row names, else the column names, else H1,
        H2, ...; the weights' names are not used */
-    if ((call = callInner(e, ['matrix2graph']))) {
+    if ((call = callInner(e, ['matrix2graph'], true))) {
       /* arguments matched as R matches them: an exact name, then a unique start of one (w = for weights), then by position;
          any other name, or a third argument, stops with a message, as R does */
       const formals = ['m', 'weights'], named = {}, loose = [];
@@ -1083,7 +1109,7 @@ function parseEntangledR(text) {
       if (w.kind !== 'vec') throw new Error('In matrix2graph(), weights must be a vector.');
       return { kind: 'graph', rows: m.rows, w: w.values, names: m.names || m.colnames || null };
     }
-    if ((call = callInner(e, ['new']))) {
+    if ((call = callInner(e, ['new'], true))) {
       const args = splitArgs(call.inner); const cls = unquote(args[0] || ''); const named = {}; let pos = 0;
       const order = cls === 'graphMCP' ? ['m', 'weights'] : ['subgraphs', 'weights'];
       for (const a of args.slice(1)) { const nm = /^(\w+)\s*=\s*([\s\S]+)$/.exec(a); named[nm ? nm[1] : order[pos++]] = nm ? nm[2] : a; }
@@ -1123,7 +1149,7 @@ function parseEntangledR(text) {
   for (const st of stmts) {
     const dn = DIMNAMES.exec(st);
     if (dn) {
-      const rhs = dn[2].trim(), call = callInner(rhs, ['c']);
+      const rhs = dn[2].trim(), call = callInner(rhs, ['c'], true);
       if (!call && rhs !== 'NULL') throw new Error('rownames() and colnames() are read when the names are written out, as c("H1", "H2").');
       /* c(a = "H1", b = "H2") gives the names H1 and H2, as in R */
       const names = call ? splitArgs(call.inner).map(t => { const nm = new RegExp('^(' + R_NAME + ')\\s*=\\s*([\\s\\S]+)$').exec(t); return unquote(nm ? nm[2] : t); }) : null;
@@ -1160,7 +1186,7 @@ function parseEntangledR(text) {
     if (g.rows.length !== m || g.rows.some(r => r.length !== m)) throw new Error(`Each transition matrix must be ${m} × ${m}.`);
   }
   if (m > 40) throw new Error('That is more than 40 hypotheses. This tool is built for smaller graphs.');
-  const names = result.comps.map(g => g.names).find(Boolean) || Array.from({ length: m }, (_, i) => 'H' + (i + 1));
+  const names = (result.comps.map(g => g.names).find(Boolean) || Array.from({ length: m }, (_, i) => 'H' + (i + 1))).map(oneLineName);
   return { m, names, c: result.c, comps: result.comps.map(g => ({ w: g.w, rows: g.rows })) };
 }
 
@@ -1554,9 +1580,13 @@ function exportGMCP(G) {
 }
 /* Text for LaTeX: hypothesis labels, group names and the beamer captions. From 1.4.20 every Greek letter is written as
    LaTeX maths, with the title's table (greekTeX), since pdflatex stops on a Greek character in the text; up to 1.4.19 only
-   α was. Other characters are as before. */
+   α was. From 1.4.30 the special characters are written in one pass with the title's table (TITLE_TEX), so a backslash
+   is \textbackslash{} and < > | get their text commands. Up to 1.4.29 the braces of \textbackslash{} were escaped in a
+   second pass, so a\b printed as a\{}b, and pdflatex's default fonts printed < > | in labels and captions as ¡ ¿ and a
+   long dash (in group names, set in small capitals, < and > were right and | was a long dash). Other characters are as
+   before. */
 function texEscape(s) {
-  const t = String(s).replace(/\\/g, '\\textbackslash{}').replace(/([#$%&_{}])/g, '\\$1').replace(/~/g, '\\textasciitilde{}').replace(/\^/g, '\\textasciicircum{}');
+  const t = String(s).replace(/[\\{}#$%&_~^<>|]/g, c => TITLE_TEX[c]);
   const sym = { '\u03b1': '$\\alpha$', '\u2264': '$\\le$', '\u2265': '$\\ge$', '\u00d7': '$\\times$', '\u2192': '$\\to$', '\u2013': '--', '\u2014': '---', '\u2713': '$\\checkmark$', '\u2715': '$\\times$', '\u1d62': '$_i$' };
   return t.replace(/[\u03b1\u2264\u2265\u00d7\u2192\u2013\u2014\u2713\u2715\u1d62]/g, c => sym[c]).replace(/[\u0370-\u03ff\u1f00-\u1fff]/g, greekTeX);
 }
@@ -1922,7 +1952,7 @@ function svgTitle(lines, cx, top) {
    weight labels (exprTeX), since pdflatex stops on a Greek character in the text; an accented Greek letter (ά) is written
    as its base letter, and Greek capitals that look like Latin ones as those letters. < > | and the backslash get their
    text commands, since pdflatex's default fonts print the characters as other symbols. Used for the TikZ title and the
-   beamer frame title. */
+   beamer frame title, and from 1.4.30 for the special characters of labels, group names and captions (texEscape). */
 const TITLE_GREEK = { 'α': 'alpha', 'β': 'beta', 'γ': 'gamma', 'δ': 'delta', 'ε': 'epsilon', 'ζ': 'zeta', 'η': 'eta', 'θ': 'theta', 'ι': 'iota', 'κ': 'kappa', 'λ': 'lambda', 'μ': 'mu', 'ν': 'nu', 'ξ': 'xi', 'π': 'pi', 'ρ': 'rho', 'ς': 'varsigma', 'σ': 'sigma', 'τ': 'tau', 'υ': 'upsilon', 'φ': 'phi', 'χ': 'chi', 'ψ': 'psi', 'ω': 'omega', 'ϵ': 'epsilon', 'ϑ': 'vartheta', 'ϕ': 'phi', 'ϱ': 'varrho', 'ϖ': 'varpi', 'Γ': 'Gamma', 'Δ': 'Delta', 'Θ': 'Theta', 'Λ': 'Lambda', 'Ξ': 'Xi', 'Π': 'Pi', 'Σ': 'Sigma', 'Υ': 'Upsilon', 'Φ': 'Phi', 'Ψ': 'Psi', 'Ω': 'Omega' };
 const TITLE_GREEK_LATIN = { 'Α': 'A', 'Β': 'B', 'Ε': 'E', 'Ζ': 'Z', 'Η': 'H', 'Ι': 'I', 'Κ': 'K', 'Μ': 'M', 'Ν': 'N', 'Ο': 'O', 'Ρ': 'P', 'Τ': 'T', 'Χ': 'X', 'ο': 'o' };
 const TITLE_TEX = { '\\': '\\textbackslash{}', '{': '\\{', '}': '\\}', '#': '\\#', '$': '\\$', '%': '\\%', '&': '\\&', '_': '\\_', '~': '\\textasciitilde{}', '^': '\\textasciicircum{}', '<': '\\textless{}', '>': '\\textgreater{}', '|': '\\textbar{}', '≤': '$\\le$', '≥': '$\\ge$', '≠': '$\\neq$', '−': '$-$', '×': '$\\times$', '→': '$\\to$', '–': '--', '—': '---', '✓': '$\\checkmark$', '✕': '$\\times$', 'ᵢ': '$_i$' };
