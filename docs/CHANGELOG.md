@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.4.30 (2026-12-02)
+
+Three older points the 1.4.29 review found. No test result, weight or level the app shows has changed.
+
+- TikZ and beamer: a backslash in a hypothesis label, group name or beamer caption is written as `\textbackslash{}`. Up to 1.4.29 it was written as `\textbackslash\{\}`, which pdflatex prints as `\{}`. The characters `<`, `>` and `|` there now get `\textless{}`, `\textgreater{}` and `\textbar{}`, as the title already did; up to 1.4.29 pdflatex printed `p<0.05` in a label as `p¡0.05`, `A>B` as `A¿B`, and `|` as a dash. Text without these four characters is written as before.
+- Import from R: code after a closing bracket, such as `w <- c(1, 0)/2`, now stops the import with a message that names it: "The text "/2" after c(...) cannot be read. Write the values out in full inside the brackets." Up to 1.4.29 this code was dropped with no message, so `w <- c(1, 0)/2` read as 1 and 0. This holds in the Weights, Names and Transition matrix boxes, in the Test tab's box for pasting p-values and in "Entangled graph from gMCP code". A comma at the end of a row, a `;`, a `#` comment, a right assignment such as `-> w` and new lines of code such as `names(w) <- c(...)` are read as before. Inside `matrix()`, `rbind()` or gMCP code, code on the next line before the closing bracket counts too, as R reads it there.
+- Import from R: a line break inside a name in quotes becomes a space in named weights and in "Entangled graph from gMCP code" too, as in the Names box since 1.4.29. Up to 1.4.29 the line break reached the label.
+- Tests: 1 new browser check (105) and 2 new stress checks (73 and 74); stress checks 70 and 71 and browser check 102 have new cases. Self-tests: 165.
+
 ## 1.4.29 (2026-12-01)
 
 Four points 1.4.28 left. No test result, weight or level the app shows has changed.
