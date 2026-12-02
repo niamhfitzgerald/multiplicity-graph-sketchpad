@@ -1,6 +1,6 @@
 'use strict';
 /* Version shown in About, the footer and the exports. Bump on every published change. */
-const APP_VERSION = '1.4.28';
+const APP_VERSION = '1.4.29';
 const APP_DATE = '2026-12-01';
 /* Public home of the source; shown in About when set. Repository name: multiplicity-graph-sketchpad. */
 const REPO_URL = 'https://github.com/niamhfitzgerald/multiplicity-graph-sketchpad';
@@ -230,6 +230,17 @@ function scriptWidth(ch) {
    asked to be with U+FE0F, a keycap, or a pictograph from U+1F000 up, which browsers draw from an emoji font even
    without U+FE0F (🕊 🌡). */
 const EMOJI_W = 1.27, SYMBOL_W = 1.0;
+/* Symbols from U+2600 to U+27BF drawn wider than 1.0 (1.4.29), each with the widest width measured, rounded up to the next
+   0.01: bold at 15 px, alone and in a run of eight, in the drawing's font and the pictures' font, by layout and by canvas, in Chromium with the fonts of
+   Claude's workspace and with DejaVu Sans as on GitHub's runner, and on a Mac (the Claude app's built-in browser, Chrome
+   156, Apple's fonts). Up to 1.4.28 each counted 1.0, so eight ➀ ran 18 px past their circle. Every other symbol keeps 1.0 */
+const SYMBOL_WIDE = {
+  '➀': 1.40, '➁': 1.40, '➂': 1.40, '➃': 1.40, '➄': 1.40, '➅': 1.40, '➆': 1.40, '➇': 1.40, '➈': 1.40,
+  '☝': 1.27, '⛹': 1.27, '✌': 1.27, '✍': 1.27, '☏': 1.26, '⛟': 1.26, '☎': 1.25,
+  '⚤': 1.18, '⚯': 1.12, '⛴': 1.12, '⚣': 1.09, '☀': 1.07, '☼': 1.07,
+  '❖': 1.07, '⚮': 1.06, '☻': 1.06, '⛮': 1.06, '★': 1.05, '☆': 1.05, '☹': 1.05, '☺': 1.05,
+  '⛍': 1.04, '✈': 1.04, '⚠': 1.04, '♡': 1.03, '♥': 1.03, '❤': 1.03, '⛒': 1.03, '☍': 1.02, '⚢': 1.01
+};
 const EMOJI_ANY = /[\p{Emoji_Presentation}\u20E3\u2600-\u27BF\u{1F000}-\u{1FAFF}]|\p{Extended_Pictographic}\uFE0F/u;
 const EMOJI_ONE = /\p{Emoji_Presentation}|\p{Extended_Pictographic}\uFE0F|^[#*0-9]\uFE0F?\u20E3$|(?=\p{Extended_Pictographic})[\u{1F000}-\u{1FAFF}]/u;
 /* The characters as seen (grapheme clusters), from the browser's own splitter (Intl.Segmenter: Chrome 87, Safari 14.1,
@@ -255,7 +266,7 @@ function textWidth(s, size, scripts = true) {
   if (scripts && EMOJI_ANY.test(str)) {
     for (const g of graphemes(str)) {
       if (EMOJI_ONE.test(g)) w += EMOJI_W;
-      else if (/^[\u2600-\u27BF]/.test(g)) w += SYMBOL_W;
+      else if (/^[\u2600-\u27BF]/.test(g)) w += SYMBOL_WIDE[g[0]] || SYMBOL_W;
       else for (const ch of g) w += charWidth(ch, true);
     }
   } else for (const ch of str) w += charWidth(ch, scripts);
@@ -881,6 +892,41 @@ const unquote = s => {
   const t = s.trim(), m = /^(["'`])([\s\S]*)\1$/.exec(t);
   return m && t.length >= 2 ? m[2].replace(/\\(["'`\\])/g, '$1') : t.replace(/^["'`]|["'`]$/g, '');
 };
+/* R comments (1.4.29): a # outside quoted text starts a comment, to the end of its line, as in R; the line break stays.
+   From 1.4.28 "Entangled graph from gMCP code" read comments this way (the loop was in parseEntangledR). */
+function stripRComments(text) {
+  const raw = String(text);
+  let out = '';
+  for (let i = 0, q = null; i < raw.length; i++) {
+    const c = raw[i];
+    if (q) { out += c; if (c === '\\' && i + 1 < raw.length) out += raw[++i]; else if (c === q) q = null; }
+    else if (c === '#') { while (i + 1 < raw.length && raw[i + 1] !== '\n') i++; }
+    else { if (c === '"' || c === "'" || c === '`') q = c; out += c; }
+  }
+  return out;
+}
+/* The text of an import box (Names, Weights, Transition matrix) with its comments left out, when what is left is an R
+   call to one of fns, with or without "x <-" in front; otherwise the text as it is, so a plain list such as H#1, H#2 reads
+   as before (1.4.29). Up to 1.4.28 these boxes did not read comments: c("H1", # primary, a line break, then "H2") gave a
+   second name '# primary "H2' with no message, and a comment in the weights or the matrix gave "Could not read". The
+   p-values box keeps its own reading. */
+function importText(src, fns) {
+  const t = stripRComments(src);
+  return new RegExp('^(' + fns.join('|') + ')\\s*\\(', 'i').test(stripAssign(t)) ? t : src;
+}
+const IMPORT_W = ['c'], IMPORT_G = ['matrix', 'rbind', 'cbind', 'c'], IMPORT_NAMES = ['c'];
+/* The three boxes as doImport reads them (1.4.29). When comments were left out and the code then cannot be read, the
+   message says why, since c(H#1, H#2) read as two names up to 1.4.28 and now stops at the first # */
+const IMPORT_HINT = ' A # outside quotes starts a comment, as in R. Put a name holding # in quotes, such as "H#1".';
+function importRead(src, fns, parse) {
+  const t = importText(src, fns);
+  try { return parse(t); } catch (e) { if (t !== src) e.message += IMPORT_HINT; throw e; }
+}
+function importWeights(src) { return importRead(src, IMPORT_W, parseVector); }
+function importMatrix(src, m) { return importRead(src, IMPORT_G, t => parseMatrix(t, m)); }
+/* A line break inside a quoted name, with the white space round it, becomes one space: the Names box keeps line breaks
+   from 1.4.29, and a label holding one broke the comment lines of the R exports */
+function importNames(src) { return importRead(src, IMPORT_NAMES, parseNames).map(n => n.replace(/\s*[\r\n]+\s*/g, ' ')); }
 function parseVector(src) {
   let s = stripAssign(src);
   const call = callInner(s, ['c']);
@@ -964,14 +1010,7 @@ function parseMatrix(src, m) {
    earlier assignments. Returns { m, names, c: [string], comps: [{ w: [string], rows: [[string]] }] } or throws. */
 function parseEntangledR(text) {
   /* a # outside quoted text starts a comment, to the end of its line (1.4.28: a # inside quotes is part of a name) */
-  const raw = String(text).replace(/\r/g, '');
-  let src = '';
-  for (let i = 0, q = null; i < raw.length; i++) {
-    const c = raw[i];
-    if (q) { src += c; if (c === '\\' && i + 1 < raw.length) src += raw[++i]; else if (c === q) q = null; }
-    else if (c === '#') { while (i + 1 < raw.length && raw[i + 1] !== '\n') i++; }
-    else { if (c === '"' || c === "'" || c === '`') q = c; src += c; }
-  }
+  const src = stripRComments(String(text).replace(/\r/g, ''));
   /* statements: top-level, split at newlines or semicolons when brackets are balanced, outside quoted text */
   const k = maskQuotes(src).text, stmts = [];
   let depth = 0, start = 0;
@@ -993,7 +1032,12 @@ function parseEntangledR(text) {
   };
   const resolve = expr => {
     const e = expr.trim();
-    if (/^[A-Za-z_.][\w.]*$/.test(e)) { if (!vars.has(e)) throw new Error(`"${e}" is used before it is defined.`); return vars.get(e); }
+    if (/^[A-Za-z_.][\w.]*$/.test(e)) {
+      if (!vars.has(e)) throw new Error(`"${e}" is used before it is defined.`);
+      const v = vars.get(e);
+      if (v.kind === 'skip') throw new Error(`"${e}" comes from ${v.fn}(), which this box does not read.`);
+      return v;
+    }
     return evalR(e);
   };
   const vecOf = call => { const toks = splitArgs(call.inner); const names = [], values = []; for (const t of toks) { const m = new RegExp('^(' + R_NAME + ')\\s*=\\s*([\\s\\S]+)$').exec(t); names.push(m ? unquote(m[1]) : null); values.push(value(m ? m[2] : t)); } return { kind: 'vec', values, names: names.some(Boolean) ? names : null }; };
@@ -1015,6 +1059,30 @@ function parseEntangledR(text) {
       return { kind: 'mat', rows, names: null };
     }
     if ((call = callInner(e, ['list']))) return { kind: 'list', items: splitArgs(call.inner).map(resolve) };
+    /* matrix2graph(m, weights) (1.4.29), as the app's own gMCP export writes each component. As in gMCP 0.8-17 (reference
+       manual, matrix2graph): weights default to 1/m each; the names are the row names, else the column names, else H1,
+       H2, ...; the weights' names are not used */
+    if ((call = callInner(e, ['matrix2graph']))) {
+      /* arguments matched as R matches them: an exact name, then a unique start of one (w = for weights), then by position;
+         any other name, or a third argument, stops with a message, as R does */
+      const formals = ['m', 'weights'], named = {}, loose = [];
+      for (const a of splitArgs(call.inner)) {
+        const nm = /^([A-Za-z_.][\w.]*)\s*=(?!=)\s*([\s\S]+)$/.exec(a);
+        if (!nm) { loose.push(a); continue; }
+        const hits = formals.includes(nm[1]) ? [nm[1]] : formals.filter(f => f.startsWith(nm[1]));
+        if (hits.length !== 1) throw new Error(`matrix2graph() has no argument "${nm[1]}": it takes m and weights.`);
+        if (named[hits[0]] != null) throw new Error(`matrix2graph() is given ${hits[0]} twice.`);
+        named[hits[0]] = nm[2];
+      }
+      for (const a of loose) { const f = formals.find(x => named[x] == null); if (!f) throw new Error('matrix2graph() takes two arguments, m and weights.'); named[f] = a; }
+      if (named.m == null) throw new Error('matrix2graph() needs the transition matrix.');
+      const m = resolve(named.m);
+      if (m.kind !== 'mat') throw new Error('In matrix2graph(), the first argument must be a matrix.');
+      const n = m.rows.length;
+      const w = named.weights != null ? resolve(named.weights) : { kind: 'vec', values: m.rows.map(() => Q.exact(Q.make(1n, BigInt(n)))) };
+      if (w.kind !== 'vec') throw new Error('In matrix2graph(), weights must be a vector.');
+      return { kind: 'graph', rows: m.rows, w: w.values, names: m.names || m.colnames || null };
+    }
     if ((call = callInner(e, ['new']))) {
       const args = splitArgs(call.inner); const cls = unquote(args[0] || ''); const named = {}; let pos = 0;
       const order = cls === 'graphMCP' ? ['m', 'weights'] : ['subgraphs', 'weights'];
@@ -1036,10 +1104,52 @@ function parseEntangledR(text) {
     }
     throw new Error(`Could not read "${e.slice(0, 40)}${e.length > 40 ? '…' : ''}".`);
   };
+  /* A statement that is one call and nothing else, such as generateWeights(graph): its function's name, or null (1.4.29) */
+  const bareCall = st => {
+    const m = /^([A-Za-z_.][\w.]*)\s*\(/.exec(st);
+    if (!m) return null;
+    const k = maskQuotes(st).text;
+    let depth = 0;
+    for (let i = m[0].length - 1; i < st.length; i++) {
+      if (k[i] === '(') depth++;
+      else if (k[i] === ')') { depth--; if (depth === 0) return st.slice(i + 1).trim() === '' ? m[1] : null; }
+    }
+    return null;
+  };
+  const READ = ['c', 'rbind', 'matrix', 'list', 'new', 'matrix2graph'];
+  /* rownames(x) <- c(...) and colnames(x) <- c(...), on their own or chained (1.4.29): the app's own gMCP export names each
+     matrix so. Up to 1.4.28 these lines stopped the import with "Could not read" */
+  const DIMNAMES = /^((?:(?:rownames|colnames)\s*\(\s*[A-Za-z_.][\w.]*\s*\)\s*(?:<-|=)\s*)+)([\s\S]+)$/;
   for (const st of stmts) {
+    const dn = DIMNAMES.exec(st);
+    if (dn) {
+      const rhs = dn[2].trim(), call = callInner(rhs, ['c']);
+      if (!call && rhs !== 'NULL') throw new Error('rownames() and colnames() are read when the names are written out, as c("H1", "H2").');
+      /* c(a = "H1", b = "H2") gives the names H1 and H2, as in R */
+      const names = call ? splitArgs(call.inner).map(t => { const nm = new RegExp('^(' + R_NAME + ')\\s*=\\s*([\\s\\S]+)$').exec(t); return unquote(nm ? nm[2] : t); }) : null;
+      for (const [, fn, x] of dn[1].matchAll(/(rownames|colnames)\s*\(\s*([A-Za-z_.][\w.]*)\s*\)/g)) {
+        const v = resolve(x);
+        if (v.kind !== 'mat') throw new Error(`${fn}(${x}) needs ${x} to be a matrix.`);
+        const len = fn === 'rownames' ? v.rows.length : (v.rows[0] || []).length;
+        if (names && names.length !== len) throw new Error(`${fn}(${x}) gives ${names.length} names for ${len} ${fn === 'rownames' ? 'rows' : 'columns'}.`);
+        vars.set(x, Object.assign({}, v, fn === 'rownames' ? { names } : { colnames: names }));
+      }
+      continue;
+    }
     const m = /^([A-Za-z_.][\w.]*)\s*(<-|=)\s*([\s\S]+)$/.exec(st);
-    if (m) { const v = evalR(m[3]); vars.set(m[1], v); if (v.kind === 'ent') result = v; }
+    if (m) {
+      /* a value from a function this box does not read is kept as such, and named if it is used (1.4.29) */
+      const fn = bareCall(m[3].trim());
+      if (fn && !READ.includes(fn.toLowerCase())) {
+        /* such a line may change the entangled graph itself, as graph <- substituteEps(graph, eps = 0.1) does */
+        if (vars.has(m[1]) && vars.get(m[1]).kind === 'ent') throw new Error(`"${m[1]}" is changed by ${fn}(), which this box does not read.`);
+        vars.set(m[1], { kind: 'skip', fn }); continue;
+      }
+      const v = evalR(m[3]); vars.set(m[1], v); if (v.kind === 'ent') result = v;
+    }
     else if (/^(library|require|print|plot|gMCP|graphGUI)\b/.test(st) || /^[A-Za-z_.][\w.]*$/.test(st)) continue;
+    /* a call that only shows something, such as generateWeights(graph) or max(abs(...)) in the app's own export (1.4.29) */
+    else if (bareCall(st) && !READ.includes(bareCall(st).toLowerCase())) continue;
     else { const v = evalR(st); if (v.kind === 'ent') result = v; }
   }
   if (!result) { const ents = [...vars.values()].filter(v => v.kind === 'ent'); if (ents.length) result = ents[ents.length - 1]; }
@@ -1610,6 +1720,8 @@ function exportTikZ(vm, layout, opts = {}) {
   /* opts.title (1.4.18): a node above the picture, wrapped as in the SVG picture */
   if (opts.title) { const b = svgBounds(vm, layout), lines = titleLines(opts.title, b.maxX - b.minX); if (lines.length) L.push(tikzTitle(lines)); }
   L.push('\\end{tikzpicture}');
+  /* amssymb in the "% Needs" line when the code holds \checkmark (1.4.29) */
+  if (!opts.inner) L[0] = needsLineAmssymb(L);
   /* characters pdflatex cannot print: a note under the "% Needs" line (1.4.28) */
   if (!opts.inner) L.splice(1, 0, ...texCharsNote(L));
   return L.join('\n') + '\n';
@@ -1654,6 +1766,7 @@ function exportTikZPanels(panels, opts = {}) {
   });
   if (opts.title) { const lines = titleLines(opts.title, P.W - 2 * P.pad); if (lines.length) L.push(tikzTitle(lines)); }
   L.push('\\end{tikzpicture}');
+  if (!opts.inner) L[0] = needsLineAmssymb(L);
   if (!opts.inner) L.splice(1, 0, ...texCharsNote(L));
   const rows = Math.ceil(panels.length / cols);
   return { text: L.join('\n') + '\n', widthCm: cols * bw + (cols - 1) * gap, heightCm: rows * (bh + labelCm + 0.45) + (rows - 1) * gap, box };
@@ -1858,6 +1971,14 @@ function texCharsNote(lines) {
   } else if (t1.length) out.push(`% With pdflatex, some letters here need \\usepackage[T1]{fontenc}: ${show(t1)}`);
   if (emoji.length) out.push(`% Emoji stop pdflatex, and XeLaTeX leaves them out with the usual fonts: replace them with words (${show(emoji)}).`);
   return out;
+}
+/* A ✓ in a label, description, title or caption is written as $\checkmark$ (since 1.4.20), which comes from the amssymb
+   package. beamer loads amssymb itself, but an article does not: up to 1.4.28 pdflatex stopped there with "Undefined
+   control sequence", and the "% Needs" line did not say why. lines: the code, as for texCharsNote; its first line is the
+   "% Needs" line. Returns that line, naming amssymb too when the code (comment lines aside) holds \checkmark (1.4.29) */
+function needsLineAmssymb(lines) {
+  const ams = lines.slice(1).some(x => String(x).split('\n').some(l => !/^\s*%/.test(l) && l.includes('\\checkmark')));
+  return ams ? lines[0].replace('\\usepackage{tikz} and ', '\\usepackage{tikz}, \\usepackage{amssymb} and ') : lines[0];
 }
 function tikzTitle(lines) {
   return `\\node[anchor=south, font=\\large\\bfseries, align=center] at ([yshift=6pt]current bounding box.north) {${lines.map(titleTeX).join(' \\\\ ')}};`;
@@ -5458,6 +5579,23 @@ function runEntangledSelfTests() {
     const r2 = parseEntangledR('new("entangledMCP", subgraphs = list(new("graphMCP", m = matrix(c(0, 1, 1, 0), nrow = 2), weights = c(1, 0)), new("graphMCP", m = matrix(c(0, 1, 1, 0), nrow = 2), weights = c(0, 1))), weights = c(1/2, 1/2))');
     if (r2.m !== 2 || r2.comps[1].w.join() !== '0,1') return 'inline form';
     try { parseEntangledR('x <- c(1, 2)'); return 'no entangledMCP should be refused'; } catch (e) { if (!/entangledMCP/.test(e.message)) return 'wrong message: ' + e.message; }
+    return true;
+  });
+  check('gMCP code import of the app\'s own export (1.4.29): the gMCP export of each entangled template (rownames and colnames, matrix2graph(), generateWeights()) reads back to the same names, component weights, weights and transitions, ε as 1/1000, and the Fig. 2 graph read back rejects H1, H3, H4, H2, H5 as the template does', () => {
+    for (const key of Object.keys(ENTANGLED_TEMPLATES)) {
+      const G = load(entangledTemplateJSON(key)), r = parseEntangledR(exportGMCPEntangled(G));
+      if (r.names.join() !== G.nodes.map(n => n.label).join()) return `${key}: names ${r.names.join()}`;
+      if (r.c.some((s, h) => !Q.eq(Q.parse(s), G.ent.c[h]))) return `${key}: c ${r.c.join()}`;
+      for (let h = 0; h < G.ent.comps.length; h++) {
+        const v = entViewGraph(G, h), rows = matrixRows(v, q => q);
+        if (r.comps[h].w.some((s, i) => !Q.eq(Q.parse(s), v.nodes[i].w))) return `${key}, graph ${h + 1}: weights ${r.comps[h].w.join()}`;
+        if (r.comps[h].rows.some((row, i) => row.some((s, j) => !Q.eq(Q.parse(s), rows[i][j])))) return `${key}, graph ${h + 1}: transitions ${JSON.stringify(r.comps[h].rows)}`;
+      }
+    }
+    const r = parseEntangledR(exportGMCPEntangled(load(entangledTemplateJSON('maurerFig2'))));
+    const o = entangledJSON({ nodes: r.names.map((nm, i) => [nm, i * 100, 0]), c: r.c, comps: r.comps.map(cs => ({ w: cs.w, edges: cs.rows.flatMap((row, i) => row.map((v, j) => (i !== j && v !== '0' ? [i, j, v] : null)).filter(Boolean)) })) });
+    const t = trace(load(o), pSec3);
+    if (t.map(x => x.reject).join(',') !== 'H1,H3,H4,H2,H5,') return 'the Fig. 2 graph read back rejects ' + t.map(x => x.reject).join(',');
     return true;
   });
   check('Templates: Fig. 5 (γ1 = γ2 = 1/2 by default) matches self-test D and equals Fig. 2 at γ1 = γ2 = 1; the truncated Holm gatekeeping template is the Xi and Bretz (2019) Fig. 5 graph (closed Simes rejects H1, H2, H3); entangled truncated Holm on 3 hypotheses at γ = 1/2 tests at α/3, then (γ/2 + (1 − γ)/3)α, then (γ + (1 − γ)/3)α (Dmitrienko, Tamhane and Wiens, 2008)', () => {

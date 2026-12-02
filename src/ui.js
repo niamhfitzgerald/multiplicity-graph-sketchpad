@@ -1027,7 +1027,7 @@ function initMatrixStatic() {
     <p class="small muted">Paste R code such as <code>c(1/2, 1/2, 0, 0)</code> and <code>matrix(c(...), nrow = 4, byrow = TRUE)</code>, or plain numbers separated by commas or spaces with one matrix row per line. This replaces the current graph (Undo brings it back).</p>
     <label for="imp-w" class="small"><b>Weights</b><textarea class="txt" id="imp-w" rows="2" placeholder="c(1/2, 1/2, 0, 0)"></textarea></label>
     <label for="imp-g" class="small"><b>Transition matrix</b><textarea class="txt" id="imp-g" rows="5" placeholder="matrix(c(0, 1/2, 1/2, 0,&#10;  1/2, 0, 0, 1/2,&#10;  0, 1, 0, 0,&#10;  1, 0, 0, 0), nrow = 4, byrow = TRUE)"></textarea></label>
-    <label for="imp-names" class="small"><b>Names</b> <span class="muted">(optional, such as c("H1", "H2", "H3", "H4"))</span><input class="txt" id="imp-names" autocomplete="off"></label>
+    <label for="imp-names" class="small"><b>Names</b> <span class="muted">(optional, such as c("H1", "H2", "H3", "H4"))</span><textarea class="txt" id="imp-names" rows="2" autocomplete="off"></textarea></label>
     <div class="row-actions"><button class="btn primary" data-action="import">Build graph</button><button class="btn" data-action="import-current">Fill in the current graph</button></div>
     <div id="imp-msg" aria-live="polite"></div>
     <hr>
@@ -1100,17 +1100,18 @@ function doImport() {
   try {
     const wsrc = $('imp-w').value, gsrc = $('imp-g').value;
     if (!wsrc.trim()) throw new Error('Paste the weight vector first.');
-    const wv = parseVector(wsrc);
+    /* R comments are left out of R code in all three boxes (importText, 1.4.29) */
+    const wv = importWeights(wsrc);
     const m = wv.values.length;
     if (!m) throw new Error('No weights found.');
     if (m > 40) throw new Error('That is more than 40 hypotheses. This tool is built for smaller graphs.');
     let rows, notes = [];
-    if (gsrc.trim()) ({ rows, notes } = parseMatrix(gsrc, m));
+    if (gsrc.trim()) ({ rows, notes } = importMatrix(gsrc, m));
     else { rows = Array.from({ length: m }, () => Array(m).fill(Q.ZERO)); notes = ['No matrix given, so no transitions were added.']; }
     let names = wv.names;
     const nsrc = $('imp-names').value;
     if (nsrc.trim()) {
-      names = parseNames(nsrc);
+      names = importNames(nsrc);
       if (names.length !== m) throw new Error(`${names.length} names given for ${m} hypotheses.`);
     }
     if (!names) names = wv.values.map((_, i) => 'H' + (i + 1));
