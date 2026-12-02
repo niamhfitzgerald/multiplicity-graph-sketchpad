@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.4.29 (2026-12-01)
+
+Four points 1.4.28 left. No test result, weight or level the app shows has changed.
+
+- TikZ: a ✓ in a label, description or title is written as `\checkmark`, which needs the amssymb package. The first line of the TikZ code (one picture, side by side, or all the steps) now names `\usepackage{amssymb}` when the code holds one. Up to 1.4.28 pdflatex stopped there in an article, with no hint. The beamer frame is as before, since beamer loads amssymb.
+- Import from R: in R code in the Weights, Transition matrix and Names boxes, a `#` outside quotes starts a comment, as in R. The Names box is now two lines high and keeps line breaks; a line break inside a name in quotes becomes a space. Up to 1.4.28, `c("H1", # primary` with `"H2")` on the next line gave a second name, `# primary "H2`, with no message, and a comment in the weights or the matrix gave "Could not read". A plain list without R code, such as `H#1, H#2`, reads as before. The p-values box is unchanged.
+- Entangled graph from gMCP code: it reads the Sketchpad's own gMCP export and the Power tab's gMCP code. It now reads `rownames()` and `colnames()` lines and `matrix2graph()`, as gMCP does, and skips lines that only call a function it does not read, such as `generateWeights(graph)`. Up to 1.4.28 the export stopped at its first `rownames()` line. ε comes back as a number, such as 999/1000.
+- Symbols in labels: 39 symbols from U+2600 to U+27BF that are drawn wider than the font size now count their width, from 1.01 for ⚢ to 1.40 for ➀ to ➈ (★ 1.05, ☎ 1.25, ☝ ✌ ✍ 1.27). Up to 1.4.28 each counted 1.0, so eight ➀ ran 18 px past their circle. Every other character keeps its width.
+- Tests: 3 new browser checks (102 to 104), 4 new stress checks (69 to 72) and 1 new self-test. Self-tests: 165.
+
 ## 1.4.28 (2026-12-01)
 
 Four points the 1.4.25 review left. No test result, weight or level the app shows has changed.

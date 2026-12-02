@@ -1,6 +1,6 @@
 # Multiplicity Graph Sketchpad: Quick Start
 
-Niamh Fitzgerald · version 1.4.28
+Niamh Fitzgerald · version 1.4.29
 
 Six steps from opening the page to a tested graph. The [user guide](user-guide.md) has the details.
 
