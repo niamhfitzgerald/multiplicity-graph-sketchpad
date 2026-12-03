@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.4.32 (2026-12-03)
+
+Two faults found by a stress test of 1.4.31. No test result, weight or level the app shows has changed.
+
+- Hypothesis labels are shown as typed in the Test tab's "What would it take?" cards, in its plain-language Result line and in the Power tab's "Define success" summary. Up to 1.4.31 these three places wrote a label into the page as markup, not as text. So a label could hold page code, and a crafted share link could run its own code in the page: on opening, or once a hypothesis was ticked under "Define success". A label such as `Dose<High>` also lost its end there (it showed as "Dose").
+- Labels read from a saved file, a share link or a multigrain exchange file are one line: each line break, with the spaces round it, becomes one space. Up to 1.4.31 a line break in such a label ended a comment line in the graphicalMCP code of a parametric test and in the Power tab's R code, so the rest of the label became R code. Labels typed in the page and names from the R imports were already one line.
+- Tests: 1 new browser check (107) and 1 new stress check (77). Self-tests: 165.
+
 ## 1.4.31 (2026-12-03)
 
 Two small points the 1.4.30 review left, and other ways of writing an assignment in R. No test result, weight or level the app shows has changed, apart from the gMCP case in the fourth point, which was read wrongly.
