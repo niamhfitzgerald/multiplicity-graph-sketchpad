@@ -1,6 +1,6 @@
 'use strict';
 /* Version shown in About, the footer and the exports. Bump on every published change. */
-const APP_VERSION = '1.4.31';
+const APP_VERSION = '1.4.32';
 const APP_DATE = '2026-12-03';
 /* Public home of the source; shown in About when set. Repository name: multiplicity-graph-sketchpad. */
 const REPO_URL = 'https://github.com/niamhfitzgerald/multiplicity-graph-sketchpad';
@@ -961,6 +961,11 @@ function importRead(src, fns, parse) {
    from 1.4.29, and a label holding one broke the comment lines of the R exports. From 1.4.30 also for named weights in
    the Weights box and for the names in the gMCP box (parseEntangledR); up to 1.4.29 the line break reached the label */
 const oneLineName = n => (typeof n === 'string' ? n.replace(/\s*[\r\n]+\s*/g, ' ') : n);
+/* Labels read from a saved file, a share link or the exchange format are one line too (1.4.32): each line break, with the
+   white space round it, becomes one space, as above, and so do the rarer line breaks (U+2028, U+2029, U+0085, vertical tab,
+   form feed). Up to 1.4.31 a line break there reached the R comment lines that hold labels (the graphicalMCP export of a
+   parametric test, the Power tab's R code), and the rest of the label became R code. */
+const oneLineLabel = s => s.replace(/\s*[\r\n\v\f\u0085\u2028\u2029]+\s*/g, ' ');
 function importWeights(src) { const r = importRead(src, IMPORT_W, parseVector); if (r.names) r.names = r.names.map(oneLineName); return r; }
 function importMatrix(src, m) { return importRead(src, IMPORT_G, t => parseMatrix(t, m)); }
 function importNames(src) { return importRead(src, IMPORT_NAMES, parseNames).map(oneLineName); }
@@ -2321,7 +2326,7 @@ function deserializeGraph(o, keepIds, startId) {
     if (keepIds) { id = oldId; const k = parseInt(String(id).replace(/\D/g, ''), 10); if (k > maxId) maxId = k; }
     else id = 'n' + (next++);
     map.set(oldId, id); map.set(String(i), id);
-    return { id, label: String(n.label != null ? n.label : 'H' + (i + 1)), w: num(n.weight != null ? n.weight : 0, 'the weight'), x: +n.x || 0, y: +n.y || 0, p: n.p != null ? String(n.p) : '', color: validColor(n.color), desc: n.desc != null ? String(n.desc) : '', group: n.group != null ? String(n.group) : '', wexpr: n.wexpr ? normaliseExpr(n.wexpr) : undefined };
+    return { id, label: oneLineLabel(String(n.label != null ? n.label : 'H' + (i + 1))), w: num(n.weight != null ? n.weight : 0, 'the weight'), x: +n.x || 0, y: +n.y || 0, p: n.p != null ? String(n.p) : '', color: validColor(n.color), desc: n.desc != null ? String(n.desc) : '', group: n.group != null ? String(n.group) : '', wexpr: n.wexpr ? normaliseExpr(n.wexpr) : undefined };
   });
   const edges = [];
   for (const e of o.edges || []) {

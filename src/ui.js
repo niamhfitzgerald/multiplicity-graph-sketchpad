@@ -1545,8 +1545,9 @@ function plainSection() {
       body += `<p><b>Where things stand</b></p><ul class="tips">${lines.map(l => `<li>${esc(l)}</li>`).join('')}</ul>`;
     }
     if (T.done || !open.length) {
+      /* the labels are escaped (1.4.32; up to 1.4.31 they were written as markup) */
       const rej = G.nodes.filter(n => T.rejected.has(n.id)).map(n => n.label), not = G.nodes.filter(n => !T.rejected.has(n.id)).map(n => n.label);
-      body += `<p><b>Result:</b> ${rej.length ? `${joinWords(rej)} ${rej.length > 1 ? 'are' : 'is'} claimed as ${rej.length > 1 ? 'successes' : 'a success'}` : 'no question is claimed'}${not.length ? `; ${joinWords(not)} ${not.length > 1 ? 'are' : 'is'} not` : ''}.</p>`;
+      body += `<p><b>Result:</b> ${rej.length ? `${joinWords(rej.map(esc))} ${rej.length > 1 ? 'are' : 'is'} claimed as ${rej.length > 1 ? 'successes' : 'a success'}` : 'no question is claimed'}${not.length ? `; ${joinWords(not.map(esc))} ${not.length > 1 ? 'are' : 'is'} not` : ''}.</p>`;
     }
   }
   return `<div class="plain">${body}</div>`;
@@ -1555,7 +1556,8 @@ function witActive() { return !!wit && wit.sig === testSig() && wit.step === (T 
 function witSection() {
   const st = (mode === 'test' && T) ? T.st : stateFromGraph(G);
   if (!st.ids.length || hasErrors()) return '';
-  const lab = id => (nodeById(id) || {}).label || '?';
+  /* labels are escaped here, as everywhere else they reach the page (1.4.32): up to 1.4.31 they were written as markup */
+  const lab = id => esc((nodeById(id) || {}).label || '?');
   const list = ids => { const l = ids.map(lab); return l.length <= 1 ? l.join('') : l.slice(0, -1).join(', ') + ' and ' + l[l.length - 1]; };
   const m = st.ids.length;
   /* pl: plain language (1.3.1); every 1.3.0 sentence is kept unchanged in the other branch */
@@ -1611,7 +1613,7 @@ function witSection() {
         : `<p class="small">No set of other rejections gets its level up to p = ${fmtNum(p)}. ${bestTxt}${r.best.set.length ? ` It would need p ≤ ${fmtNum(r.best.level)} even then.` : ''}</p>`;
       if (r.best.set.length) body += `<div class="row-actions">${showBtn(r.best.set, showWide, r.best.level)}</div>`;
     }
-    return `<div class="wit-card"><p><b>${esc(lab(id))}</b> <span class="small muted">${nowTxt}</span></p>${body}${hasP && !isRejectable(st, id, pOf, G.alpha) && r.minimal.length && r.best.set.length ? `<p class="small muted">${bestTxt}</p>` : ''}</div>`;
+    return `<div class="wit-card"><p><b>${lab(id)}</b> <span class="small muted">${nowTxt}</span></p>${body}${hasP && !isRejectable(st, id, pOf, G.alpha) && r.minimal.length && r.best.set.length ? `<p class="small muted">${bestTxt}</p>` : ''}</div>`;
   }).join('');
   const hide = witActive() ? '<div class="row-actions"><button class="btn small" data-action="wit-hide">Clear highlight</button></div>' : '';
   return det('det-wit', 'What would it take?', intro + hide + cards + (mode !== 'test' ? (pl ? '<p class="small muted">Shown for the start of the trial. Once testing starts, it follows each step.</p>' : '<p class="small muted">Shown for the initial graph. In Test mode it follows the current step.</p>') : ''), `${m} open`);
@@ -1813,10 +1815,11 @@ function renderPowerPanel() {
     const succ = `<p class="small muted">Count a trial as a success when</p>
       <div class="row-actions"><label class="chk"><input type="radio" name="sim-rule" value="any" ${SIM.success.rule === 'any' ? 'checked' : ''}> any</label><label class="chk"><input type="radio" name="sim-rule" value="all" ${SIM.success.rule === 'all' ? 'checked' : ''}> all</label><span class="small muted" style="align-self:center">of these are rejected:</span></div>
       <div class="row-actions">${G.nodes.map(n => `<label class="chk"><input type="checkbox" data-succ="${n.id}" ${SIM.success.ids.includes(n.id) ? 'checked' : ''}> ${esc(n.label)}</label>`).join('')}</div>`;
+    /* the Define success summary escapes the labels (1.4.32; up to 1.4.31 they were written as markup) */
     let h = `<h2>Power by simulation</h2>
       <p class="small muted">How often does the graph reject each hypothesis? Set the power each test would have on its own at the full &alpha;, and how correlated the test statistics are. The mean of each z statistic is then &Phi;&#8315;&sup1;(1 &minus; &alpha;) + &Phi;&#8315;&sup1;(power), with the trial\'s one-sided &alpha; (Xi and Chen, 2024, eq. 2). Power alone is the unadjusted power at the full &alpha;. Some papers call the power inside the procedure "marginal power"; that is the Power column in the results here. Enter a true null hypothesis as 100&alpha; (2.5 for &alpha; = 0.025). The simulation uses z-tests, so for a small trial analysed with t-tests the figures read a little high. One-sided z-tests, initial graph, &alpha; = ${fmtNum(G.alpha)}, ${esc(TEST_TYPES[testType()])} test (set in the Test tab).${G.sided === 'two' ? ' The p-values are set to two-sided in the toolbar, but the simulation is one-sided: read its &alpha; as a one-sided level.' : ''}</p>
       ${inp}
-      ${det('det-success', 'Define success', succ, SIM.success.ids.length ? `${SIM.success.rule} of ${SIM.success.ids.map(id => (nodeById(id) || {}).label).filter(Boolean).join(', ')}` : '')}
+      ${det('det-success', 'Define success', succ, SIM.success.ids.length ? `${SIM.success.rule} of ${SIM.success.ids.map(id => (nodeById(id) || {}).label).filter(Boolean).map(esc).join(', ')}` : '')}
       <div class="row-actions" style="align-items:center"><label for="sim-n" class="small">Simulations</label><select class="sel" id="sim-n">${[2000, 10000, 100000].map(v => `<option value="${v}" ${SIM.n === v ? 'selected' : ''}>${v.toLocaleString('en-GB')}</option>`).join('')}</select>
       <button class="btn primary" data-action="sim-run" ${SIM.running || hasErrors() ? 'disabled' : ''}>${SIM.running ? 'Running…' : 'Run simulation'}</button></div>
       <div id="simProgress" class="progress">${SIM.running ? `${Math.round(100 * SIM.running.done / SIM.running.total)}% done` : ''}</div>`;
