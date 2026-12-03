@@ -1,7 +1,7 @@
 'use strict';
 /* Version shown in About, the footer and the exports. Bump on every published change. */
-const APP_VERSION = '1.4.30';
-const APP_DATE = '2026-12-02';
+const APP_VERSION = '1.4.31';
+const APP_DATE = '2026-12-03';
 /* Public home of the source; shown in About when set. Repository name: multiplicity-graph-sketchpad. */
 const REPO_URL = 'https://github.com/niamhfitzgerald/multiplicity-graph-sketchpad';
 /* The author's LinkedIn profile; the header byline and About link to it. */
@@ -844,7 +844,6 @@ function isAlphaExhaustive(G) {
 }
 
 /* ---------- Parsing R-style and plain input ---------- */
-function stripAssign(s) { return s.trim().replace(/^[A-Za-z_.][\w.]*\s*<-\s*/, '').replace(/;\s*$/, '').trim(); }
 /* Quoted text in R code (1.4.28). R reads "...", '...' and `...` as text, and inside them a backslash keeps the next
    character, so a name may hold brackets, commas, # or an escaped quote: c("Quality of life (EORTC", "OS") and
    c("a\"b") are two names and one. maskQuotes() gives s with every character of quoted text, the quotes included, as
@@ -863,10 +862,22 @@ function maskQuotes(s) {
 }
 /* A name as R writes it before "=": quoted (with escapes) or bare */
 const R_NAME = '"(?:[^"\\\\]|\\\\.)*"|\'(?:[^\'\\\\]|\\\\.)*\'|`(?:[^`\\\\]|\\\\.)*`|[A-Za-z_.][\\w.]*';
+/* Assignments as R writes them (1.4.31). On the left: a plain, quoted or backtick name, then <-, <<- or =; the = form only
+   when c(), matrix(), rbind() or cbind() follows, such as w = c(1, 0), so named values such as H1 = 1/2, H2 = 1/2 and a
+   label such as Primary=OS(ITT) are read as before. On the right (after a closing bracket, in textAfterCall): -> or ->> and
+   a plain, quoted or backtick name, alone or in a chain such as -> w -> v. In R all of these put the values into the name.
+   Up to 1.4.30 only name <- ... was read on the left, and only -> or ->> with a plain name on the right: w = c(1, 0),
+   w <<- c(1, 0) and "w" <- c(1, 0) said "Could not read" in the Weights, Transition matrix and p-values boxes, and in the
+   Names box gave extra names (nm, =) and so a wrong count, or wrong names when the count happened to fit; c(1, 0) -> "w"
+   stopped. A right assignment to part of something, such as -> names(w), -> w[1:2] or -> x$w, still stops with a message:
+   there the values become the names of w, or go into part of w or x, so they are not the weights themselves. */
+const R_ASSIGN_LEFT = new RegExp('^(' + R_NAME + ')\\s*(?:<<-|<-|=(?=\\s*(?:c|matrix|rbind|cbind)\\s*\\())\\s*', 'i');
+const R_ASSIGN_RIGHT = new RegExp('^(?:->>?\\s*(?:' + R_NAME + ')\\s*)+$');
+function stripAssign(s) { return s.trim().replace(R_ASSIGN_LEFT, '').replace(/;\s*$/, '').trim(); }
 /* Code after the closing bracket (1.4.30). For a whole statement, up to a line break, a ; or a # outside quoted text, as R
    ends a top-level statement or starts a comment there. For an argument of another call (all), everything after the
    bracket, since R reads on across line breaks until the enclosing call closes: matrix(c(0, 1, 1, 0) followed by / 2 on
-   the next line is c(0, 1, 1, 0) / 2. A right assignment such as -> w and a comma at the end of a row, as in
+   the next line is c(0, 1, 1, 0) / 2. A right assignment such as -> w (R_ASSIGN_RIGHT) and a comma at the end of a row, as in
    graphicalMCP's examples with one c(...) row per line, do not change the values, so they are left out, and so are
    zero-width characters. Up to 1.4.29 this text was dropped with no message, so w <- c(1, 0)/2 read as 1 and 0 */
 function textAfterCall(s, mask, from, all) {
@@ -874,7 +885,7 @@ function textAfterCall(s, mask, from, all) {
   if (all) end = s.length;
   else while (end < s.length && mask[end] !== '\n' && mask[end] !== ';' && mask[end] !== '#') end++;
   const rest = s.slice(from, end).replace(/[\u200B-\u200D\u2060\uFEFF]/g, '').trim();
-  return /^(?:->>?\s*[A-Za-z_.][\w.]*|,)$/.test(rest) ? '' : rest;
+  return rest === ',' || R_ASSIGN_RIGHT.test(rest) ? '' : rest;
 }
 function callInner(s, names, all = false) {
   const re = new RegExp('^(' + names.join('|') + ')\\s*\\(', 'i');
@@ -929,7 +940,7 @@ function stripRComments(text) {
   return out;
 }
 /* The text of an import box (Names, Weights, Transition matrix) with its comments left out, when what is left is an R
-   call to one of fns, with or without "x <-" in front; otherwise the text as it is, so a plain list such as H#1, H#2 reads
+   call to one of fns, with or without an assignment such as "x <-" in front (stripAssign); otherwise the text as it is, so a plain list such as H#1, H#2 reads
    as before (1.4.29). Up to 1.4.28 these boxes did not read comments: c("H1", # primary, a line break, then "H2") gave a
    second name '# primary "H2' with no message, and a comment in the weights or the matrix gave "Could not read". The
    p-values box keeps its own reading. */
@@ -953,13 +964,33 @@ const oneLineName = n => (typeof n === 'string' ? n.replace(/\s*[\r\n]+\s*/g, ' 
 function importWeights(src) { const r = importRead(src, IMPORT_W, parseVector); if (r.names) r.names = r.names.map(oneLineName); return r; }
 function importMatrix(src, m) { return importRead(src, IMPORT_G, t => parseMatrix(t, m)); }
 function importNames(src) { return importRead(src, IMPORT_NAMES, parseNames).map(oneLineName); }
+/* A plain list, with no c(), in the Weights and p-values boxes and in each plain row of the Transition matrix box (1.4.31).
+   A line break separates values only outside quoted text, so a name in quotes may run over two lines (importWeights then
+   makes the break one space). Text with no comma outside quotes but with = outside quotes is split at white space, as up to
+   1.4.30, when every piece then reads as a value (H1=1/2 H2=1/2); otherwise it is one named value a line, or between ;
+   (H1 = 1/2 on one line and H2 = 1/2 on the next). Up to 1.4.30, text holding a comma had every line break made a comma,
+   inside quotes too, so "Overall<line break>survival" = 0.5, B = 0.5 named the first weight "Overall,survival"; text with
+   no comma was split at white space only, so H1 = 1/2<line break>H2 = 1/2 said "Could not read "H1" as a number". Text
+   with no quotes and no =, text that reads when split at white space, and text with a quote left open are read as before. */
+function plainTokens(s) {
+  const mq = maskQuotes(s), k = mq.text;
+  if (mq.open) return /,/.test(s) ? splitArgs(s.replace(/\n/g, ',')) : s.split(/[\s;]+/).filter(Boolean);
+  if (/,/.test(k)) { let t = ''; for (let i = 0; i < s.length; i++) t += k[i] === '\n' ? ',' : s[i]; return splitArgs(t); }
+  if (/=/.test(k)) {
+    const ws = s.split(/[\s;]+/).filter(Boolean);
+    if (ws.every(t => { const m = new RegExp('^(' + R_NAME + ')\\s*=\\s*(.+)$').exec(t); return Q.parse(m ? m[2] : t); })) return ws;
+    const out = []; let from = 0;
+    for (let i = 0; i <= s.length; i++) if (i === s.length || k[i] === '\n' || k[i] === ';') { out.push(s.slice(from, i).trim()); from = i + 1; }
+    return out.filter(Boolean);
+  }
+  return s.split(/[\s;]+/).filter(Boolean);
+}
 function parseVector(src, all = false) {
   let s = stripAssign(src);
   const call = callInner(s, ['c'], all);
   let tokens;
   if (call) tokens = splitArgs(call.inner);
-  else if (/,/.test(s)) tokens = splitArgs(s.replace(/\n/g, ','));
-  else tokens = s.split(/[\s;]+/).filter(Boolean);
+  else tokens = plainTokens(s);
   const values = [], names = [];
   for (const t of tokens) {
     let v = t, nm = null;
@@ -1057,14 +1088,14 @@ function parseEntangledR(text) {
     throw new Error(`Could not read "${t}" as a weight. Numbers, fractions and quoted expressions such as "1-\\\\epsilon" are understood.`);
   };
   const resolve = expr => {
-    const e = expr.trim();
-    if (/^[A-Za-z_.][\w.]*$/.test(e)) {
-      if (!vars.has(e)) throw new Error(`"${e}" is used before it is defined.`);
-      const v = vars.get(e);
-      if (v.kind === 'skip') throw new Error(`"${e}" comes from ${v.fn}(), which this box does not read.`);
-      return v;
-    }
-    return evalR(e);
+    let e = expr.trim();
+    /* a backtick name, such as `m 1`, is a name in R too (1.4.31) */
+    if (/^`(?:[^`\\]|\\.)*`$/.test(e)) e = unquote(e);
+    else if (!/^[A-Za-z_.][\w.]*$/.test(e)) return evalR(e);
+    if (!vars.has(e)) throw new Error(`"${e}" is used before it is defined.`);
+    const v = vars.get(e);
+    if (v.kind === 'skip') throw new Error(`"${e}" comes from ${v.fn}(), which this box does not read.`);
+    return v;
   };
   const vecOf = call => { const toks = splitArgs(call.inner); const names = [], values = []; for (const t of toks) { const m = new RegExp('^(' + R_NAME + ')\\s*=\\s*([\\s\\S]+)$').exec(t); names.push(m ? unquote(m[1]) : null); values.push(value(m ? m[2] : t)); } return { kind: 'vec', values, names: names.some(Boolean) ? names : null }; };
   const evalR = e => {
@@ -1146,6 +1177,35 @@ function parseEntangledR(text) {
   /* rownames(x) <- c(...) and colnames(x) <- c(...), on their own or chained (1.4.29): the app's own gMCP export names each
      matrix so. Up to 1.4.28 these lines stopped the import with "Could not read" */
   const DIMNAMES = /^((?:(?:rownames|colnames)\s*\(\s*[A-Za-z_.][\w.]*\s*\)\s*(?:<-|=)\s*)+)([\s\S]+)$/;
+  /* An assignment (1.4.31): a plain, quoted or backtick name, then <-, <<- or =, on the left; or -> or ->> and one name or a
+     chain of them, on the right, after the value, as in rbind(...) -> m1 or c(0.5, 0.5) -> w -> v; or both, as in
+     w <- c(1, 0) -> v. Gives the names, without their quotes, and the value's code; null for any other statement. The value
+     is kept under every name, as R keeps it. Up to 1.4.30 only a plain name with <- or = was read: w <<- c(...) stopped with
+     "Could not read"; a right assignment was read but not kept, so after c(0, 1) -> v a later weights = v said "v" is used
+     before it is defined, and if v had been set before, the old v was used with no message. From 1.4.31 a right assignment
+     follows the same rules as a left one, so new(...) -> graph followed by graph <- substituteEps(graph, ...) stops with a
+     message, as it already did when the first line was graph <- new(...). */
+  const LEFT = new RegExp('^(' + R_NAME + ')\\s*(?:<<-|<-|=)\\s*([\\s\\S]+)$');
+  const right = st => {
+    const k = maskQuotes(st).text;
+    let depth = 0;
+    for (let i = 0; i < st.length - 1; i++) {
+      if ('([{'.includes(k[i])) depth++;
+      else if (')]}'.includes(k[i])) depth--;
+      else if (depth === 0 && k[i] === '-' && k[i + 1] === '>') {
+        const rhs = st.slice(0, i).trim(), tail = st.slice(i).replace(/[​-‍⁠﻿]/g, '').trim();
+        if (!rhs || !R_ASSIGN_RIGHT.test(tail)) return null;
+        return { names: [...tail.matchAll(new RegExp('->>?\\s*(' + R_NAME + ')', 'g'))].map(x => unquote(x[1])), rhs };
+      }
+    }
+    return null;
+  };
+  const assignment = st => {
+    const l = LEFT.exec(st);
+    const r = right(l ? l[2].trim() : st);
+    if (!l) return r;
+    return r ? { names: [unquote(l[1]), ...r.names], rhs: r.rhs } : { names: [unquote(l[1])], rhs: l[2].trim() };
+  };
   for (const st of stmts) {
     const dn = DIMNAMES.exec(st);
     if (dn) {
@@ -1162,16 +1222,19 @@ function parseEntangledR(text) {
       }
       continue;
     }
-    const m = /^([A-Za-z_.][\w.]*)\s*(<-|=)\s*([\s\S]+)$/.exec(st);
-    if (m) {
+    const a = assignment(st);
+    if (a) {
       /* a value from a function this box does not read is kept as such, and named if it is used (1.4.29) */
-      const fn = bareCall(m[3].trim());
+      const fn = bareCall(a.rhs);
       if (fn && !READ.includes(fn.toLowerCase())) {
         /* such a line may change the entangled graph itself, as graph <- substituteEps(graph, eps = 0.1) does */
-        if (vars.has(m[1]) && vars.get(m[1]).kind === 'ent') throw new Error(`"${m[1]}" is changed by ${fn}(), which this box does not read.`);
-        vars.set(m[1], { kind: 'skip', fn }); continue;
+        for (const x of a.names) {
+          if (vars.has(x) && vars.get(x).kind === 'ent') throw new Error(`"${x}" is changed by ${fn}(), which this box does not read.`);
+          vars.set(x, { kind: 'skip', fn });
+        }
+        continue;
       }
-      const v = evalR(m[3]); vars.set(m[1], v); if (v.kind === 'ent') result = v;
+      const v = evalR(a.rhs); for (const x of a.names) vars.set(x, v); if (v.kind === 'ent') result = v;
     }
     else if (/^(library|require|print|plot|gMCP|graphGUI)\b/.test(st) || /^[A-Za-z_.][\w.]*$/.test(st)) continue;
     /* a call that only shows something, such as generateWeights(graph) or max(abs(...)) in the app's own export (1.4.29) */
