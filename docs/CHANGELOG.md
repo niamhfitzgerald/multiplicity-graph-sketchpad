@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.4.31 (2026-12-03)
+
+Two small points the 1.4.30 review left, and other ways of writing an assignment in R. No test result, weight or level the app shows has changed, apart from the gMCP case in the fourth point, which was read wrongly.
+
+- Import from R: in plain weights without `c()`, a line break inside a name in quotes stays in the name and becomes a space, as with `c()`. Up to 1.4.30 it became a comma, so `"Overall` with `survival" = 0.5, B = 0.5` on the next line gave the name "Overall,survival". Named weights one per line, such as `H1 = 1/2` with `H2 = 1/2` on the next line, or with `;` between them, now read; up to 1.4.30 they gave "Could not read "H1" as a number". Plain numbers, and named weights such as `H1=1/2 H2=1/2`, read as before.
+- Import from R: a right assignment to a name in quotes or backticks, or a chain such as `-> w -> v`, after the closing bracket reads again, as in 1.4.29. 1.4.30 stopped with "The text ... cannot be read". A right assignment to part of something, such as `-> names(w)`, `-> w[1:2]` or `-> x$w`, still stops with that message.
+- Import from R: in the Weights, Names, Transition matrix and p-values boxes, `w <<- c(...)`, `w = c(...)`, `"w" <- c(...)` and `` `w` <- c(...) `` now read, as `w <- c(...)` did. The `=` form counts before `c()`, `matrix()`, `rbind()` or `cbind()`, so the lines graphicalMCP writes, such as `hypotheses = c(0.5, 0.5),`, paste in as they are. Up to 1.4.30 these gave "Could not read ... as a number", or extra names in the Names box. Named values such as `H1 = 1/2, H2 = 1/2` and labels such as `Primary=OS(ITT)` read as before.
+- Entangled graph from gMCP code: a line with `<<-`, a name in quotes or backticks, or a right assignment such as `c(1/2, 1/2) -> w` now reads, and a later line can use the name. Up to 1.4.30 `<<-` and quoted names stopped with "Could not read", and after `c(0, 1) -> v` a later `weights = v` said "v" is used before it is defined. If `v` had been set before, 1.4.30 used the old `v` with no message; now the new values are used, as in R. A right assignment follows the same rules as `<-`, so `new(...) -> graph` followed by `graph <- substituteEps(graph, ...)` stops with a message, as `graph <- new(...)` already did.
+- Tests: 1 new browser check (106) and 2 new stress checks (75 and 76). Self-tests: 165.
+
 ## 1.4.30 (2026-12-02)
 
 Three older points the 1.4.29 review found. No test result, weight or level the app shows has changed.
