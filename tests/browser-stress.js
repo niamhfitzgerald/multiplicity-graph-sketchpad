@@ -4762,6 +4762,49 @@ async function step(name, fn) {
     if (out) return out;
   });
 
+  await step('Labels as text (1.4.32): a share link whose labels are "<img ...>" markup, "Dose<High>" and "A & B" opens with no element made from a label in the Test tab\'s "What would it take?" cards, in either view, in the Power tab\'s "Define success" summary once the three are ticked, or in the plain-language Result line after the step-through, and each label reads as typed there; up to 1.4.31 these three places wrote labels as markup, so the link ran the label\'s code (the summary after a tick)', async () => {
+    const ctx = await b.newContext({ viewport: { width: 1400, height: 900 } });
+    ctx.setDefaultTimeout(8000);
+    let out = '';
+    const PAY = '<img src=x data-pwn="1" onerror="window.__ran=(window.__ran||0)+1">', LABS = [PAY, 'Dose<High>', 'A & B'];
+    try {
+      const p2 = await ctx.newPage();
+      p2.on('pageerror', e => errors.push('pageerror (labels as text): ' + e.message));
+      await p2.goto(FILE); await p2.waitForTimeout(500);
+      const token = await p2.evaluate(LABS => { const o = generatedTemplate('holm', 3); o.nodes.forEach((n, i) => { n.label = LABS[i]; n.p = '0.01'; }); return encodeShare(deserializeGraph(o).G); }, LABS);
+      await p2.goto(FILE + '#' + token); await p2.waitForTimeout(700);
+      const look = () => p2.evaluate(() => ({ made: document.querySelectorAll('[data-pwn]').length, ran: window.__ran || 0 }));
+      const cards = () => p2.evaluate(() => [...document.querySelectorAll('#det-wit .wit-card')].map(c => ({ head: c.querySelector('p b').textContent, text: c.textContent })));
+      if (JSON.stringify(await p2.evaluate(() => G.nodes.map(n => n.label))) !== JSON.stringify(LABS)) out += 'the link did not open the three labels. ';
+      for (const plain of [false, true]) {
+        await p2.evaluate(pl => { setPlain(pl, true); setTab('test'); renderAll(); }, plain); await p2.waitForTimeout(150);
+        const l = await look(); if (l.made || l.ran) out += `plain ${plain}: ${l.made} element(s) made from a label, code ran ${l.ran} time(s). `;
+        const c = await cards();
+        if (c.length !== 3) out += `plain ${plain}: ${c.length} cards. `;
+        c.forEach((x, i) => {
+          if (x.head !== LABS[i]) out += `plain ${plain}: card ${i + 1} heading ${JSON.stringify(x.head)}. `;
+          for (let j = 0; j < 3; j++) if (j !== i && !x.text.includes(LABS[j])) out += `plain ${plain}: card ${i + 1} does not name ${JSON.stringify(LABS[j])}. `;
+        });
+      }
+      /* the Power tab: tick every hypothesis under "Define success" (found by the 1.4.32 review) */
+      await p2.evaluate(() => { setPlain(false, true); setTab('power'); renderAll(); const d = document.getElementById('det-success'); if (d) d.open = true; });
+      for (const id of await p2.evaluate(() => G.nodes.map(n => n.id))) { await p2.locator(`[data-succ="${id}"]`).check(); await p2.waitForTimeout(150); }
+      { const l = await look(); if (l.made || l.ran) out += `Define success: ${l.made} element(s) made from a label, code ran ${l.ran} time(s). `; }
+      const note = await p2.evaluate(() => { const n = document.querySelector('#det-success .sum-note'); return n ? n.textContent : ''; });
+      if (!LABS.every(x => note.includes(x))) out += `Define success summary ${JSON.stringify(note)} does not show the labels as typed. `;
+      await p2.evaluate(() => { SIM.success.ids = []; renderAll(); });
+      /* plain view, the step-through to the end: H1 and H2 are claimed and H3 is not */
+      await p2.evaluate(() => { setPlain(true, true); G.nodes.forEach((n, i) => (n.p = ['0.001', '0.01', '0.5'][i])); afterChange(); setTab('test'); renderAll(); });
+      await p2.locator('#tab-test [data-action="run"]').first().click();
+      for (let w = 0; w < 100 && await p2.evaluate(() => animating || !(T && T.done)); w++) await p2.waitForTimeout(100);
+      const res = await p2.evaluate(() => { const p = [...document.querySelectorAll('#tab-test .plain p')].find(x => /^Result:/.test(x.textContent)); return p ? p.textContent : ''; });
+      const want = `Result: ${LABS[0]} and ${LABS[1]} are claimed as successes; ${LABS[2]} is not.`;
+      if (res !== want) out += `plain Result line ${JSON.stringify(res)}, expected ${JSON.stringify(want)}. `;
+      const l = await look(); if (l.made || l.ran) out += `after the step-through: ${l.made} element(s) made from a label, code ran ${l.ran} time(s). `;
+    } finally { await ctx.close(); }
+    if (out) return out;
+  });
+
   for (const r of results) console.log((r.ok ? 'PASS ' : 'FAIL ') + r.name + ` (${r.ms} ms)` + (r.ok ? '' : '\n      ' + r.detail));
   console.log(`\n${results.length - fails}/${results.length} browser checks passed`);
   console.log('page errors:', errors.length ? errors : 'none');

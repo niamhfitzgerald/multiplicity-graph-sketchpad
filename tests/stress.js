@@ -2358,6 +2358,62 @@ check('Assignments in the import boxes (1.4.31): in the Weights, Names, Transiti
   return true;
 });
 
+check('One-line labels (1.4.32): a label with line breaks (\\n, \\r\\n, \\r, U+2028, U+2029, U+0085, vertical tab or form feed, with spaces around) read from a saved file, a share link or the exchange format is one line, each break and its spaces one space; 300 random graphs with such labels (every test type) give the same graphicalMCP and gMCP code, byte for byte, as the same graphs with those labels typed on one line, and labels without breaks read as before; with Rscript, each graphicalMCP and gMCP export of 40 such graphs parses in R, one command for each line that starts with a name; up to 1.4.31 a break in a label ended an R comment line that holds labels, and the rest of the label became R code', () => {
+  const r = C.mulberry32(20261232), pick = a => a[Math.floor(r() * a.length)];
+  const BREAKS = ['\n', '\r\n', '\r', '\u2028', '\u2029', '\u0085', '\v', '\f', ' \n ', '\n\n', ' \r\n\t'];
+  const oneLine = s => s.replace(/\s*[\r\n\v\f\u0085\u2028\u2029]+\s*/g, ' ');
+  const pos = m => Array.from({ length: m }, (_, i) => ({ x: i * 100, y: 0 }));
+  /* 1. the three ways in, for every kind of break */
+  for (const br of BREAKS) {
+    const lab = `Overall${br}survival`, want = oneLine(lab);
+    if (want !== 'Overall survival') return `the expected label for ${JSON.stringify(br)} is ${JSON.stringify(want)}`;
+    const file = toG({ format: 'multiplicity-graph', alpha: 0.025, nodes: [{ id: 'a', label: lab, weight: '1/2' }, { id: 'b', label: 'H2', weight: '1/2' }], edges: [] });
+    const link = toG(C.decodeShare('g1' + C.b64urlEncode(JSON.stringify({ a: 0.025, n: [[lab, '1/2', 0, 0, ''], ['H2', '1/2', 100, 0, '']], e: [] }))));
+    const exch = toG(C.fromExchangeFormat({ hypotheses: [{ name: lab, weight: 0.5 }, { name: 'H2', weight: 0.5 }], transitions: [[0, 1], [1, 0]] }, pos, () => ''));
+    for (const [how, G] of [['file', file], ['link', link], ['exchange format', exch]]) if (G.nodes[0].label !== want) return `${how}, break ${JSON.stringify(br)}: label ${JSON.stringify(G.nodes[0].label)}`;
+  }
+  /* 2. labels without breaks read as before (spaces, tabs and other characters are kept) */
+  for (const lab of ['H1', '  two  spaces  ', 'tab\there', 'Dose<High> & "low"', 'α, β, γ', 'H\\1 # x', '😀 emoji']) {
+    const G = toG({ format: 'multiplicity-graph', nodes: [{ id: 'a', label: lab, weight: '1' }], edges: [] });
+    if (G.nodes[0].label !== lab) return `label ${JSON.stringify(lab)} read as ${JSON.stringify(G.nodes[0].label)}`;
+  }
+  /* 3. random graphs: the code is the same as with the labels typed on one line */
+  const pairs = [];
+  for (let k = 0; k < 300; k++) {
+    const m = 2 + Math.floor(r() * 5), o = randomGraphJSON(m, { allowLeaf: true });
+    const type = pick(['bonferroni', 'simes', 'simes-groups', 'parametric']);
+    o.nodes.forEach((n, i) => { n.label = r() < 0.6 ? `H${i + 1}${pick(BREAKS)}${pick(['cat("x")', 'q()', '# note', 'part two', ')'])}` : `H${i + 1}`; n.p = pick(['0.01', '0.02', '0.3']); n.group = type === 'simes-groups' && i % 2 ? 'g' : ''; });
+    o.test = { type, upscale: false, corr: type === 'parametric' ? { [`${o.nodes[0].id}|${o.nodes[1].id}`]: 0.5 } : {} };
+    const flat = JSON.parse(JSON.stringify(o)); flat.nodes.forEach(n => { n.label = oneLine(n.label); });
+    const G = toG(o), F = toG(flat);
+    if (G.nodes.some(n => /[\r\n\v\f\u0085\u2028\u2029]/.test(n.label))) return `graph ${k}: a label still holds a line break`;
+    for (const [name, f] of [['graphicalMCP', C.exportGraphicalMCP], ['gMCP', C.exportGMCP]]) {
+      const a = f(G), b = f(F);
+      if (a !== b) return `graph ${k}, ${type}: the ${name} code differs from the same graph with one-line labels`;
+      if (k < 40) pairs.push(a);
+    }
+  }
+  /* 4. with R: every export parses, to one command for each line that starts with a name */
+  if (haveR) {
+    const path = require('path'), dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mgs-oneline-'));
+    pairs.forEach((s, i) => fs.writeFileSync(path.join(dir, `e${i}.R`), s));
+    const runner = path.join(dir, 'run.R');
+    fs.writeFileSync(runner, `for (i in 0:${pairs.length - 1}) { n <- tryCatch(length(parse(file.path("${dir.replace(/\\/g, '/')}", paste0("e", i, ".R")))), error = function(e) -1); cat("CASE", i, n, "\\n") }\n`);
+    let out;
+    try { out = cp.execSync(`Rscript "${runner}"`, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 300000 }); }
+    catch (e) { return 'R failed: ' + (e.stderr || e.stdout || String(e)).slice(-400); }
+    const lines = out.split('\n').filter(l => l.startsWith('CASE '));
+    if (lines.length !== pairs.length) return `${lines.length} R results for ${pairs.length} exports`;
+    for (const l of lines) {
+      const [, i, n] = l.trim().split(/\s+/), s = pairs[+i];
+      /* the commands: every line that does not start with # or a space and is not a closing bracket, outside quoted labels */
+      const expect = s.split('\n').filter(x => /^[A-Za-z]/.test(x)).length;
+      if (+n !== expect) return `export ${i}: R reads ${n} commands, expected ${expect}:\n${s.slice(0, 300)}`;
+    }
+  }
+  return true;
+});
+
 /* ---------- report ---------- */
 Promise.all(results.map(r => r)).then(async () => {
   // resolve promise-returning checks
