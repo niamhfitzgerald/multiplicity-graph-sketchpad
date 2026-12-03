@@ -4724,6 +4724,44 @@ async function step(name, fn) {
     if (out) return out;
   });
 
+  await step('Assignments in the import boxes (1.4.31): w = c(1/2, 1/2) in the Weights box with "nm" <- c("A", "B") in the Names box, c(...) -> "w", nm <<- c(...) and c(1, 0) -> w -> v each build the graph; c(1, 0) -> names(w) shows "The text "-> names(w)" after c(...) cannot be read." and leaves the graph as it was; the gMCP box keeps c(1/4, 3/4) -> v and reads g2 <<- new(...)', async () => {
+    const ctx = await b.newContext({ viewport: { width: 1400, height: 900 } });
+    ctx.setDefaultTimeout(8000);
+    let out = '';
+    try {
+      const p2 = await ctx.newPage();
+      p2.on('pageerror', e => errors.push('pageerror (assignments): ' + e.message));
+      await p2.goto(FILE); await p2.waitForTimeout(700);
+      await p2.evaluate(() => openImport()); await p2.waitForTimeout(150);
+      const put = async (sel, text) => { await p2.fill(sel, ''); await p2.focus(sel); await p2.keyboard.insertText(text); };
+      const labels = () => p2.evaluate(() => G.nodes.map(n => n.label + ' ' + Q.exact(n.w)).join(', '));
+      for (const [w, nm, want] of [
+        ['w = c(1/2, 1/2)', '"nm" <- c("A", "B")', 'A 1/2, B 1/2'],
+        ['c(H1 = 1/4, H2 = 3/4) -> "w"', '', 'H1 1/4, H2 3/4'],
+        ['c(1, 0) -> w -> v', 'nm <<- c("C", "D")', 'C 1, D 0'],
+        ['`my w` <- c(0, 1)', 'c("E", "F") ->> `my names`', 'E 0, F 1']
+      ]) {
+        await put('#imp-w', w); await put('#imp-g', ''); await put('#imp-names', nm);
+        await p2.click('[data-action="import"]'); await p2.waitForTimeout(250);
+        const msg = await p2.locator('#imp-msg').innerText(), got = await labels();
+        if (!/Built a graph with 2 hypotheses/.test(msg) || got !== want) out += `${JSON.stringify(w)} and ${JSON.stringify(nm)}: ${msg.slice(0, 60)} (${got}). `;
+      }
+      const before = await labels();
+      await put('#imp-w', 'c(1, 0) -> names(w)'); await put('#imp-names', '');
+      await p2.click('[data-action="import"]'); await p2.waitForTimeout(250);
+      const msg = await p2.locator('#imp-msg').innerText();
+      if (msg.trim() !== '✕ The text "-> names(w)" after c(...) cannot be read. Write the values out in full inside the brackets.') out += `-> names(w): ${msg}. `;
+      if (await labels() !== before) out += '-> names(w) changed the graph. ';
+      /* the gMCP box */
+      await put('#imp-ent', 'm <- rbind(H1 = c(0, 1), H2 = c(1, 0))\ng1 <- new("graphMCP", m = m, weights = c(1, 0))\ng2 <<- new("graphMCP", m = m, weights = c(0, 1))\nc(1/4, 3/4) -> v\ngraph <- new("entangledMCP", subgraphs = list(g1, g2), weights = v)');
+      await p2.click('[data-action="import-ent"]'); await p2.waitForTimeout(300);
+      const emsg = await p2.locator('#imp-ent-msg').innerText();
+      const ent = await p2.evaluate(() => G.ent ? G.ent.c.map(x => Q.exact(x)).join(' ') : 'no entangled graph');
+      if (ent !== '1/4 3/4') out += `gMCP box: ${emsg.slice(0, 80)} (${ent}). `;
+    } finally { await ctx.close(); }
+    if (out) return out;
+  });
+
   for (const r of results) console.log((r.ok ? 'PASS ' : 'FAIL ') + r.name + ` (${r.ms} ms)` + (r.ok ? '' : '\n      ' + r.detail));
   console.log(`\n${results.length - fails}/${results.length} browser checks passed`);
   console.log('page errors:', errors.length ? errors : 'none');

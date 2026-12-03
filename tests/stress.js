@@ -2179,6 +2179,185 @@ check('Code after the closing bracket (1.4.30): in the Weights, Names, Transitio
   return true;
 });
 
+check('Plain lists in the Weights and p-values boxes (1.4.31): with no c(), a line break separates values only outside quoted text, so a quoted name over two lines becomes one name with one space (up to 1.4.30 the line break became a comma: "Overall,survival"); with no commas, text holding = outside quotes is one named value a line or between ; (up to 1.4.30, H1 = 1/2 then H2 = 1/2 on the next line said "Could not read "H1" as a number"), unless the text reads when split at white space, as H1=1/2 H2=1/2 did up to 1.4.30; a comma inside quotes does not count; 3,000 random plain lists without quotes that 1.4.30 reads, with and without names, read exactly as in 1.4.30', () => {
+  const HOOK = '  else tokens = plainTokens(s);';
+  if (!src.includes(HOOK)) return 'parseVector() does not use plainTokens()';
+  /* the 1.4.30 copy: this build with the two old lines put back */
+  const ctx30 = { console, performance, TextEncoder, TextDecoder, btoa, atob, setTimeout, clearTimeout };
+  vm.createContext(ctx30);
+  vm.runInContext(src.replace(HOOK, "  else if (/,/.test(s)) tokens = splitArgs(s.replace(/\\n/g, ','));\n  else tokens = s.split(/[\\s;]+/).filter(Boolean);") + '\nthis.__X = { importWeights, parseVector };', ctx30);
+  const O = ctx30.__X;
+  const out = r => JSON.stringify(r, (k, v) => typeof v === 'bigint' ? String(v) : (v && typeof v === 'object' && 'n' in v && 'd' in v ? Q.fmt(v) : v));
+  const run = f => { try { return out(f()); } catch (e) { return 'error: ' + e.message; } };
+  /* 1. the cases of the plan */
+  const cases = [
+    ['importWeights', '"Overall\nsurvival" = 0.5, B = 0.5', '{"values":["1/2","1/2"],"names":["Overall survival","B"]}', 'Overall,survival'],
+    ['importWeights', '"Overall\n  survival" = 1/2,\nPFS = 1/2', '{"values":["1/2","1/2"],"names":["Overall survival","PFS"]}', 'Overall,  survival'],
+    ['importWeights', 'H1 = 1/2\nH2 = 1/2', '{"values":["1/2","1/2"],"names":["H1","H2"]}', 'Could not read "H1"'],
+    ['importWeights', '"Overall\nsurvival" = 0.5\r\nB = 0.5', '{"values":["1/2","1/2"],"names":["Overall survival","B"]}', 'Could not read'],
+    ['importWeights', 'H1 = 1/2; H2 = 1/2', '{"values":["1/2","1/2"],"names":["H1","H2"]}', 'Could not read "H1"'],
+    ['importWeights', 'H1 = 1/2', '{"values":["1/2"],"names":["H1"]}', 'Could not read "H1"'],
+    ['parseVector', 'H1 = 0.01\nH2 = 0.02', '{"values":["1/100","1/50"],"names":["H1","H2"]}', 'Could not read "H1"'],
+    ['importWeights', '"a,b" = 0.5; "c" = 0.5', '{"values":["1/2","1/2"],"names":["a,b","c"]}', 'Could not read']
+  ];
+  /* read as up to 1.4.30: split at white space (the review of 1.4.31) */
+  for (const [fn, s] of [['importWeights', 'H1=1/2 H2=1/2'], ['importWeights', 'H1=0.5\tH2=0.5'], ['importWeights', '0.5 0.5 H3=0'], ['importWeights', 'H1=1/2\rH2=1/2'], ['importWeights', 'H1=1/2\nH2=1/2'], ['parseVector', 'p1=0.01 p2=0.02 p3=0.03'], ['importWeights', '"a,b"=0.5\n"c"=0.5']]) {
+    const now = run(() => C[fn](s)), old = run(() => O[fn](s));
+    if (now.startsWith('error') || now !== old) return `${JSON.stringify(s)}: ${now}; 1.4.30: ${old}`;
+  }
+  for (const [fn, s, want, was] of cases) {
+    const now = run(() => C[fn](s)), old = run(() => O[fn](s));
+    if (now !== want) return `${JSON.stringify(s)}: ${now}`;
+    if (!old.includes(was)) return `${JSON.stringify(s)}: the 1.4.30 copy gave ${old}`;
+  }
+  /* 2. random plain lists: with no quotes and no =, or with commas and no quotes, as in 1.4.30 */
+  const num = () => [String(ri(0, 9)), `${ri(1, 9)}/${ri(2, 12)}`, `0.${ri(0, 99)}`][ri(0, 2)];
+  const seps = [', ', ',', ',\n', '\n', ' ', '\t', '; ', ';\n', '\r\n', '  '];
+  for (let t = 0; t < 3000; t++) {
+    const m = ri(1, 6), named = t % 3 === 0, tight = named && ri(0, 1), sep = seps[ri(0, seps.length - 1)];
+    const items = Array.from({ length: m }, (_, i) => (named ? `H${i + 1}${tight ? '=' : ' = '}` : '') + num());
+    const s = (ri(0, 3) ? '' : ' ') + items.join(sep) + (ri(0, 3) ? '' : '\n');
+    if (named && !tight && !/,/.test(s)) continue;            /* section 3 */
+    for (const fn of ['importWeights', 'parseVector']) {
+      const now = run(() => C[fn](s)), old = run(() => O[fn](s));
+      if (now !== old) return `${JSON.stringify(s)}: ${now}; 1.4.30: ${old}`;
+    }
+  }
+  /* 3. named values one a line or between ;, with no commas: read, where 1.4.30 said "Could not read" */
+  for (let t = 0; t < 1000; t++) {
+    const m = ri(1, 6), vals = Array.from({ length: m }, num);
+    const s = vals.map((v, i) => `${['H', 'Dose_', 'x.'][t % 3]}${i + 1} ${['=', ' = ', '='][ri(0, 2)]} ${v}`).join(['\n', '; ', '\r\n', ';\n'][ri(0, 3)]);
+    const r = run(() => C.importWeights(s)), want = out({ values: vals.map(v => Q.parse(v)), names: vals.map((_, i) => `${['H', 'Dose_', 'x.'][t % 3]}${i + 1}`) });
+    if (r !== want) return `${JSON.stringify(s)}: ${r}`;
+    if (m > 1 && !run(() => O.importWeights(s)).startsWith('error')) return `${JSON.stringify(s)}: 1.4.30 read it`;
+  }
+  return true;
+});
+
+check('Assignments in the import boxes (1.4.31): in the Weights, Names, Transition matrix and p-values boxes, a plain, quoted or backtick name with <-, <<- or = (= only before c(), matrix(), rbind() or cbind()) on the left, and -> or ->> with a plain, quoted or backtick name, alone or in a chain, on the right, read as the values alone; -> names(w), -> w[1:2] and -> x$w still stop with a message; a label such as Primary=OS(ITT) and the lines graphicalMCP writes (hypotheses = c(...),) are read; the gMCP box reads the same forms, keeps right assignments, also in w <- c(...) -> v, and looks up backtick names; code that 1.4.30 reads is read exactly as in 1.4.30, apart from a right assignment to a name set before in the gMCP box, which now changes it, as in R', () => {
+  /* the 1.4.30 copy: this build with the old lines of steps 1 and 2 put back */
+  const reps = [
+    ['  else tokens = plainTokens(s);', "  else if (/,/.test(s)) tokens = splitArgs(s.replace(/\\n/g, ','));\n  else tokens = s.split(/[\\s;]+/).filter(Boolean);"],
+    ["function stripAssign(s) { return s.trim().replace(R_ASSIGN_LEFT, '')", "function stripAssign(s) { return s.trim().replace(/^[A-Za-z_.][\\w.]*\\s*<-\\s*/, '')"],
+    ["  return rest === ',' || R_ASSIGN_RIGHT.test(rest) ? '' : rest;", "  return /^(?:->>?\\s*[A-Za-z_.][\\w.]*|,)$/.test(rest) ? '' : rest;"],
+    ['    const a = assignment(st);', '    const a = (m => m && { names: [m[1]], rhs: m[3].trim() })(/^([A-Za-z_.][\\w.]*)\\s*(<-|=)\\s*([\\s\\S]+)$/.exec(st));'],
+    ["    if (/^`(?:[^`\\\\]|\\\\.)*`$/.test(e)) e = unquote(e);\n    else if", '    if']
+  ];
+  let s30 = src;
+  for (const [a, b] of reps) { if (!s30.includes(a)) return `this build has no ${JSON.stringify(a.slice(0, 50))}`; s30 = s30.replace(a, b); }
+  const ctx30 = { console, performance, TextEncoder, TextDecoder, btoa, atob, setTimeout, clearTimeout };
+  vm.createContext(ctx30);
+  vm.runInContext(s30 + '\nthis.__X = { importWeights, importNames, importMatrix, parseVector, parseEntangledR };', ctx30);
+  const O = ctx30.__X;
+  const out = r => JSON.stringify(r, (k, v) => typeof v === 'bigint' ? String(v) : (v && typeof v === 'object' && 'n' in v && 'd' in v ? Q.fmt(v) : v));
+  const run = (X, fn, a, b) => { try { return out(X[fn](a, b)); } catch (e) { return 'error: ' + e.message; } };
+  const errOf = (fn, a, b) => { try { C[fn](a, b); return null; } catch (e) { return e; } };
+  /* 1. the cases of the plan */
+  const W = '{"values":["1","0"],"names":null}';
+  for (const end of [' -> "w"', " -> 'w'", ' -> `my w`', ' -> w -> v', ' ->> "w"', ' -> w ->> "v"', ' -> "a -> b"', '->w->>`v`']) {
+    if (run(C, 'importWeights', 'c(1, 0)' + end) !== W) return `${JSON.stringify('c(1, 0)' + end)}: ${run(C, 'importWeights', 'c(1, 0)' + end)}`;
+    if (!run(O, 'importWeights', 'c(1, 0)' + end).startsWith('error: The text')) return `${JSON.stringify('c(1, 0)' + end)}: the 1.4.30 copy read it`;
+  }
+  for (const end of [' -> names(w)', ' -> w[1:2]', ' -> x$w', ' -> w -> names(v)', ' -> f(w)']) {
+    const e = errOf('importWeights', 'c(1, 0)' + end);
+    if (!e || !e.afterCall || !e.message.startsWith(`The text "${end.trim()}" after c(...) cannot be read.`)) return `${JSON.stringify('c(1, 0)' + end)}: ${e ? e.message : 'read'}`;
+  }
+  const lefts = ['"w" <- ', "'w'<-", '`my w` <- ', 'w <<- ', '"w"<<-', 'w = ', 'w=', '`w` = ', '"a\\"b" <- ', '.w2 = '];
+  const boxes = [['importWeights', 'c(H1 = 1/2, H2 = 1/2)'], ['importNames', 'c("A", "B (2)")'], ['importMatrix', 'matrix(c(0, 1, 1, 0), 2)', 2], ['importMatrix', 'rbind(c(0, 1), c(1, 0))', 2], ['parseVector', 'c(0.01, 0.02)']];
+  for (const left of lefts) for (const [fn, code, ex] of boxes) {
+    const want = run(C, fn, code, ex), now = run(C, fn, left + code, ex), old = run(O, fn, left + code, ex);
+    if (want.startsWith('error') || now !== want) return `${fn}(${JSON.stringify(left + code)}): ${now}`;
+    if (old === want) return `${fn}(${JSON.stringify(left + code)}): the 1.4.30 copy read it`;
+  }
+  /* = counts only before c(), matrix(), rbind() or cbind(): named values, labels such as Primary=OS(ITT) (the review of 1.4.31), and == */
+  for (const [fn, code] of [['importWeights', 'H1 = 1/2, H2 = 1/2'], ['importWeights', '"Overall survival" = 1/2, PFS = 1/2'], ['importWeights', 'w == c(1, 0)'], ['parseVector', 'p1 = 0.01, p2 = 0.02'], ['importNames', 'Primary=OS(ITT), Key=PFS(ITT)'], ['importNames', 'a=b(c)'], ['importNames', 'x = f(1), y']])
+    if (run(C, fn, code) !== run(O, fn, code)) return `${fn}(${JSON.stringify(code)}): ${run(C, fn, code)}; 1.4.30: ${run(O, fn, code)}`;
+  for (let t = 0; t < 2000; t++) {
+    const fns = ['OS', 'PFS', 'f', 'c', 'matrix', 'rbind', 'cbind', 'C', 'Rbind'], labels = Array.from({ length: ri(1, 4) }, () => `${['Primary', 'Key', 'x.1', 'H'][ri(0, 3)]}${['=', ' = ', '= '][ri(0, 2)]}${fns[ri(0, fns.length - 1)]}(${['ITT', 'a b', '1'][ri(0, 2)]})`);
+    const code = labels.join(', '), first = /^[^=]*=\s*(c|matrix|rbind|cbind)\(/i.test(code), now = run(C, 'importNames', code), old = run(O, 'importNames', code);
+    if (!first && now !== old) return `importNames(${JSON.stringify(code)}): ${now}; 1.4.30: ${old}`;
+  }
+  /* graphicalMCP's graph_create() lines, each ending in a comma */
+  for (const [fn, code, want, ex] of [['importWeights', 'hypotheses = c(0.5, 0.5),', '{"values":["1/2","1/2"],"names":null}'], ['importNames', 'hyp_names = c("A", "B")', '["A","B"]'], ['importMatrix', 'transitions = matrix(c(0, 1, 1, 0), nrow = 2, byrow = TRUE),', '{"rows":[["0","1"],["1","0"]],"notes":[]}', 2]])
+    if (run(C, fn, code, ex) !== want) return `${fn}(${JSON.stringify(code)}): ${run(C, fn, code, ex)}`;
+  /* the gMCP box */
+  const base = 'm1 <- rbind(c(0, 1), c(1, 0))\ngraph1 <- new("graphMCP", m = m1, weights = c(1, 0))\ngraph2 <- new("graphMCP", m = m1, weights = c(0, 1))\n';
+  const entOK = [
+    [base + 'g2 <<- new("entangledMCP", subgraphs = list(graph1, graph2), weights = c(1/2, 1/2))', '["1/2","1/2"]', 'Could not read "g2 <<-'],
+    [base + 'c(0.25, 0.75) -> v\ngraph <- new("entangledMCP", subgraphs = list(graph1, graph2), weights = v)', '["1/4","3/4"]', '"v" is used before it is defined'],
+    [base + 'c(0.25, 0.75) -> "v" ->> u\ngraph <- new("entangledMCP", subgraphs = list(graph1, graph2), weights = u)', '["1/4","3/4"]', 'The text "-> "v" ->> u"'],
+    ['rbind(c(0, 1), c(1, 0)) -> `m 1`\ngraph1 <- new("graphMCP", m = `m 1`, weights = c(1, 0))\ngraph2 = new("graphMCP", m = `m 1`, weights = c(0, 1))\nnew("entangledMCP", subgraphs = list(graph1, graph2), weights = c(0.5, 0.5)) -> graph', '["1/2","1/2"]', 'The text "-> `m 1`"'],
+    ['"m1" <- rbind(c(0, 1), c(1, 0))\n`graph1` = new("graphMCP", m = m1, weights = c(1, 0))\ngraph2 <<- new("graphMCP", m = m1, weights = c(0, 1))\ngraph <- new("entangledMCP", subgraphs = list(graph1, graph2), weights = c(0.5, 0.5))', '["1/2","1/2"]', 'Could not read ""m1" <-']
+  ];
+  /* a right assignment to a name set before changes it, as in R; up to 1.4.30 the old value was used with no message */
+  entOK.push([base + 'v <- c(1/2, 1/2)\nc(0.25, 0.75) -> v\ngraph <- new("entangledMCP", subgraphs = list(graph1, graph2), weights = v)', '["1/4","3/4"]', '"c":["1/2","1/2"]']);
+  entOK.push([base + 'v <- c(1/2, 1/2)\nw <- c(0.25, 0.75) -> v\ngraph <- new("entangledMCP", subgraphs = list(graph1, graph2), weights = v)', '["1/4","3/4"]', '"c":["1/2","1/2"]']);
+  for (const [code, c, was] of entOK) {
+    const now = run(C, 'parseEntangledR', code), old = run(O, 'parseEntangledR', code);
+    if (now.startsWith('error') || out(JSON.parse(now).c) !== c) return `gMCP box, ${JSON.stringify(code.split('\n').pop())}: ${now}`;
+    if (!old.includes(was)) return `gMCP box, ${JSON.stringify(code.split('\n').pop())}: the 1.4.30 copy gave ${old}`;
+  }
+  { const e = errOf('parseEntangledR', base + 'c(1, 3)/4 -> names(v)\ngraph <- new("entangledMCP", subgraphs = list(graph1, graph2), weights = c(0.5, 0.5))');
+    if (!e || !e.message.startsWith('The text "/4 -> names(v)" after c(...)')) return `-> names(v) in the gMCP box: ${e ? e.message : 'read'}`; }
+  for (const code of [base + 'graph <- new("entangledMCP", subgraphs = list(graph1, graph2), weights = c(0.5, 0.5))\nsubstituteEps(graph, eps = 0.1) -> graph', base + 'new("entangledMCP", subgraphs = list(graph1, graph2), weights = c(0.5, 0.5)) -> graph\ngraph <- substituteEps(graph, eps = 0.1)']) {
+    const e = errOf('parseEntangledR', code);
+    if (!e || e.message !== '"graph" is changed by substituteEps(), which this box does not read.') return `${JSON.stringify(code.split('\n').slice(-2).join('; '))}: ${e ? e.message : 'read'}`;
+  }
+  /* 2. random code in the four boxes */
+  const num = () => [String(ri(0, 9)), `${ri(1, 9)}/${ri(2, 12)}`, `0.${ri(0, 99)}`][ri(0, 2)];
+  const nm = () => '"' + Array.from({ length: ri(1, 8) }, () => 'abcXYZ (),#;=<->019'[ri(0, 18)]).join('') + '"';
+  const oldLeft = ['', 'w <- ', 'x.1<-', '.w  <-  '], oldEnd = ['', ' -> w', ' ->> w', ';', ' # c', ','];
+  const newEnd = [' -> "w"', " -> 'w'", ' -> `my w`', ' -> w -> v', ' ->> "w" -> `v 2`', '->w->>v'], badEnd = [' -> names(w)', ' -> w[1:2]', ' -> x$w', ' -> f(w)'];
+  let olds = 0;
+  for (let t = 0; t < 4000; t++) {
+    const m = ri(1, 5), kind = t % 4;
+    let code, fn, ex;
+    if (kind === 0) { fn = 'importWeights'; code = 'c(' + Array.from({ length: m }, (_, i) => (ri(0, 1) ? `H${i + 1} = ` : '') + num()).join(', ') + ')'; }
+    else if (kind === 1) { fn = 'importNames'; code = 'c(' + Array.from({ length: m }, nm).join(', ') + ')'; }
+    else if (kind === 2) { fn = 'importMatrix'; ex = m; const v = Array.from({ length: m * m }, num); code = ri(0, 1) ? `matrix(c(${v.join(', ')}), nrow = ${m}, byrow = TRUE)` : 'rbind(' + Array.from({ length: m }, (_, i) => 'c(' + v.slice(i * m, i * m + m).join(', ') + ')').join(', ') + ')'; }
+    else { fn = 'parseVector'; code = 'c(' + Array.from({ length: m }, num).join(', ') + ')'; }
+    const bare = run(C, fn, code, ex);
+    if (bare !== run(O, fn, code, ex)) return `${fn}(${JSON.stringify(code)}): ${bare}; 1.4.30: ${run(O, fn, code, ex)}`;
+    const r = ri(0, 3), left = r === 0 ? lefts[ri(0, lefts.length - 1)] : oldLeft[ri(0, oldLeft.length - 1)];
+    const q = ri(0, 4), end = q === 0 ? newEnd[ri(0, newEnd.length - 1)] : q === 1 ? badEnd[ri(0, badEnd.length - 1)] : oldEnd[ri(0, oldEnd.length - 1)];
+    const now = run(C, fn, left + code + end, ex), old = run(O, fn, left + code + end, ex);
+    if (q === 1) {
+      const e = errOf(fn, left + code + end, ex);
+      if (!e || !e.afterCall || !e.message.startsWith(`The text "${end.trim()}" after `)) return `${fn}(${JSON.stringify(left + code + end)}): ${e ? e.message : 'read'}`;
+    } else if (r !== 0 && q > 1) {
+      olds++;
+      if (old.startsWith('error') || now !== old) return `${fn}(${JSON.stringify(left + code + end)}): ${now}; 1.4.30: ${old}`;
+    } else if (now !== bare) return `${fn}(${JSON.stringify(left + code + end)}): ${now}; without the assignment: ${bare}`;
+  }
+  if (olds < 1500) return `only ${olds} random cases in forms that 1.4.30 reads`;
+  /* 3. random gMCP scripts: each assignment in a random form reads as the same script written with <- and plain names */
+  const forms = [
+    (x, v) => `${x} <- ${v}`, (x, v) => `${x} = ${v}`, (x, v) => `${x} <<- ${v}`, (x, v) => `"${x}" <- ${v}`, (x, v) => `\`${x}\` = ${v}`,
+    (x, v) => `${v} -> ${x}`, (x, v) => `${v} ->> "${x}"`, (x, v) => `${v} -> tmp -> \`${x}\``
+  ];
+  const spaced = [(x, v) => `\`${x}\` <- ${v}`, (x, v) => `"${x}" <<- ${v}`, (x, v) => `${v} -> \`${x}\``, (x, v) => `${v} ->> "${x}" -> tmp`];
+  for (let t = 0; t < 600; t++) {
+    const m = ri(2, 4), n = ri(2, 3), sp = t % 3 === 0;
+    const ref = (x, canon) => (sp && !canon ? '`' + x.replace(/(\d)$/, ' $1') + '`' : x);
+    const lines = canon => {
+      const L = [], put = (x, v) => { if (canon) L.push(`${x} <- ${v}`); else if (sp) L.push(spaced[ri(0, spaced.length - 1)](x.replace(/(\d)$/, ' $1'), v)); else L.push(forms[ri(0, forms.length - 1)](x, v)); };
+      for (let k = 1; k <= n; k++) {
+        put(`m${k}`, 'rbind(' + Array.from({ length: m }, (_, i) => `H${i + 1} = c(` + Array.from({ length: m }, (_, j) => (i === j ? '0' : `${(i + j + k) % 3}/3`)).join(', ') + ')').join(', ') + ')');
+        put(`g${k}`, `new("graphMCP", m = ${ref('m' + k, canon)}, weights = c(` + Array.from({ length: m }, (_, i) => (i === (k - 1) % m ? '1' : '0')).join(', ') + '))');
+      }
+      if (ri(0, 1)) L.push(`${sp && !canon ? '`wt`' : 'wt'} <- c(${Array.from({ length: n }, () => '0').join(', ')})`);   /* set before, then changed */
+      put('wt', 'c(' + Array.from({ length: n }, (_, i) => `${i + 1}/${n * (n + 1) / 2}`).join(', ') + ')');
+      put('graph', `new("entangledMCP", subgraphs = list(${Array.from({ length: n }, (_, k) => ref('g' + (k + 1), canon)).join(', ')}), weights = ${ref('wt', canon)})`);
+      return L.join(ri(0, 1) ? '\n' : ';\n');
+    };
+    const canon = lines(true), want = run(C, 'parseEntangledR', canon);
+    if (want.startsWith('error') || want !== run(O, 'parseEntangledR', canon)) return `the plain script: ${want}`;
+    const code = lines(false), now = run(C, 'parseEntangledR', code);
+    if (now !== want) return `${JSON.stringify(code)}: ${now}`;
+  }
+  return true;
+});
+
 /* ---------- report ---------- */
 Promise.all(results.map(r => r)).then(async () => {
   // resolve promise-returning checks
