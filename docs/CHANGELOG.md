@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.4.34 (2026-12-04)
+
+Faults that could leave a test result that does not match the values on screen: two that the 1.4.33 review found, and four found while fixing them. No test result, weight or level the app shows has changed, apart from these wrong results.
+
+- While a test is running (Run test, the moving dots of a step, or a closed test being worked out), a change waits: a p-value (in the Test tab or the Graph tab), Fill in p-values, α, one-sided or two-sided, the test type, Upscale weights, a correlation and its Fill, Clear all and Copy buttons, a hypothesis's label and its group. The box keeps its old value, and the drawing says "Wait until the test has finished, then try again." Up to 1.4.33 the change restarted the test, but the step that was moving finished on the new test with the old values. So after α was changed to 0.001 the log could say "Rejected H1: p = 0.004 ≤ 1/2 × 0.001 = 0.0125".
+- A closed test's result is kept only if the graph, the p-values, α and the test settings are the same as when the work started. Up to 1.4.33 a p-value typed while the weighted Simes test was worked out left the old adjusted p-values on screen as if they were for the new p-value.
+- The toolbar's Design button is greyed out while a test is running, and the "your weights" entries of the Templates menu wait. Up to 1.4.33 both worked between the steps of Run test and while a closed test was worked out, and a closed test's result could then be filed under another test type.
+- Simes within groups: changing a group after a test has finished clears the result and starts the test again, and the Power tab marks its run as out of date. Up to 1.4.33 the old result stayed as if it were for the new groups.
+- Presentation mode: while a step's dots are moving, Reset is greyed out and the R key does nothing, and while Run test is running, Next does nothing. "Try another order" in the Test tab is greyed out while the dots move. Up to 1.4.33 Reset, R or "Try another order" replaced the test while the dots moved, and the step then finished on the new test, so the result was wrong: the example graph could end with H2 and H3 rejected, not H1, H2 and H3. Next pressed between the steps of Run test cut it short.
+- A value typed in a box, followed straight away by a click on Run test, Step or a hypothesis with no Enter first, is used from the start of the test. Up to 1.4.33 the test started first and then restarted part-way: Run test stopped after one step, or a closed test's result was not shown.
+- Tests: 3 new browser checks (110 to 112). Self-tests: 165.
+
 ## 1.4.33 (2026-12-03)
 
 Three faults left after 1.4.32. No test result, weight or level the app shows has changed, apart from a damaged weight expression in a saved file or link, which now opens with the weight stored beside it.

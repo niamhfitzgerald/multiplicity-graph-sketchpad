@@ -1,6 +1,6 @@
 # Multiplicity Graph Sketchpad User Guide
 
-Niamh Fitzgerald · version 1.4.33
+Niamh Fitzgerald · version 1.4.34
 
 The Sketchpad draws, tests and explains graphical multiple testing procedures (Bretz et al., 2009) in the browser. Nothing you enter leaves your computer. This guide covers how to use the Sketchpad.
 
@@ -71,14 +71,14 @@ Open the Test tab and enter a p-value for each hypothesis (or paste them all at 
 - **Step through it** switches to Test mode without rejecting anything. Hypotheses outlined in green can be rejected now. Click one on the canvas, or press Reject in the table, in any order you like. Step rejects the one with the smallest p-value relative to its level.
 - **Each node shows** its current level (weight × alpha), its p-value and whether it can be rejected. The weight moves along the arrows as it is passed on.
 - **Step back, Redo and Reset** move through the steps (also Ctrl+Z and Ctrl+Y in Test mode). The step log lists each rejection, its level, where the weight went and the new weights.
-- **Does the order of rejection matter?** This section counts every possible order with the current p-values and lists the orders you have tried, all with the same final result. "Try another order" starts again.
+- **Does the order of rejection matter?** This section counts every possible order with the current p-values and lists the orders you have tried, all with the same final result. "Try another order" starts again, once the dots have stopped.
 - **What if (no p-values):** reject any hypothesis by clicking it, to show where its alpha goes.
 - **Adjusted p-values** appear under the table once every hypothesis has a p-value.
 - **Matrix tab** in Test mode shows the weights and transition matrix after each step; switch to the initial graph with the buttons at the top.
 
-Changing a p-value, a weight or alpha restarts the test. Back to Design returns to editing.
+Changing a p-value, a weight or alpha restarts the test. With Simes within groups, changing a group restarts it too. Back to Design returns to editing.
 
-While a test is running, a new graph does not load (a template, Compare's Load, Open a saved graph or an import), and Clear graph does nothing. The drawing says "Wait until the test has finished, then try again."
+While a test is running, a new graph does not load (a template, Compare's Load, Open a saved graph or an import), Clear graph does nothing, and the Design button is greyed out. A change to a p-value, alpha, the test settings, a correlation, a label or a group waits too, and the box keeps its old value. The drawing says "Wait until the test has finished, then try again."
 
 ### Test Type
 
@@ -96,7 +96,7 @@ The default is the weighted Bonferroni test, which is the one that can be steppe
   - The new words apply to the Bonferroni test. With the Simes or parametric tests the statistical terms stay, rejected hypotheses stay grey, and the Test tab says "Untick Plain language to change it" under the test's name.
   - The box also hides what a clinical team does not need: the Matrix, Power and Optimise tabs, the four statistician-only templates, Test type, order analysis, adjusted p-values and pasting p-values in the Test tab. It also hides Teaching tips, Join or extract, the component buttons of an entangled graph, the Import menu item, and the LaTeX, R and SAP exports. Untick it to see everything again. If you tick it on the Matrix, Power or Optimise tab, the page moves to the Graph tab. The Compare tab still shows adjusted p-values.
 - **What would it take?** For every hypothesis still open, this section in the Test tab gives its level now, the highest level it could reach, and the smallest sets of other rejections that would let it be rejected with its p-value. Press Show to outline that set on the canvas. It answers the question of how a hypothesis with a tiny p-value can still need another result first.
-- **Present:** the button next to Fit hides the panels and enlarges the graph. Press the right arrow or Next to reject the next hypothesis, the left arrow to go back, R to reset and Esc to leave. The caption at the bottom narrates each step, in plain language if that box is ticked. After the last rejection the caption gives that step; one more Next shows the result, and Back from there returns to the step.
+- **Present:** the button next to Fit hides the panels and enlarges the graph. Press the right arrow or Next to reject the next hypothesis, the left arrow to go back, R to reset and Esc to leave. The caption at the bottom narrates each step, in plain language if that box is ticked. After the last rejection the caption gives that step; one more Next shows the result, and Back from there returns to the step. While the dots are moving, and while Run test is running, Next, Back, Reset and R wait.
 
 ## Power by Simulation
 
