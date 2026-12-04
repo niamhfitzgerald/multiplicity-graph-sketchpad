@@ -1,6 +1,6 @@
 'use strict';
 /* Version shown in About, the footer and the exports. Bump on every published change. */
-const APP_VERSION = '1.4.32';
+const APP_VERSION = '1.4.33';
 const APP_DATE = '2026-12-03';
 /* Public home of the source; shown in About when set. Repository name: multiplicity-graph-sketchpad. */
 const REPO_URL = 'https://github.com/niamhfitzgerald/multiplicity-graph-sketchpad';
@@ -102,6 +102,10 @@ function parseP(s) {
 }
 
 /* ---------- Symbolic weights: expressions in variables such as epsilon, gamma ---------- */
+/* Names are looked up only among a table's own entries (1.4.33). Up to 1.4.32 a name such as toString, valueOf or
+   constructor found JavaScript's built-in function of that name in the plain tables (G.vars, GREEK, TEST_TYPES), and a
+   weight became a function. */
+const ownKey = (o, k) => o != null && Object.prototype.hasOwnProperty.call(o, k);
 const GREEK = { eps: 'ε', epsilon: 'ε', gamma: 'γ', delta: 'δ', nu: 'ν', tau: 'τ', omega: 'ω', theta: 'θ', lambda: 'λ', beta: 'β', rho: 'ρ', phi: 'φ', psi: 'ψ', kappa: 'κ', mu: 'μ', sigma: 'σ', alpha_: 'α' };
 function normaliseExpr(s) {
   /* Spaces are dropped except between two names or numbers ("gamma gamma", "1 2"), where they stay and make the tokenizer report an error */
@@ -112,7 +116,7 @@ function normaliseExpr(s) {
     if (t[i] === ' ' && !(i > 0 && word.test(t[i - 1]) && i + 1 < t.length && word.test(t[i + 1]))) continue;
     out += t[i];
   }
-  return out.replace(/[A-Za-z_][A-Za-z_0-9]*/g, w => GREEK[w.toLowerCase()] || w);
+  return out.replace(/[A-Za-z_][A-Za-z_0-9]*/g, w => (ownKey(GREEK, w.toLowerCase()) ? GREEK[w.toLowerCase()] : w));
 }
 /* Returns {vars: [names]} or throws; tokens: numbers, names, + - * / ( ) */
 function tokenizeExpr(src) {
@@ -121,7 +125,12 @@ function tokenizeExpr(src) {
   while (i < s.length) {
     const ch = s[i];
     if (/[0-9.]/.test(ch)) { let j = i; while (j < s.length && /[0-9.]/.test(s[j])) j++; out.push({ t: 'num', v: s.slice(i, j) }); i = j; }
-    else if (/[A-Za-z_Ͱ-Ͽ]/.test(ch)) { let j = i; while (j < s.length && /[A-Za-z_0-9Ͱ-Ͽ]/.test(s[j])) j++; out.push({ t: 'var', v: s.slice(i, j) }); i = j; }
+    else if (/[A-Za-z_Ͱ-Ͽ]/.test(ch)) {
+      let j = i; while (j < s.length && /[A-Za-z_0-9Ͱ-Ͽ]/.test(s[j])) j++;
+      /* a JavaScript object cannot keep __proto__ as an ordinary name, so it is refused (1.4.33), as before */
+      if (s.slice(i, j) === '__proto__') throw new Error('__proto__ cannot be used as a name in a weight.');
+      out.push({ t: 'var', v: s.slice(i, j) }); i = j;
+    }
     else if ('+-*/()'.includes(ch)) { out.push({ t: ch }); i++; }
     else throw new Error(`Unexpected character "${ch}" in a weight.`);
   }
@@ -129,21 +138,22 @@ function tokenizeExpr(src) {
 }
 function exprVars(src) { try { return [...new Set(tokenizeExpr(src).filter(t => t.t === 'var').map(t => t.v))]; } catch (e) { return []; } }
 function isExpr(src) { return /[A-Za-z_Ͱ-Ͽ]/.test(String(src)); }
-/* Evaluates an expression exactly (Q) with variable values vars: {name: Q}. Throws on unknown variables. */
-function evalExpr(src, vars) {
+/* Evaluates an expression exactly (Q) with variable values vars: {name: Q}. Throws on unknown variables.
+   With readOnly (1.4.33) a division by zero is passed over, so only whether the expression can be read is tested. */
+function evalExpr(src, vars, readOnly) {
   const T = tokenizeExpr(src); let k = 0;
   const peek = () => T[k], next = () => T[k++];
   function atom() {
     const t = next();
     if (!t) throw new Error('A weight ended unexpectedly.');
     if (t.t === 'num') { const q = Q.parse(t.v); if (!q) throw new Error(`Could not read "${t.v}".`); return q; }
-    if (t.t === 'var') { if (!vars || !vars[t.v]) throw new Error(`Unknown variable ${t.v}.`); return vars[t.v]; }
+    if (t.t === 'var') { if (!ownKey(vars, t.v) || !vars[t.v]) throw new Error(`Unknown variable ${t.v}.`); return vars[t.v]; }
     if (t.t === '(') { const v = sum(); if (!peek() || peek().t !== ')') throw new Error('Missing ).'); next(); return v; }
     if (t.t === '-') return Q.sub(Q.ZERO, atom());
     if (t.t === '+') return atom();
     throw new Error(`Unexpected "${t.t}" in a weight.`);
   }
-  function prod() { let v = atom(); while (peek() && (peek().t === '*' || peek().t === '/')) { const op = next().t; const r = atom(); if (op === '/' && Q.isZero(r)) throw new Error('Division by zero in a weight.'); v = op === '*' ? Q.mul(v, r) : Q.div(v, r); } return v; }
+  function prod() { let v = atom(); while (peek() && (peek().t === '*' || peek().t === '/')) { const op = next().t; const r = atom(); if (op === '/' && Q.isZero(r)) { if (readOnly) continue; throw new Error('Division by zero in a weight.'); } v = op === '*' ? Q.mul(v, r) : Q.div(v, r); } return v; }
   function sum() { let v = prod(); while (peek() && (peek().t === '+' || peek().t === '-')) { const op = next().t; const r = prod(); v = op === '+' ? Q.add(v, r) : Q.sub(v, r); } return v; }
   const v = sum();
   if (k < T.length) throw new Error('Could not read the whole weight.');
@@ -156,11 +166,25 @@ function exprTeX(src) {
      its LaTeX name from the title's table, a capital that looks like a Latin one as that letter, anything else as ?. A name
      followed by a letter, once mapped, gets a space, so \eta x and ηο are not read as \etax and \etao. */
   const one = c => { if (names[c]) return names[c]; const b = c.normalize('NFD')[0]; return TITLE_GREEK[b] ? '\\' + TITLE_GREEK[b] : TITLE_GREEK_LATIN[b] || '?'; };
-  const t = [...normaliseExpr(src)].map(c => (/[Ͱ-Ͽ]/.test(c) ? one(c) : c));
+  /* only what an expression can hold reaches the TeX code (1.4.33): digits, points, names, Greek letters, + - * / ( ) and
+     a space; anything else is written as ?. Up to 1.4.32 an expression read from a file or link went in as it was. */
+  const t = [...normaliseExpr(src)].map(c => (/[Ͱ-Ͽ]/.test(c) ? one(c) : /[0-9.A-Za-z_+\-*/() ]/.test(c) ? c : '?'));
   return '$' + t.map((x, i) => (/^\\[A-Za-z]+$/.test(x) && /^[A-Za-z]/.test(t[i + 1] || '') ? x + ' ' : x)).join('').replace(/\*/g, '\\cdot ') + '$';
 }
 /* Default value for a new variable: epsilon is tiny, anything else is 1/2 */
 function defaultVarValue(name) { return name === 'ε' ? Q.make(1n, 1000n) : Q.make(1n, 2n); }
+/* Whether an expression from a file or link can be read (1.4.33): its characters, brackets and names. One that cannot
+   is dropped and the weight stored beside it is used: up to 1.4.32 it was kept as text, its weight became 0, and its
+   characters went into the TikZ and beamer code as they were. A division by zero with the variables' values counts as
+   readable, as the page makes such expressions (gamma/(gamma+delta) with both at 0) and keeps them, with weight 0. */
+function readableExpr(src, vars) {
+  try {
+    const v = Object.assign({}, vars);
+    for (const name of exprVars(src)) if (!ownKey(v, name) || !v[name]) v[name] = defaultVarValue(name);
+    evalExpr(src, v, true);
+    return true;
+  } catch (e) { return false; }
+}
 /* Re-evaluates every symbolic weight in G from G.vars. Returns a list of problems (unknown variables get defaults). */
 function evaluateGraph(G) {
   G.vars = G.vars || {};
@@ -175,7 +199,7 @@ function evaluateGraph(G) {
     });
     (G.ent.cexpr || []).forEach((src, k) => { if (src) items.push({ obj: G.ent.c, key: k, src }); });
   }
-  for (const it of items) for (const v of exprVars(it.src)) if (!G.vars[v]) G.vars[v] = defaultVarValue(v);
+  for (const it of items) for (const v of exprVars(it.src)) if (!ownKey(G.vars, v) || !G.vars[v]) G.vars[v] = defaultVarValue(v);
   for (const it of items) {
     try { it.obj[it.key] = evalExpr(it.src, G.vars); }
     catch (e) { problems.push(e.message); it.obj[it.key] = Q.ZERO; }
@@ -190,7 +214,7 @@ function weightFromText(G, txt) {
   if (q) return { q, expr: null };
   if (!isExpr(txt)) return null;
   G.vars = G.vars || {};
-  for (const v of exprVars(txt)) if (!G.vars[v]) G.vars[v] = defaultVarValue(v);
+  for (const v of exprVars(txt)) if (!ownKey(G.vars, v) || !G.vars[v]) G.vars[v] = defaultVarValue(v);
   try { return { q: evalExpr(txt, G.vars), expr: normaliseExpr(txt) }; } catch (e) { return null; }
 }
 
@@ -1089,7 +1113,8 @@ function parseEntangledR(text) {
     const t = tok.trim();
     const q = Q.parse(unquote(t));
     if (q) return Q.exact(q);
-    if (/^["']/.test(t)) return normaliseExpr(unquote(t).replace(/\\\\/g, '').replace(/\\/g, ''));
+    /* a quoted expression must be one that can be read (1.4.33), as it is dropped when the graph is built */
+    if (/^["']/.test(t)) { const x = normaliseExpr(unquote(t).replace(/\\\\/g, '').replace(/\\/g, '')); if (readableExpr(x, {})) return x; }
     throw new Error(`Could not read "${t}" as a weight. Numbers, fractions and quoted expressions such as "1-\\\\epsilon" are understood.`);
   };
   const resolve = expr => {
@@ -2302,7 +2327,7 @@ function serializeTest(t) {
 function deserializeTest(t, map) {
   const out = defaultTest();
   if (!t || typeof t !== 'object') return out;
-  if (TEST_TYPES[t.type]) out.type = t.type;
+  if (ownKey(TEST_TYPES, t.type)) out.type = t.type;
   out.upscale = !!t.upscale;
   for (const k of Object.keys(t.corr || {})) {
     const [a, b] = k.split('|'), ia = map ? map.get(a) : a, ib = map ? map.get(b) : b;
@@ -2320,27 +2345,32 @@ function deserializeGraph(o, keepIds, startId) {
     if (!q) throw new Error(`Could not read ${what} "${v}".`);
     return q;
   };
+  const vars = {};
+  /* __proto__ is not kept as a name (1.4.33): a weight cannot use it */
+  for (const [k, v] of Object.entries(o.vars || {})) { const q = typeof v === 'number' ? Q.fromNumber(v) : Q.parse(v), name = normaliseExpr(k); if (q && name !== '__proto__') vars[name] = q; }
+  /* an expression is kept only if it can be worked out (1.4.33); otherwise the stored weight stands (0 if there is none) */
+  const keepExpr = x => { if (!x) return undefined; const s = normaliseExpr(x); return readableExpr(s, vars) ? s : undefined; };
+  const stored = v => (v == null ? Q.ZERO : (typeof v === 'number' ? Q.fromNumber(v) : Q.parse(v)) || Q.ZERO);
   const nodes = o.nodes.map((n, i) => {
     const oldId = n.id != null ? String(n.id) : 'i' + i;
     let id;
     if (keepIds) { id = oldId; const k = parseInt(String(id).replace(/\D/g, ''), 10); if (k > maxId) maxId = k; }
     else id = 'n' + (next++);
     map.set(oldId, id); map.set(String(i), id);
-    return { id, label: oneLineLabel(String(n.label != null ? n.label : 'H' + (i + 1))), w: num(n.weight != null ? n.weight : 0, 'the weight'), x: +n.x || 0, y: +n.y || 0, p: n.p != null ? String(n.p) : '', color: validColor(n.color), desc: n.desc != null ? String(n.desc) : '', group: n.group != null ? String(n.group) : '', wexpr: n.wexpr ? normaliseExpr(n.wexpr) : undefined };
+    return { id, label: oneLineLabel(String(n.label != null ? n.label : 'H' + (i + 1))), w: num(n.weight != null ? n.weight : 0, 'the weight'), x: +n.x || 0, y: +n.y || 0, p: n.p != null ? String(n.p) : '', color: validColor(n.color), desc: n.desc != null ? String(n.desc) : '', group: n.group != null ? String(n.group) : '', wexpr: keepExpr(n.wexpr) };
   });
   const edges = [];
   for (const e of o.edges || []) {
     const a = map.get(String(e.from)), b = map.get(String(e.to));
     if (!a || !b || a === b) continue;
-    const g = e.expr ? Q.ZERO : num(e.weight, 'a transition weight');
-    if (Q.isZero(g) && !e.expr) continue;
-    edges.push({ from: a, to: b, g, bend: e.bend == null ? null : +e.bend, expr: e.expr ? normaliseExpr(e.expr) : undefined });
+    const ex = keepExpr(e.expr);
+    const g = ex ? Q.ZERO : e.expr ? stored(e.weight) : num(e.weight, 'a transition weight');
+    if (Q.isZero(g) && !ex) continue;
+    edges.push({ from: a, to: b, g, bend: e.bend == null ? null : +e.bend, expr: ex });
   }
   const diag = {};
   for (const d of o.diag || []) { const id = map.get(String(d.id)); if (id) diag[id] = num(d.weight, 'a diagonal entry'); }
   const alpha = Number(o.alpha);
-  const vars = {};
-  for (const [k, v] of Object.entries(o.vars || {})) { const q = typeof v === 'number' ? Q.fromNumber(v) : Q.parse(v); if (q) vars[normaliseExpr(k)] = q; }
   const Gout = { nodes, edges, diag, alpha: alpha > 0 && alpha < 1 ? alpha : 0.025, sided: o.sided === 'two' ? 'two' : 'one', note: String(o.note || ''), title: readTitle(o.title), showDesc: o.showDesc === true, shape: o.shape === 'box' ? 'box' : undefined, test: deserializeTest(o.test, map), vars };
   /* Version 2: entangled components. A file with a damaged "ent" block falls back to the top-level graph. */
   if (o.ent && typeof o.ent === 'object' && Array.isArray(o.ent.comps) && o.ent.comps.length) {
@@ -2349,20 +2379,21 @@ function deserializeGraph(o, keepIds, startId) {
       for (const n of (cs && Array.isArray(cs.nodes)) ? cs.nodes : []) {
         const id = map.get(String(n.id)); if (!id) continue;
         w[id] = num(n.weight != null ? n.weight : 0, 'a component weight');
-        if (n.wexpr) wexpr[id] = normaliseExpr(n.wexpr);
+        const we = keepExpr(n.wexpr); if (we) wexpr[id] = we;
       }
       const ce = [];
       for (const e of (cs && Array.isArray(cs.edges)) ? cs.edges : []) {
         const a = map.get(String(e.from)), b = map.get(String(e.to));
         if (!a || !b || a === b) continue;
-        const g = e.expr ? Q.ZERO : num(e.weight, 'a transition weight');
-        if (Q.isZero(g) && !e.expr) continue;
-        ce.push({ from: a, to: b, g, bend: e.bend == null ? null : +e.bend, expr: e.expr ? normaliseExpr(e.expr) : undefined });
+        const ex = keepExpr(e.expr);
+        const g = ex ? Q.ZERO : e.expr ? stored(e.weight) : num(e.weight, 'a transition weight');
+        if (Q.isZero(g) && !ex) continue;
+        ce.push({ from: a, to: b, g, bend: e.bend == null ? null : +e.bend, expr: ex });
       }
       return { w, wexpr, edges: ce };
     });
     const c = comps.map((_, k) => num(Array.isArray(o.ent.c) && o.ent.c[k] != null ? o.ent.c[k] : 0, 'a component weight c'));
-    const cexpr = Array.isArray(o.ent.cexpr) ? comps.map((_, k) => (o.ent.cexpr[k] ? normaliseExpr(o.ent.cexpr[k]) : undefined)) : [];
+    const cexpr = Array.isArray(o.ent.cexpr) ? comps.map((_, k) => keepExpr(o.ent.cexpr[k])) : [];
     Gout.ent = { c, cexpr, active: 0, comps };
     const active = Math.max(0, Math.min(comps.length - 1, (+o.ent.active) | 0));
     entLoad(Gout, active, true);
@@ -3145,7 +3176,8 @@ function parseDefaultGraph(text) {
     const order = labels.map(l => { let i = names.indexOf(l); if (i < 0) { names.push(l); i = names.length - 1; } return i; });
     if (new Set(order).size !== order.length) throw new Error(`"${line}": a hypothesis appears twice in one sequence.`);
     const c = m[2].trim();
-    if (!(Q.parse(c) || isExpr(c))) throw new Error(`"${line}": the weight "${c}" is not a number, fraction or expression.`);
+    /* an expression must be one that can be read (1.4.33), as it is dropped when the graph is built */
+    if (!(Q.parse(c) || (isExpr(c) && readableExpr(normaliseExpr(c), {})))) throw new Error(`"${line}": the weight "${c}" is not a number, fraction or expression.`);
     if (Q.parse(c) && (Q.cmp(Q.parse(c), Q.ZERO) < 0 || Q.cmp(Q.parse(c), Q.ONE) > 0)) throw new Error(`"${line}": the weight must be between 0 and 1.`);
     seqs.push({ order, c });
   }

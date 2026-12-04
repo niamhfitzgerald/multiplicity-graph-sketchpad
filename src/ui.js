@@ -184,9 +184,15 @@ function scheduleHash() {
     try { history.replaceState(null, '', G.nodes.length ? '#' + encodeShare(G) : location.pathname + location.search); } catch (e) { /* ignore */ }
   }, 500);
 }
+/* A test is running (Run test, a step's moving dots, or a closed test being worked out). Up to 1.4.32 a new graph loaded
+   then left the page in Test mode with the old test, which threw on the next step (1.4.33). Undo waits in the same way. */
+function testBusy() { return animating || !!(T && T.running) || !!ctRunning; }
+const WAIT_TEST = 'Wait until the test has finished, then try again.';
 /* opts.same (1.4.18): the graph is the current one rebuilt (join, keep only ticked, the entangled conversions), so a
-   file name typed in the Export tab is kept; any other graph starts again from its title */
+   file name typed in the Export tab is kept; any other graph starts again from its title.
+   Returns false, and loads nothing, while a test is running (1.4.33). */
 function loadGraph(o, opts = {}) {
+  if (testBusy()) { flashMessage(WAIT_TEST); return false; }
   const r = deserializeGraph(o, false, nextId);
   if (opts.checkpoint !== false) checkpoint();
   tplW = null; starterWOpen = false; if (!opts.same) fileNameTyped = null;
@@ -195,6 +201,7 @@ function loadGraph(o, opts = {}) {
   if (o.alpha == null) G.alpha = 0.025;
   afterChange();
   fitView();
+  return true;
 }
 
 /* ---------- model edits ---------- */
@@ -275,14 +282,19 @@ function arrangeAs(shape) {
   const target = arrangePositions(G, shape, GAPS[arrGap], cx, cy);
   checkpoint();
   if ($('arrangeStraight').checked) G.edges.forEach(e => { e.bend = null; });
-  const from = G.nodes.map(n => ({ x: n.x, y: n.y }));
-  const finish = () => { G.nodes.forEach((n, i) => { n.x = target[i].x; n.y = target[i].y; }); renderAll(); fitView(); scheduleHash(); };
+  /* positions are kept by hypothesis id, and the animation stops once the graph is replaced (1.4.33). Up to 1.4.32 they
+     went by place in the list, so a hypothesis added during the animation threw, and a new graph took the old positions. */
+  const g0 = G, from = new Map(), to = new Map();
+  G.nodes.forEach((n, i) => { from.set(n.id, { x: n.x, y: n.y }); to.set(n.id, target[i]); });
+  const place = ez => G.nodes.forEach(n => { const a = from.get(n.id), b = to.get(n.id); if (a && b) { n.x = a.x + (b.x - a.x) * ez; n.y = a.y + (b.y - a.y) * ez; } });
+  const finish = () => { if (G !== g0) return; place(1); renderAll(); fitView(); scheduleHash(); };
   $('arrangeMenu').open = false;
   if (reduced()) { finish(); return; }
   const t0 = performance.now(), dur = 380;
   const frame = now => {
+    if (G !== g0) return;
     const f = Math.min(1, (now - t0) / dur), ez = 1 - Math.pow(1 - f, 3);
-    G.nodes.forEach((n, i) => { n.x = from[i].x + (target[i].x - from[i].x) * ez; n.y = from[i].y + (target[i].y - from[i].y) * ez; });
+    place(ez);
     renderCanvas();
     if (f < 1) requestAnimationFrame(frame); else finish();
   };
@@ -630,8 +642,11 @@ function equalWeightsText(m) { return Array.from({ length: m }, () => `1/${m}`).
 /* Builds a "for any m" template (key in WEIGHT_GEN) from typed weights. Shows the problem in msgEl and returns false if the text is not usable. */
 function createFromWeights(key, txt, msgEl) {
   try {
-    if (WEIGHT_GEN[key].kind === 'kofm') { const r = parseKOfM(txt); loadGraph(entangledKOfM(r.m, r.k, G.alpha)); }
-    else { const w = parseWeightList(txt); loadGraph(generatedTemplate(key, w.length, w)); }
+    let ok;
+    if (WEIGHT_GEN[key].kind === 'kofm') { const r = parseKOfM(txt); ok = loadGraph(entangledKOfM(r.m, r.k, G.alpha)); }
+    else { const w = parseWeightList(txt); ok = loadGraph(generatedTemplate(key, w.length, w)); }
+    /* a test is running (1.4.33): the box stays open, so Create can be pressed again afterwards */
+    if (!ok) return false;
     msgEl.hidden = true; starterWOpen = false; tplW = null;
     return true;
   } catch (err) { msgEl.hidden = false; msgEl.textContent = '✕ ' + err.message; return false; }
@@ -1087,7 +1102,8 @@ function doImportDefaultGraph() {
   const msg = $('imp-dg-msg');
   try {
     const parsed = parseDefaultGraph($('imp-dg').value);
-    loadGraph(defaultGraphJSON(parsed, autoPositions(parsed.names.length, parsed.names), G.alpha));
+    /* nothing is built while a test is running (1.4.33), so nothing is said here; the drawing says to wait */
+    if (!loadGraph(defaultGraphJSON(parsed, autoPositions(parsed.names.length, parsed.names), G.alpha))) { msg.innerHTML = ''; return; }
     msg.innerHTML = `<p class="ok-text">✓ Built an entangled graph with ${parsed.names.length} hypotheses and ${parsed.seqs.length} component graph${parsed.seqs.length === 1 ? '' : 's'}, one per sequence.</p>`;
   } catch (err) {
     msg.innerHTML = `<p class="err-text" role="alert">✕ ${esc(err.message)}</p>`;
@@ -1126,7 +1142,7 @@ function doImport() {
       if (i === j) o.diag.push({ id: String(i), weight: Q.exact(v) });
       else o.edges.push({ from: String(i), to: String(j), weight: Q.exact(v), bend: null });
     }));
-    loadGraph(o);
+    if (!loadGraph(o)) { msg.innerHTML = ''; return; }
     msg.innerHTML = `<p class="ok-text">✓ Built a graph with ${m} hypotheses. ${esc(notes.join(' '))}</p>`;
   } catch (err) {
     msg.innerHTML = `<p class="err-text" role="alert">✕ ${esc(err.message)}</p>`;
@@ -1145,7 +1161,7 @@ function doImportEntangled() {
       c: r.c,
       comps: r.comps.map(cs => ({ w: cs.w, edges: cs.rows.flatMap((row, i) => row.map((v, j) => (i !== j && v !== '0' ? [i, j, v] : null)).filter(Boolean)) }))
     });
-    loadGraph(o);
+    if (!loadGraph(o)) { msg.innerHTML = ''; return; }
     msg.innerHTML = `<p class="ok-text">✓ Built an entangled graph with ${r.m} hypotheses and ${r.comps.length} components.${diag ? ' Diagonal entries were ignored (a hypothesis cannot pass weight to itself).' : ''}</p>`;
   } catch (err) {
     msg.innerHTML = `<p class="err-text" role="alert">✕ ${esc(err.message)}</p>`;
@@ -1246,7 +1262,7 @@ async function runAllSteps() {
   /* the clinician view runs at the pace of Step, so the moving shares can be read (1.4.7); the statistician view keeps the fast pace */
   const fast = !plainWords();
   while (T && !T.done && await stepOnce(fast)) await sleep(reduced() ? 0 : 140);
-  if (T) { T.running = false; renderTestPanel(); updateToolbar(); }
+  if (T) { T.running = false; endWait(); renderTestPanel(); updateToolbar(); updateHint(); }
 }
 let msgTimer = null;
 let designMessage = ''; // a transient message shown on the canvas when there is no test in progress
@@ -1254,7 +1270,8 @@ function flashMessage(t) {
   if (T) T.message = t; else designMessage = t;
   updateHint();
   clearTimeout(msgTimer);
-  msgTimer = setTimeout(() => { if (T) T.message = ''; designMessage = ''; updateHint(); }, 6000);
+  /* the message to wait stays until the test has finished (1.4.33): endWait() takes it away */
+  msgTimer = setTimeout(() => { if (T && T.message !== WAIT_TEST) T.message = ''; designMessage = ''; updateHint(); }, 6000);
 }
 /* A click on a hypothesis in Test mode: reject it if allowed, otherwise say why not */
 function tryReject(id) {
@@ -1289,7 +1306,8 @@ async function redoStep() {
   await doReject(r.id, r.info, false, true);
 }
 async function doReject(id, info, fast, fromRedo) {
-  animating = true; T.message = '';
+  /* the message to wait (1.4.33) stays until the test has finished */
+  animating = true; if (T.message !== WAIT_TEST) T.message = '';
   presentEndShown = false;
   const before = T.st, after = rejectNode(before, id);
   T.history.push({ st: before, rejected: new Map(T.rejected), order: T.order.slice(), step: T.step, logLen: T.log.length, done: T.done, whatIfUsed: T.whatIfUsed, picked: T.picked, id, info });
@@ -1329,9 +1347,12 @@ async function doReject(id, info, fast, fromRedo) {
   if (!T.st.ids.length) { T.done = true; T.log.push({ stop: true, text: 'Stopped: every hypothesis is rejected.' }); recordOrderRun(); }
   else if (!manual && !rejectableIds(T.st, pOf, G.alpha).length) { T.done = true; T.log.push({ stop: true, text: stopText() }); recordOrderRun(); }
   animating = false;
+  if (!T.running) endWait();
   renderAll();
   if (T) { T.flashNodes = null; T.flashEdges = null; }
 }
+/* the test has finished: the message to wait goes (1.4.33) */
+function endWait() { if (T && T.message === WAIT_TEST) T.message = ''; }
 /* Weight that rejecting H_j passes to each open hypothesis: [{to, total, parts}] with parts per component
    (c_h w_hj g_hjl) for an entangled state, or parts = null for one graph */
 function flowAmounts(st, j) {
@@ -1403,8 +1424,8 @@ async function runClosed() {
   try {
     const r = await closedTestAsync(floatGraph(G), p, G.alpha, testType(), testCtx(), (d, t) => { ctRunning = { done: d, total: t }; const el = $('ctProgress'); if (el) el.textContent = `Working out the closed test: ${Math.round(100 * d / t)}%`; });
     CT = { sig: testSig(), adj: r.adj, subsets: r.subsets, rejected: r.rejected, type: testType(), se: r.se, ms: performance.now() - t0 };
-    ctRunning = null;
-    if (!T || !T.closed) return;
+    ctRunning = null; endWait();
+    if (!T || !T.closed) { updateHint(); return; }
     const rej = G.nodes.filter((n, i) => r.rejected[i]);
     /* the initial graph with the rejected hypotheses greyed out (a closed test has no step-through); an entangled
        graph keeps its components so the All view can draw them */
@@ -2739,7 +2760,8 @@ function loadFromText(txt) {
     if (txt.startsWith('{')) { o = JSON.parse(txt); if (isExchangeFormat(o)) o = fromExchangeFormat(o, autoPositions, i => PALETTE[i % 8][1]); }
     else if (m) o = decodeShare(m[1]);
     else throw new Error('Paste a saved JSON graph, a share link or a share code.');
-    loadGraph(o);
+    /* while a test is running nothing opens (1.4.33): no message here, and the old graph's optimisation is not applied again */
+    if (!loadGraph(o)) { if (msg) msg.innerHTML = ''; return; }
     if (msg) msg.innerHTML = `<p class="ok-text">✓ Opened a graph with ${G.nodes.length} hypotheses.</p>`;
     if (G.opt) applyImportedOptimisation(G.opt);
   } catch (err) {
@@ -3013,7 +3035,8 @@ $('tab-compare').addEventListener('click', e => {
     cmpInvalidate(); renderComparePanel();
   } else if (act === 'cmp-load') {
     const k = KEPT[+b.dataset.i]; if (!k) return;
-    loadGraph(JSON.parse(JSON.stringify(k.graph))); setTab('compare'); cmpInvalidate(); renderComparePanel();
+    if (!loadGraph(JSON.parse(JSON.stringify(k.graph)))) return;
+    setTab('compare'); cmpInvalidate(); renderComparePanel();
   } else if (act === 'cmp-use-paste') {
     CMP.pasted = ($('cmpPaste').value || '').trim();
     try { parseGraphText(CMP.pasted); CMP.pasteMsg = ''; } catch (err) { CMP.pasteMsg = err.message.startsWith('Unexpected') ? 'That text is not valid JSON.' : err.message; }
@@ -4063,6 +4086,8 @@ $('skipToDrawing').addEventListener('click', () => {
   if (to) to.focus();
 });
 $('clearYes').addEventListener('click', () => {
+  /* not while a test is running (1.4.33): up to 1.4.32 the running test threw on the empty graph */
+  if (testBusy()) { closeMenu(); flashMessage(WAIT_TEST); return; }
   checkpoint(); G = { nodes: [], edges: [], diag: {}, alpha: G.alpha, sided: G.sided, note: '', title: '', test: defaultTest() }; sel = null; fileNameTyped = null;
   closeMenu(); afterChange(); fitView();
 });
@@ -4352,7 +4377,8 @@ document.addEventListener('keydown', e => {
 window.addEventListener('hashchange', () => {
   const h = location.hash.slice(1);
   if (!h.startsWith('g1') || (G.nodes.length && h === encodeShare(G))) return;
-  try { loadGraph(decodeShare(h)); } catch (err) { /* ignore bad links */ }
+  /* a link entered while a test is running does not load (1.4.33), so the address goes back to the graph shown */
+  try { if (!loadGraph(decodeShare(h))) scheduleHash(); } catch (err) { /* ignore bad links */ }
 });
 /* Refit when the canvas gets wider or narrower (window resized, phone turned), unless the user has moved the view.
    From 1.4.4 also refit, even after a zoom or pan, when the page switches between the wide layout and the narrow one
