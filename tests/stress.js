@@ -2414,6 +2414,139 @@ check('One-line labels (1.4.32): a label with line breaks (\\n, \\r\\n, \\r, U+2
   return true;
 });
 
+check('JavaScript names in weights and test types (1.4.33): each name on Object.prototype (toString, valueOf, constructor, hasOwnProperty and the rest), and the same names in other cases, typed as a weight or inside an expression, saved as a variable or as a weight expression in a file, or written as a file\'s test type, is an ordinary name: the weight is a fraction (1/2 by default, 1/4 for 1/2*name, the file\'s value when it gives one), the variable is the graph\'s own, and the test type falls back to Bonferroni; __proto__ is refused as a weight and dropped as a file variable, and no variable table gains a prototype; up to 1.4.32 these names found JavaScript\'s built-in functions, and a weight became a function', () => {
+  let out = '';
+  const isQ = q => !!q && typeof q === 'object' && typeof q.n === 'bigint' && typeof q.d === 'bigint';
+  const plainProto = o => { const p = Object.getPrototypeOf(o); return p !== null && Object.getPrototypeOf(p) === null; };
+  const builtIn = Object.getOwnPropertyNames(Object.prototype).filter(n => n !== '__proto__');
+  const names = [...builtIn, ...builtIn.map(n => n.toUpperCase()), ...builtIn.map(n => n[0].toUpperCase() + n.slice(1)), '__PROTO__', 'Constructor'];
+  const fresh = () => toG(C.generatedTemplate('holm', 3));
+  for (const nm of names) {
+    const G = fresh();
+    const r = C.weightFromText(G, nm);
+    if (!r || !isQ(r.q) || Q.exact(r.q) !== '1/2') { out += `${nm} as a weight: ${r ? (isQ(r.q) ? Q.exact(r.q) : typeof r.q) : 'refused'}. `; continue; }
+    if (!Object.prototype.hasOwnProperty.call(G.vars, r.expr) || !isQ(G.vars[r.expr])) out += `${nm}: no variable of its own. `;
+    const r2 = C.weightFromText(G, `1/2*${nm}`);
+    if (!r2 || !isQ(r2.q) || Q.exact(r2.q) !== '1/4') out += `1/2*${nm}: ${r2 ? (isQ(r2.q) ? Q.exact(r2.q) : typeof r2.q) : 'refused'}. `;
+    /* a saved file: the name as a variable with its own value, as H1's weight expression and inside an arrow's */
+    const o = C.serializeGraph(fresh());
+    o.vars = { [nm]: '1/3' }; o.nodes[0].wexpr = nm; o.edges[0].expr = `2*${nm}`; o.test = { type: nm, upscale: false, corr: {} };
+    const F = C.deserializeGraph(JSON.parse(JSON.stringify(o))).G;
+    C.evaluateGraph(F);
+    const e0 = F.edges.find(e => e.expr);
+    if (!isQ(F.nodes[0].w) || Q.exact(F.nodes[0].w) !== '1/3') out += `${nm} in a file: H1's weight ${isQ(F.nodes[0].w) ? Q.exact(F.nodes[0].w) : typeof F.nodes[0].w}. `;
+    if (!e0 || !isQ(e0.g) || Q.exact(e0.g) !== '2/3') out += `2*${nm} in a file: ${e0 && isQ(e0.g) ? Q.exact(e0.g) : 'not a fraction'}. `;
+    if (F.test.type !== 'bonferroni') out += `test type ${nm} in a file read as ${typeof F.test.type === 'string' ? F.test.type : typeof F.test.type}. `;
+    if (![...F.nodes.map(n => n.w), ...F.edges.map(e => e.g)].every(isQ)) out += `${nm} in a file: a weight is not a fraction. `;
+    if (!plainProto(F.vars) || !plainProto(G.vars)) out += `${nm}: a variable table gained a prototype. `;
+    try { C.exportGraphicalMCP(F); C.exportGMCP(F); C.sapText(F); C.runProcedure(C.stateFromGraph(F), () => 0.001, 0.025); } catch (e) { out += `${nm} in a file: an export or the test threw ${e.message}. `; }
+  }
+  /* __proto__: refused as a weight, dropped from a file's variables */
+  const G = fresh();
+  for (const t of ['__proto__', '1/2*__proto__', '__proto__ + 1/4']) if (C.weightFromText(G, t) !== null) out += `${t} was read as a weight. `;
+  if (!plainProto(G.vars) || Object.prototype.hasOwnProperty.call(G.vars, '__proto__')) out += 'typing __proto__ changed the variable table. ';
+  const o = C.serializeGraph(fresh());
+  o.nodes[0].wexpr = 'w';
+  const F = C.deserializeGraph(JSON.parse(JSON.stringify(o).replace(/"nodes":/, '"vars":{"__proto__":"1/3","w":"1/5"},"nodes":'))).G;
+  if (!plainProto(F.vars) || Object.prototype.hasOwnProperty.call(F.vars, '__proto__')) out += 'a file variable __proto__ was kept. ';
+  if (!F.vars.w || Q.exact(F.vars.w) !== '1/5' || Q.exact(F.nodes[0].w) !== '1/5') out += 'the file variable w beside __proto__ was lost. ';
+  if (C.deserializeTest({ type: '__proto__' }).type !== 'bonferroni' || C.deserializeTest({ type: 'simes' }).type !== 'simes') out += 'test types read wrongly. ';
+  return out || true;
+});
+
+check('Weight expressions from a file or link (1.4.33): an expression that cannot be read (stray characters such as %, $, braces or a backslash, a number spelt oddly, a missing bracket, two names side by side) is dropped when a saved file, a share link or an entangled component (weights, arrows and c) is read, and the weight stored beside it is used (0 if none); readable expressions are kept and worked out, and one the page makes that divides by zero with its variables\' values (gamma/(gamma+delta) with both at 0) survives a save and reopen and a share link; none of the dropped text reaches the TikZ or beamer code; the default-graph and gMCP import boxes refuse an expression that cannot be read, with their usual message; exprTeX() writes only digits, points, names, Greek letters, + - * / ( ), spaces, ? and its own Greek and \\cdot commands, for 10,000 random texts; every template keeps all its expressions, and exprTeX() changes none of them; up to 1.4.32 the text was kept, its weight became 0, and exprTeX() wrote its characters into the TeX code as they were', () => {
+  let out = '';
+  const BAD = ['1/2%zzq', '1/2$}zzq{', 'zzq}', '\\zzq', '1/2 + #zzq', '((zzq)', 'zzq zzq', '½*zzq', '1/2^zzq', 'zzq&1', '~zzq', 'zzq*'];
+  const GOOD = [['1/2*eps', '1/2000'], ['(1-γ)/2', '1/4'], ['2*w', '1']];
+  const vmOf = G => ({ nodes: G.nodes.map(n => ({ id: n.id, label: n.label, x: n.x, y: n.y, rx: C.nodeRx(n.label), ry: C.NODE_R, w: n.w, wexpr: n.wexpr, p: n.p, rejected: false, group: n.group || '', color: n.color || '' })), edges: G.edges.map(e => ({ from: e.from, to: e.to, g: e.g, expr: e.expr, bend: e.bend, text: e.expr ? C.exprDisplay(e.expr) : Q.fmt(e.g) })) });
+  const tex = G => { const vm = vmOf(G), lay = C.layoutEdges(vm); return C.exportTikZ(vm, lay) + C.exportBeamer([{ vm, layout: lay, caption: 'c', alpha: 0.025 }], 'T'); };
+  const base = () => C.serializeGraph(toG(C.generatedTemplate('holm', 3)));
+  const fresh3 = () => toG(C.generatedTemplate('holm', 3));
+  for (const bad of BAD) {
+    /* a saved file: H1's weight 1/3 stored beside the expression, an arrow's 1/2, and an arrow with no stored weight */
+    const o = base();
+    o.vars = { w: '1/2' };
+    o.nodes[0].wexpr = bad; o.edges[0].expr = bad; o.edges[1].expr = bad; delete o.edges[1].weight;
+    let G;
+    try { G = C.deserializeGraph(JSON.parse(JSON.stringify(o))).G; } catch (e) { out += `file with ${JSON.stringify(bad)}: did not open (${e.message}). `; continue; }
+    const e0 = G.edges.find(e => e.from === G.nodes[0].id && e.to === G.nodes[1].id);
+    if (G.nodes[0].wexpr || Q.exact(G.nodes[0].w) !== '1/3') out += `file, H1 = ${JSON.stringify(bad)}: weight ${Q.exact(G.nodes[0].w)}, expression ${JSON.stringify(G.nodes[0].wexpr)}. `;
+    if (!e0 || e0.expr || Q.exact(e0.g) !== '1/2') out += `file, arrow = ${JSON.stringify(bad)}: ${e0 ? `${Q.exact(e0.g)}, expression ${JSON.stringify(e0.expr)}` : 'arrow lost'}. `;
+    if (G.edges.some(e => e.from === G.nodes[0].id && e.to === G.nodes[2].id)) out += `file, arrow = ${JSON.stringify(bad)} with no stored weight: kept. `;
+    if (/zzq/.test(tex(G))) out += `file with ${JSON.stringify(bad)}: the text reached the TeX code. `;
+    /* a share link with the same expression for H1 */
+    const c = JSON.parse(C.b64urlDecode(C.encodeShare(toG(Object.assign(base(), { vars: { w: '1/2' } })) ).slice(2)));
+    c.n[0][1] = '1/3'; c.x = { n: [bad, '', ''], e: c.e.map(() => ''), v: { w: '1/2' } };
+    const L = C.deserializeGraph(C.decodeShare('g1' + C.b64urlEncode(JSON.stringify(c)))).G;
+    if (L.nodes[0].wexpr || Q.exact(L.nodes[0].w) !== '1/3') out += `link, H1 = ${JSON.stringify(bad)}: weight ${Q.exact(L.nodes[0].w)}, expression ${JSON.stringify(L.nodes[0].wexpr)}. `;
+    if (/zzq/.test(tex(L))) out += `link with ${JSON.stringify(bad)}: the text reached the TeX code. `;
+  }
+  /* readable expressions are kept and worked out */
+  for (const [x, want] of GOOD) {
+    const o = base(); o.vars = { w: '1/2' }; o.nodes[0].wexpr = x; o.nodes[0].weight = '0';
+    const G = C.deserializeGraph(o).G;
+    if (G.nodes[0].wexpr !== C.normaliseExpr(x) || Q.exact(G.nodes[0].w) !== want) out += `readable ${x}: ${Q.exact(G.nodes[0].w)}, expression ${JSON.stringify(G.nodes[0].wexpr)}. `;
+  }
+  /* the page's own expression that divides by zero with its variables' values: kept through a save and reopen and a link */
+  { const G = fresh3();
+    const r = C.weightFromText(G, 'gamma/(gamma+delta)'); G.nodes[0].w = r.q; G.nodes[0].wexpr = r.expr;
+    const e = G.edges[0], r2 = C.weightFromText(G, '2*gamma/(gamma+delta)'); e.g = r2.q; e.expr = r2.expr;
+    G.vars['γ'] = Q.ZERO; G.vars['δ'] = Q.ZERO; C.evaluateGraph(G);
+    for (const [how, H] of [['save and reopen', C.deserializeGraph(JSON.parse(JSON.stringify(C.serializeGraph(G))), true).G], ['share link', C.deserializeGraph(C.decodeShare(C.encodeShare(G))).G]]) {
+      const he = H.edges.find(x => x.expr);
+      if (H.nodes[0].wexpr !== 'γ/(γ+δ)' || !he || he.expr !== '2*γ/(γ+δ)' || Q.exact(H.vars['γ'] || Q.ONE) !== '0' || Q.exact(H.vars['δ'] || Q.ONE) !== '0') out += `γ/(γ+δ) with γ = δ = 0 after ${how}: ${JSON.stringify([H.nodes[0].wexpr, he && he.expr, Object.keys(H.vars)])}. `;
+    } }
+  /* the import boxes refuse an expression that cannot be read, with their usual message */
+  for (const bad of ['gamma gamma', '1/2%x', '(gamma']) {
+    let msg = ''; try { C.parseDefaultGraph(`H1 > H2 : ${bad}\nH2 > H1 : 1/2`); } catch (e) { msg = e.message; }
+    if (!/is not a number, fraction or expression/.test(msg)) out += `default graph with weight ${JSON.stringify(bad)}: ${msg ? JSON.stringify(msg) : 'accepted'}. `;
+    msg = ''; try { C.parseEntangledR(`m1 <- rbind(c(0, "${bad}"), c(1, 0))\nw1 <- c(1, 0)\ng1 <- new("graphMCP", m = m1, weights = w1)\nm2 <- rbind(c(0, 1), c(1, 0))\nw2 <- c(0, 1)\ng2 <- new("graphMCP", m = m2, weights = w2)\ngraph <- new("entangledMCP", subgraphs = list(g1, g2), weights = c(0.5, 0.5))`); } catch (e) { msg = e.message; }
+    if (!/Could not read .* as a weight/.test(msg)) out += `gMCP box with weight ${JSON.stringify(bad)}: ${msg ? JSON.stringify(msg) : 'accepted'}. `;
+  }
+  /* an entangled template: a damaged expression in component 2's weights and an arrow, and in c */
+  { const key = Object.keys(C.ENTANGLED_TEMPLATES)[0], o = C.entangledTemplateJSON(key);
+    const so = C.serializeGraph(C.deserializeGraph(o).G);
+    so.ent.comps[1].nodes[0].wexpr = BAD[0]; so.ent.comps[1].nodes[0].weight = '1/7';
+    so.ent.comps[1].edges[0].expr = BAD[1]; so.ent.comps[1].edges[0].weight = '1/9';
+    const eFrom = so.ent.comps[1].edges[0].from, eTo = so.ent.comps[1].edges[0].to;
+    so.ent.cexpr = so.ent.c.map((_, k) => (k === 0 ? BAD[1] : undefined)); so.ent.c[0] = '2/5';
+    const G = C.deserializeGraph(JSON.parse(JSON.stringify(so))).G;
+    C.entSync(G);
+    const cs = G.ent.comps[1];
+    if ((cs.wexpr || {})[G.nodes[0].id] || Q.exact(cs.w[G.nodes[0].id]) !== '1/7') out += `entangled component 2: weight ${Q.exact(cs.w[G.nodes[0].id])}. `;
+    const ids = so.nodes.map(n => String(n.id)), ce = cs.edges.find(x => x.from === G.nodes[ids.indexOf(String(eFrom))].id && x.to === G.nodes[ids.indexOf(String(eTo))].id);
+    if (!ce || ce.expr || Q.exact(ce.g) !== '1/9') out += `entangled component 2's arrow: ${ce ? `${Q.exact(ce.g)}, expression ${JSON.stringify(ce.expr)}` : 'lost'}. `;
+    if ((G.ent.cexpr || [])[0] || Q.exact(G.ent.c[0]) !== '2/5') out += `entangled c: ${Q.exact(G.ent.c[0])}, expression ${JSON.stringify((G.ent.cexpr || [])[0])}. `; }
+  /* exprTeX: only the allowed characters, for 10,000 random texts */
+  const greekWords = new Set(['\\cdot']);
+  for (let u = 0x370; u <= 0x3ff; u++) for (const w of C.exprTeX(String.fromCharCode(u)).match(/\\[A-Za-z]+/g) || []) greekWords.add(w);
+  const POOL = ['\\', '$', '%', '{', '}', '#', '&', '^', '~', '_', '"', "'", '`', '@', '!', ';', ':', ',', '<', '>', '|', '[', ']', '=', ' ', '  ', '\n', '\t', '0', '1', '2', '.', '/', '*', '+', '-', '(', ')', 'eps', 'gamma', 'x', 'input', 'write', 'openout', 'α', 'γ', 'ε', 'η', 'Ω', '½', 'é', '中', '😀', '−', '·', '×', ';', '΄'];
+  let badTex = 0, firstBad = '';
+  for (let i = 0; i < 10000; i++) {
+    let t = ''; const k = ri(1, 12); for (let j = 0; j < k; j++) t += POOL[ri(0, POOL.length - 1)];
+    const r = C.exprTeX(t);
+    const inner = r.startsWith('$') && r.endsWith('$') ? r.slice(1, -1) : null;
+    const rest = inner == null ? null : inner.replace(/\\[A-Za-z]+/g, w => (greekWords.has(w) ? '' : w));
+    if (rest == null || /[^0-9.A-Za-z_+\-*/() ?]/.test(rest)) { badTex++; if (!firstBad) firstBad = `${JSON.stringify(t)} -> ${JSON.stringify(r)}`; }
+  }
+  if (badTex) out += `exprTeX wrote other characters for ${badTex} of 10,000 texts, first ${firstBad}. `;
+  /* every template keeps its expressions, and exprTeX changes none of them */
+  const objs = [...Object.keys(C.TEMPLATES).map(k => C.templateJSON(k)), ...Object.keys(C.ENTANGLED_TEMPLATES).map(k => C.entangledTemplateJSON(k))];
+  let nExpr = 0;
+  /* the expressions a template's object holds, and those of the graph read from it, counted one by one */
+  const inObj = o => o.ent ? [...o.ent.comps.flatMap(cs => [...(cs.nodes || []).map(n => n.wexpr), ...(cs.edges || []).map(e => e.expr)]), ...(o.ent.cexpr || [])].filter(Boolean) : [...o.nodes.map(n => n.wexpr), ...(o.edges || []).map(e => e.expr)].filter(Boolean);
+  for (const o of objs) {
+    const G = C.deserializeGraph(o).G; if (G.ent) C.entSync(G);
+    const all = G.ent ? [...G.ent.comps.flatMap(cs => [...Object.values(cs.wexpr || {}), ...cs.edges.map(e => e.expr)]), ...(G.ent.cexpr || [])].filter(Boolean) : [...G.nodes.map(n => n.wexpr), ...G.edges.map(e => e.expr)].filter(Boolean);
+    const want = inObj(o).map(x => C.normaliseExpr(x)).sort().join('|'), got = all.slice().sort().join('|');
+    nExpr += all.length;
+    if (want !== got) out += `${o.name || (o.note || '').slice(0, 30)}: expressions ${JSON.stringify(want)} read as ${JSON.stringify(got)}. `;
+    for (const x of all) if (C.exprTeX(x).includes('?')) out += `template expression ${x}: ${C.exprTeX(x)}. `;
+  }
+  if (!nExpr) out += 'no template expression was found to test. ';
+  return out || true;
+});
+
 /* ---------- report ---------- */
 Promise.all(results.map(r => r)).then(async () => {
   // resolve promise-returning checks

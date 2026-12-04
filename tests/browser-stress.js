@@ -4805,6 +4805,177 @@ async function step(name, fn) {
     if (out) return out;
   });
 
+  await step('A new graph during a running test or Arrange (1.4.33): while Run test is moving, or a Step\'s dots, or a closed test is being worked out, a template, Compare\'s Load, Open a saved graph, a Matrix tab import and Clear graph leave the graph as it is, say "Wait until the test has finished, then try again." on the drawing, and the test ends as before; once it has finished, each works; a link entered in the address bar during Run test does not load, and the address shows the graph again afterwards; in a run longer than 6 seconds the message stays until the test has finished; a hypothesis added during Arrange keeps its place while the others finish moving, and a template chosen during Arrange keeps its own positions; up to 1.4.32 each of these threw, or the new graph took the old positions', async () => {
+    const ctx = await b.newContext({ viewport: { width: 1400, height: 900 } });
+    ctx.setDefaultTimeout(8000);
+    let out = '';
+    const WAIT = 'Wait until the test has finished, then try again.';
+    const errs = [];
+    try {
+      const p2 = await ctx.newPage();
+      p2.on('pageerror', e => errs.push(e.message));
+      const fresh = async () => { await p2.goto(FILE); await p2.waitForTimeout(500); };
+      const ids = () => p2.evaluate(() => G.nodes.map(n => n.id).join(','));
+      const hint = () => p2.evaluate(() => document.getElementById('hintText').textContent);
+      const settle = async () => { for (let w = 0; w < 120 && await p2.evaluate(() => animating || !!(T && T.running) || !!ctRunning); w++) await p2.waitForTimeout(100); };
+      const errCheck = where => { if (errs.length) { out += `${where}: page error ${JSON.stringify([...new Set(errs)].slice(0, 2))}. `; errs.length = 0; } };
+      await fresh();
+      await p2.click('#tabbtn-compare'); await p2.click('#tab-compare [data-action="cmp-keep"]'); await p2.waitForTimeout(150);
+      const holmCode = await p2.evaluate(() => encodeShare(deserializeGraph(templateJSON('holm')).G));
+      const acts = {
+        'a template': () => p2.selectOption('#templateSelect', 'holm'),
+        "Compare's Load": () => p2.evaluate(() => { setTab('compare'); document.querySelector('#tab-compare [data-action="cmp-load"]').click(); }),
+        'Open a saved graph': () => p2.evaluate(c => loadFromText(c), holmCode),
+        'a Matrix tab import': () => p2.evaluate(() => { document.getElementById('imp-w').value = 'c(1/2, 1/2)'; document.getElementById('imp-g').value = 'matrix(c(0, 1, 1, 0), nrow = 2)'; document.querySelector('#mx-import [data-action="import"]').click(); }),
+        'Clear graph': () => p2.evaluate(() => { document.getElementById('moreMenu').open = true; document.getElementById('clearYes').click(); })
+      };
+      for (const [name, act] of Object.entries(acts)) {
+        for (const how of ['Run test', 'Step']) {
+          if (how === 'Step' && name !== 'a template') continue;
+          await fresh();
+          const before = await ids();
+          await p2.click('#tabbtn-test');
+          if (how === 'Step') { await p2.locator('#tab-test [data-action="enter-test"]').first().click(); await p2.waitForTimeout(100); }
+          await p2.locator(`#tab-test [data-action="${how === 'Step' ? 'step' : 'run'}"]`).first().click();
+          await p2.waitForTimeout(120);
+          const busy = await p2.evaluate(() => animating || !!(T && T.running));
+          if (!busy) { out += `${name} during ${how}: the test was not running when tried. `; continue; }
+          try { await act(); } catch (e) { out += `${name} during ${how}: threw ${e.message.split('\n')[0]}. `; }
+          await p2.waitForTimeout(60);
+          const h = await hint();
+          if (await ids() !== before) out += `${name} during ${how}: the graph changed. `;
+          if (h !== WAIT) out += `${name} during ${how}: the drawing says ${JSON.stringify(h)}. `;
+          await settle();
+          const st = await p2.evaluate(() => ({ mode, order: T ? T.order.map(id => (nodeById(id) || {}).label || '?').join(',') : '', done: !!(T && T.done) }));
+          const wantOrder = how === 'Step' ? 'H1' : 'H1,H2,H3';
+          if (st.mode !== 'test' || st.order !== wantOrder || (how === 'Run test' && !st.done)) out += `${name} during ${how}: the test ended as ${JSON.stringify(st)}. `;
+          if (await hint() === WAIT) out += `${name} during ${how}: the message to wait stays after the test. `;
+          errCheck(`${name} during ${how}`);
+          /* once the test has finished the same action works */
+          try { await act(); } catch (e) { out += `${name} after ${how}: threw ${e.message.split('\n')[0]}. `; }
+          await p2.waitForTimeout(150);
+          if (await ids() === before) out += `${name} after ${how}: nothing happened. `;
+          if (name === 'Clear graph' ? await p2.evaluate(() => G.nodes.length) !== 0 : await p2.evaluate(() => mode) !== 'design') out += `${name} after ${how}: ${name === 'Clear graph' ? 'the graph is not empty' : 'still in Test mode'}. `;
+          errCheck(`${name} after ${how}`);
+        }
+      }
+      /* a closed test being worked out (Weighted Simes) */
+      await fresh();
+      await p2.click('#tabbtn-test');
+      await p2.evaluate(() => { const t = document.getElementById('testType'); t.value = 'simes'; t.dispatchEvent(new Event('change', { bubbles: true })); }); await p2.waitForTimeout(100);
+      const ct = await p2.evaluate(async () => {
+        const before = G.nodes.map(n => n.id).join(',');
+        document.querySelector('#tab-test [data-action="run"]').click();
+        const busy = !!ctRunning;
+        const sel = document.getElementById('templateSelect'); sel.value = 'holm'; sel.dispatchEvent(new Event('change', { bubbles: true }));
+        const same = G.nodes.map(n => n.id).join(',') === before, h = document.getElementById('hintText').textContent;
+        for (let w = 0; w < 100 && ctRunning; w++) await new Promise(r => setTimeout(r, 50));
+        return { busy, same, h, rej: T && T.closed ? [...T.rejected.keys()].map(id => (nodeById(id) || {}).label || '?').join(',') : null };
+      });
+      if (!ct.busy) out += 'Weighted Simes: the closed test was not running when tried. ';
+      else {
+        if (!ct.same) out += 'a template while the closed test is worked out: the graph changed. ';
+        if (ct.h !== WAIT) out += `a template while the closed test is worked out: the drawing says ${JSON.stringify(ct.h)}. `;
+        if (ct.rej !== 'H1,H2,H3') out += `Weighted Simes ended rejecting ${JSON.stringify(ct.rej)}. `;
+      }
+      errCheck('a template while the closed test is worked out');
+      /* a link entered in the address bar during Run test */
+      await fresh();
+      { const before = await ids();
+        await p2.click('#tabbtn-test'); await p2.locator('#tab-test [data-action="run"]').first().click(); await p2.waitForTimeout(120);
+        if (!await p2.evaluate(() => animating || !!(T && T.running))) out += 'address bar: the test was not running when tried. ';
+        await p2.evaluate(c => { location.hash = c; }, holmCode); await p2.waitForTimeout(150);
+        if (await ids() !== before) out += 'a link in the address bar during Run test: the graph changed. ';
+        if (await hint() !== WAIT) out += `a link in the address bar during Run test: the drawing says ${JSON.stringify(await hint())}. `;
+        await settle(); await p2.waitForTimeout(700);
+        if (await p2.evaluate(() => location.hash !== '#' + encodeShare(G))) out += 'a link in the address bar during Run test: the address does not show the graph afterwards. ';
+        errCheck('a link in the address bar during Run test'); }
+      /* a run longer than 6 seconds (Plain language, Holm with 8 hypotheses): the message stays until the test has finished */
+      await fresh();
+      { await p2.evaluate(() => { loadGraph(generatedTemplate('holm', 8)); G.nodes.forEach(n => { n.p = '0.0001'; }); afterChange(); setPlain(true, true); setTab('test'); renderAll(); });
+        await p2.locator('#tab-test [data-action="run"]').first().click(); await p2.waitForTimeout(300);
+        await p2.selectOption('#templateSelect', 'holm'); await p2.waitForTimeout(6800);
+        const st = await p2.evaluate(() => ({ busy: animating || !!(T && T.running), h: document.getElementById('hintText').textContent }));
+        if (!st.busy) out += 'long run: the test had finished before 7 seconds, so the check proves nothing. ';
+        else if (st.h !== WAIT) out += `long run: after 7 seconds the drawing says ${JSON.stringify(st.h)}. `;
+        await settle();
+        if (await hint() === WAIT) out += 'long run: the message to wait stays after the test. ';
+        await p2.evaluate(() => setPlain(false, true));
+        errCheck('a long run'); }
+      /* Arrange: where Circle puts the example graph, with nothing else done */
+      await fresh();
+      const pos = () => p2.evaluate(() => Object.fromEntries(G.nodes.map(n => [n.id, [n.x, n.y]])));
+      const arrange = async () => { await p2.evaluate(() => { document.getElementById('arrangeMenu').open = true; }); await p2.click('#shapeGrid [data-shape="circle"]'); };
+      await arrange(); await p2.waitForTimeout(700);
+      const P1 = await pos();
+      await p2.evaluate(() => undo()); await p2.waitForTimeout(100);
+      const P0 = await pos();
+      if (JSON.stringify(P0) === JSON.stringify(P1)) out += 'Circle did not move the example graph. ';
+      /* a hypothesis added during the animation */
+      await arrange(); await p2.waitForTimeout(90);
+      await p2.click('#addNodeBtn');
+      const added = await p2.evaluate(() => { const n = G.nodes[G.nodes.length - 1]; return { id: n.id, x: n.x, y: n.y }; });
+      const mid = await pos();
+      if (!Object.keys(P1).some(id => Math.hypot(mid[id][0] - P1[id][0], mid[id][1] - P1[id][1]) > 1)) out += 'the hypothesis was added after Arrange had finished, not during it. ';
+      await p2.waitForTimeout(700);
+      const P2 = await pos();
+      for (const id of Object.keys(P1)) if (!P2[id] || Math.hypot(P2[id][0] - P1[id][0], P2[id][1] - P1[id][1]) > 0.01) out += `added during Arrange: ${id} ended at ${JSON.stringify(P2[id])}, not ${JSON.stringify(P1[id])}. `;
+      if (!P2[added.id] || Math.hypot(P2[added.id][0] - added.x, P2[added.id][1] - added.y) > 0.01) out += `added during Arrange: the new hypothesis moved from ${added.x}, ${added.y} to ${JSON.stringify(P2[added.id])}. `;
+      errCheck('a hypothesis added during Arrange');
+      /* a template chosen during the animation keeps its own positions */
+      await fresh();
+      await p2.selectOption('#templateSelect', 'holm'); await p2.waitForTimeout(150);
+      const byLabel = () => p2.evaluate(() => G.nodes.map(n => `${n.label} ${n.x.toFixed(2)} ${n.y.toFixed(2)}`).join('; '));
+      const H = await byLabel();
+      await fresh();
+      await arrange(); await p2.waitForTimeout(90);
+      await p2.selectOption('#templateSelect', 'holm');
+      await p2.waitForTimeout(700);
+      const H2 = await byLabel();
+      if (H2 !== H) out += `a template chosen during Arrange is at ${JSON.stringify(H2)}, not ${JSON.stringify(H)}. `;
+      errCheck('a template chosen during Arrange');
+    } finally { await ctx.close(); }
+    if (out) return out;
+  });
+
+  await step('JavaScript names as weights (1.4.33): toString typed as H1\'s weight in the Graph tab and valueOf typed in the Matrix tab cell from H1 to H2 are ordinary variable names: each weight is 1/2, the variables list shows toString and valueOf, the graph is valid, and Run test rejects H1, H2 and H3 with no page error; up to 1.4.32 each weight became a JavaScript function, and every redraw threw', async () => {
+    const ctx = await b.newContext({ viewport: { width: 1400, height: 900 } });
+    ctx.setDefaultTimeout(8000);
+    let out = '';
+    const errs = [];
+    try {
+      const p2 = await ctx.newPage();
+      p2.on('pageerror', e => errs.push(e.message));
+      await p2.goto(FILE); await p2.waitForTimeout(500);
+      const [h1, h2] = await p2.evaluate(() => [G.nodes[0].id, G.nodes[1].id]);
+      await p2.locator(`[data-node="${h1}"]`).click(); await p2.waitForTimeout(150);
+      await p2.click('#tabbtn-graph');
+      await p2.fill('#node-w', 'toString'); await p2.press('#node-w', 'Enter'); await p2.waitForTimeout(200);
+      await p2.click('#tabbtn-matrix'); await p2.waitForTimeout(150);
+      await p2.fill(`#mg-${h1}-${h2}`, 'valueOf'); await p2.press(`#mg-${h1}-${h2}`, 'Enter'); await p2.waitForTimeout(250);
+      const st = await p2.evaluate(([a, b2]) => {
+        const isQ = q => !!q && typeof q === 'object' && typeof q.n === 'bigint';
+        const n = nodeById(a), e = G.edges.find(x => x.from === a && x.to === b2);
+        return { w: isQ(n.w) ? Q.exact(n.w) : typeof n.w, wexpr: n.wexpr || '', g: e && isQ(e.g) ? Q.exact(e.g) : typeof (e && e.g), expr: e ? e.expr || '' : '',
+          own: ['toString', 'valueOf'].filter(k => Object.prototype.hasOwnProperty.call(G.vars, k)).join(','), errors: V.filter(m => m.level === 'error').length };
+      }, [h1, h2]);
+      if (st.w !== '1/2' || st.wexpr !== 'toString') out += `H1's weight ${st.w} (${st.wexpr}). `;
+      if (st.g !== '1/2' || st.expr !== 'valueOf') out += `the arrow from H1 to H2 ${st.g} (${st.expr}). `;
+      if (st.own !== 'toString,valueOf') out += `the graph's own variables: ${JSON.stringify(st.own)}. `;
+      if (st.errors) out += `${st.errors} error(s) under the drawing. `;
+      await p2.click('#tabbtn-graph'); await p2.evaluate(() => setSel(null)); await p2.waitForTimeout(150);
+      const listed = await p2.evaluate(() => [...document.querySelectorAll('#tab-graph [data-var]')].map(i => i.dataset.var).sort().join(','));
+      if (listed !== 'toString,valueOf') out += `the variables list shows ${JSON.stringify(listed)}. `;
+      await p2.click('#tabbtn-test');
+      await p2.locator('#tab-test [data-action="run"]').first().click();
+      for (let w = 0; w < 100 && await p2.evaluate(() => animating || !(T && T.done)); w++) await p2.waitForTimeout(100);
+      const rej = await p2.evaluate(() => (T ? T.order.map(id => (nodeById(id) || {}).label || '?').join(',') : ''));
+      if (rej !== 'H1,H2,H3') out += `Run test rejected ${JSON.stringify(rej)}. `;
+      if (errs.length) out += `page errors ${JSON.stringify([...new Set(errs)].slice(0, 2))}. `;
+    } finally { await ctx.close(); }
+    if (out) return out;
+  });
+
   for (const r of results) console.log((r.ok ? 'PASS ' : 'FAIL ') + r.name + ` (${r.ms} ms)` + (r.ok ? '' : '\n      ' + r.detail));
   console.log(`\n${results.length - fails}/${results.length} browser checks passed`);
   console.log('page errors:', errors.length ? errors : 'none');
