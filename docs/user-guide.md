@@ -1,6 +1,6 @@
 # Multiplicity Graph Sketchpad User Guide
 
-Niamh Fitzgerald · version 1.4.32
+Niamh Fitzgerald · version 1.4.33
 
 The Sketchpad draws, tests and explains graphical multiple testing procedures (Bretz et al., 2009) in the browser. Nothing you enter leaves your computer. This guide covers how to use the Sketchpad.
 
@@ -77,6 +77,8 @@ Open the Test tab and enter a p-value for each hypothesis (or paste them all at 
 - **Matrix tab** in Test mode shows the weights and transition matrix after each step; switch to the initial graph with the buttons at the top.
 
 Changing a p-value, a weight or alpha restarts the test. Back to Design returns to editing.
+
+While a test is running, a new graph does not load (a template, Compare's Load, Open a saved graph or an import), and Clear graph does nothing. The drawing says "Wait until the test has finished, then try again."
 
 ### Test Type
 

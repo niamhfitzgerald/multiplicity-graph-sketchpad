@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.4.33 (2026-12-03)
+
+Three faults left after 1.4.32. No test result, weight or level the app shows has changed, apart from a damaged weight expression in a saved file or link, which now opens with the weight stored beside it.
+
+- While a test is running (Run test, the moving dots of a step, or a closed test being worked out), a new graph does not load and Clear graph does nothing. The drawing says "Wait until the test has finished, then try again." until the test has finished. Up to 1.4.32 a template, Compare's Load, Open a saved graph, a Matrix tab import or Clear graph replaced the graph during the run, the page stayed in Test mode with the old test, and it stopped with an error.
+- Arrange: a hypothesis added while the hypotheses are still moving stays where it was put, and a graph loaded then keeps its own positions. Up to 1.4.32 the first stopped with an error, and the second took the old graph's positions.
+- Weights: names that JavaScript gives every object, such as `toString` and `valueOf`, are ordinary variable names, starting at 1/2 like any other. Up to 1.4.32 such a weight became a JavaScript function, and every redraw stopped with an error while the line under the drawing still said "Valid graph". `constructor` was refused and is now an ordinary name too. `__proto__` is still refused. A saved file or link with such a name as its test type opens with Bonferroni.
+- Weight expressions from a saved file or link: an expression that cannot be read, such as one with `%`, `$`, a brace or a missing bracket, is dropped, and the weight stored beside it is used. Up to 1.4.32 the expression was kept as text, its weight became 0, and its characters went into the TikZ and beamer code as they were, so a crafted link could add TeX code of its own. The TikZ and beamer code now holds only the characters a weight expression can hold. Expressions typed in the page, and every saved graph whose expressions can be read, give the same code as before. An expression that divides by zero with its variables' values is kept, with weight 0, as before.
+- Import from R: the default-graph box and "Entangled graph from gMCP code" refuse a weight expression that cannot be read, with their usual message. Up to 1.4.32 they built the graph and gave that weight 0.
+- Tests: 2 new browser checks (108 and 109) and 2 new stress checks (78 and 79). Self-tests: 165.
+
 ## 1.4.32 (2026-12-03)
 
 Two faults found by a stress test of 1.4.31. No test result, weight or level the app shows has changed.
