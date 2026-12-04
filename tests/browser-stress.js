@@ -4976,6 +4976,369 @@ async function step(name, fn) {
     if (out) return out;
   });
 
+  await step('Edits during a running test (1.4.34): while Run test is moving, or a Step\'s dots, a p-value typed in the Test tab or the Graph tab, Fill in p-values, α, one-sided or two-sided, the test type, upscale, a hypothesis\'s label and its group each leave the graph and the box as they were, say "Wait until the test has finished, then try again." on the drawing, and the test ends with the same log as with no edit; while a closed test is worked out, a p-value, a correlation and Clear all wait in the same way, and the closed test ends as with no edit; once the test has finished, each change works; the toolbar\'s Design button is greyed out while Run test or a closed test is running, and neither it nor "Weighted Holm (your weights)" leaves Test mode; a closed test whose graph is changed while it is worked out keeps no result; up to 1.4.33 the change went through and restarted the test, the step that was moving finished on the new test with the old values, and a closed test\'s result was filed under the graph as it was when the work ended', async () => {
+    const ctx = await b.newContext({ viewport: { width: 1400, height: 900 } });
+    ctx.setDefaultTimeout(8000);
+    let out = '';
+    const WAIT = 'Wait until the test has finished, then try again.';
+    const errs = [];
+    try {
+      const p2 = await ctx.newPage();
+      p2.on('pageerror', e => errs.push(e.message));
+      const fresh = async () => { await p2.goto(FILE); await p2.waitForTimeout(500); };
+      const hint = () => p2.evaluate(() => document.getElementById('hintText').textContent);
+      const busyNow = () => p2.evaluate(() => animating || !!(T && T.running) || !!ctRunning);
+      const settle = async () => { for (let w = 0; w < 120 && await busyNow(); w++) await p2.waitForTimeout(100); };
+      const errCheck = where => { if (errs.length) { out += `${where}: page error ${JSON.stringify([...new Set(errs)].slice(0, 2))}. `; errs.length = 0; } };
+      /* what the test reads, and the test's log */
+      const model = () => p2.evaluate(() => JSON.stringify({ alpha: G.alpha, sided: G.sided || 'one', ps: G.nodes.map(n => n.p || ''), labels: G.nodes.map(n => n.label), groups: G.nodes.map(n => n.group || ''), test: serializeTest(G.test) || null }));
+      const log = () => p2.evaluate(() => (T ? T.log.map(l => l.text + ' ' + (l.gave || '')).join(' | ') : ''));
+      /* set a box as a person would: a new value, then the change event */
+      const setBox = (sel, v) => p2.evaluate(([sel, v]) => { const el = document.querySelector(sel); if (!el) return false; if (el.type === 'checkbox') el.checked = v; else el.value = v; el.dispatchEvent(new Event('change', { bubbles: true })); return true; }, [sel, v]);
+      const boxValue = sel => p2.evaluate(sel => { const el = document.querySelector(sel); return !el ? null : el.type === 'checkbox' ? el.checked : el.value; }, sel);
+      const selH1 = () => p2.evaluate(() => { setTab('graph'); setSel({ type: 'node', id: G.nodes[0].id }); });
+      const h1 = await (async () => { await fresh(); return p2.evaluate(() => G.nodes[0].id); })();
+      /* each edit: how to make it, the box to read back and its old value, and what the graph holds once it has gone through */
+      const edits = {
+        'a p-value in the Test tab': { act: () => p2.evaluate(() => setTab('test')).then(() => setBox(`#tp-${h1}`, '0.9')), box: `#tp-${h1}`, old: '0.004', done: m => m.ps[0] === '0.9' },
+        'a p-value in the Graph tab': { act: () => selH1().then(() => setBox('#node-p', '0.9')), box: '#node-p', old: '0.004', done: m => m.ps[0] === '0.9' },
+        'Fill in p-values': { act: () => p2.evaluate(() => { setTab('test'); document.getElementById('pastePs').value = 'c(0.9, 0.9, 0.9, 0.9)'; document.querySelector('#tab-test [data-action="paste-p"]').click(); }), box: null, done: m => m.ps.every(x => x === '0.9') },
+        'α': { act: () => setBox('#alphaInput', '0.001'), box: '#alphaInput', old: '0.025', done: m => m.alpha === 0.001 },
+        'two-sided p-values': { act: () => setBox('#sidedSelect', 'two'), box: '#sidedSelect', old: 'one', done: m => m.sided === 'two' },
+        'the test type': { act: () => p2.evaluate(() => setTab('test')).then(() => setBox('#testType', 'simes')), box: '#testType', old: 'bonferroni', done: m => m.test && m.test.type === 'simes' },
+        'upscale': { act: () => p2.evaluate(() => setTab('test')).then(() => setBox('#upscaleToggle', true)), box: '#upscaleToggle', old: false, done: m => m.test && m.test.upscale === true },
+        "a hypothesis's label": { act: () => selH1().then(() => setBox('#node-label', 'Z')), box: '#node-label', old: 'H1', done: m => m.labels[0] === 'Z' },
+        "a hypothesis's group": { act: () => selH1().then(() => p2.evaluate(() => { const d = document.getElementById('det-ndesc'); if (d) d.open = true; })).then(() => setBox('#node-group', 'g')), box: '#node-group', old: '', done: m => m.groups[0] === 'g' }
+      };
+      /* the logs with no edit */
+      const want = {};
+      for (const how of ['Run test', 'Step']) {
+        await fresh();
+        await p2.click('#tabbtn-test');
+        if (how === 'Step') { await p2.locator('#tab-test [data-action="enter-test"]').first().click(); await p2.waitForTimeout(100); }
+        await p2.locator(`#tab-test [data-action="${how === 'Step' ? 'step' : 'run'}"]`).first().click();
+        await p2.waitForTimeout(120); await settle();
+        want[how] = await log();
+      }
+      if (!/Rejected H1: p = 0\.004/.test(want['Run test']) || !/Rejected H3/.test(want['Run test'])) out += `with no edit, Run test logged ${JSON.stringify(want['Run test'])}. `;
+      if (!/^Rejected H1: p = 0\.004/.test(want.Step) || /Rejected H2/.test(want.Step)) out += `with no edit, Step logged ${JSON.stringify(want.Step)}. `;
+      for (const [name, ed] of Object.entries(edits)) {
+        for (const how of ['Run test', 'Step']) {
+          await fresh();
+          const before = await model();
+          await p2.click('#tabbtn-test');
+          if (how === 'Step') { await p2.locator('#tab-test [data-action="enter-test"]').first().click(); await p2.waitForTimeout(100); }
+          await p2.locator(`#tab-test [data-action="${how === 'Step' ? 'step' : 'run'}"]`).first().click();
+          await p2.waitForTimeout(120);
+          if (!await busyNow()) { out += `${name} during ${how}: the test was not running when tried. `; continue; }
+          try { await ed.act(); } catch (e) { out += `${name} during ${how}: threw ${e.message.split('\n')[0]}. `; }
+          await p2.waitForTimeout(40);
+          const still = await busyNow(), bv = ed.box ? await boxValue(ed.box) : null, h = await hint();
+          if (!still) out += `${name} during ${how}: the test had finished before the edit was checked, so the check proves nothing. `;
+          if (await model() !== before) out += `${name} during ${how}: the graph changed to ${await model()}. `;
+          if (ed.box && bv !== ed.old) out += `${name} during ${how}: the box shows ${JSON.stringify(bv)}, not ${JSON.stringify(ed.old)}. `;
+          if (h !== WAIT) out += `${name} during ${how}: the drawing says ${JSON.stringify(h)}. `;
+          await settle(); await p2.waitForTimeout(100);
+          const got = await log(), m = await p2.evaluate(() => mode);
+          if (m !== 'test' || got !== want[how]) out += `${name} during ${how}: the test ended in ${m} mode with the log ${JSON.stringify(got)}. `;
+          if (await hint() === WAIT) out += `${name} during ${how}: the message to wait stays after the test. `;
+          errCheck(`${name} during ${how}`);
+          /* once the test has finished the same edit goes through */
+          if (how === 'Run test') {
+            try { await ed.act(); } catch (e) { out += `${name} after ${how}: threw ${e.message.split('\n')[0]}. `; }
+            await p2.waitForTimeout(150);
+            if (!ed.done(JSON.parse(await model()))) out += `${name} after ${how}: the graph is still ${await model()}. `;
+            if (await hint() === WAIT) out += `${name} after ${how}: the drawing says to wait. `;
+            errCheck(`${name} after ${how}`);
+          }
+        }
+      }
+      /* a closed test being worked out: Weighted Simes with a p-value typed, and the parametric test with a correlation typed and Clear all */
+      const closed = async (type, edit) => {
+        await fresh();
+        await p2.click('#tabbtn-test');
+        await setBox('#testType', type); await p2.waitForTimeout(100);
+        if (type === 'parametric') { await p2.evaluate(() => { document.getElementById('tcFill').value = '0.5'; document.querySelector('#tab-test [data-action="tc-fill"]').click(); }); await p2.waitForTimeout(100); }
+        return p2.evaluate(async ([edit, h1]) => {
+          const snap = () => JSON.stringify({ ps: G.nodes.map(n => n.p || ''), test: serializeTest(G.test) || null });
+          const before = snap();
+          document.querySelector('#tab-test [data-action="run"]').click();
+          const busy = !!ctRunning;
+          let box = null;
+          if (edit === 'p') { const el = document.getElementById('tp-' + h1); el.value = '0.9'; el.dispatchEvent(new Event('change', { bubbles: true })); box = el.value; }
+          else if (edit === 'corr') { const el = document.querySelector('#tab-test [data-tcorr]'); el.value = '0.9'; el.dispatchEvent(new Event('change', { bubbles: true })); box = el.value; }
+          else if (edit === 'clear') document.querySelector('#tab-test [data-action="tc-clear"]').click();
+          const same = snap() === before, h = document.getElementById('hintText').textContent;
+          for (let w = 0; w < 200 && ctRunning; w++) await new Promise(r => setTimeout(r, 50));
+          await new Promise(r => setTimeout(r, 50));
+          return { busy, same, box, h, closedNow: !!(T && T.closed), log: T ? T.log.map(l => l.text + ' ' + (l.gave || '')).join(' | ') : '' };
+        }, [edit, h1]);
+      };
+      for (const [type, edit, name, old] of [['simes', 'none'], ['simes', 'p', 'a p-value', '0.004'], ['parametric', 'none'], ['parametric', 'corr', 'a correlation', '0.5'], ['parametric', 'clear', 'Clear all']]) {
+        const r = await closed(type, edit);
+        if (edit === 'none') { want[type] = r.log; if (!r.closedNow || !/closed test at/.test(r.log)) out += `${type} with no edit ended as ${JSON.stringify(r)}. `; continue; }
+        const where = `${name} while the ${type === 'simes' ? 'Weighted Simes' : 'parametric'} closed test is worked out`;
+        if (!r.busy) { out += `${where}: the closed test was not running when tried. `; continue; }
+        if (!r.same) out += `${where}: the graph changed. `;
+        if (old != null && r.box !== old) out += `${where}: the box shows ${JSON.stringify(r.box)}, not ${JSON.stringify(old)}. `;
+        if (r.h !== WAIT) out += `${where}: the drawing says ${JSON.stringify(r.h)}. `;
+        if (!r.closedNow || r.log !== want[type]) out += `${where}: the closed test ended with ${JSON.stringify(r.log)}, not ${JSON.stringify(want[type])}. `;
+        if (await hint() === WAIT) out += `${where}: the message to wait stays after the test. `;
+        errCheck(where);
+      }
+      /* the toolbar's Design button and "Weighted Holm (your weights)" while Run test is running (also between its steps) */
+      await fresh();
+      await p2.click('#tabbtn-test'); await p2.locator('#tab-test [data-action="run"]').first().click();
+      { const seen = { busy: 0, between: 0, enabled: 0, left: 0 };
+        for (let w = 0; w < 120 && await p2.evaluate(() => animating || !!(T && T.running)); w++) {
+          /* tried only if the test is still running at that moment, in the same call as the click */
+          const r = await p2.evaluate(() => { if (!(animating || (T && T.running))) return null; const between = !animating; const d = document.getElementById('modeDesign'); const en = !d.disabled; d.click(); setMode('design'); return { between, en, left: mode !== 'test' }; });
+          if (!r) break;
+          seen.busy++; if (r.between) seen.between++; if (r.en) seen.enabled++; if (r.left) seen.left++;
+          if (r.left) break;
+          await p2.waitForTimeout(25);
+        }
+        if (seen.busy < 3 || !seen.between) out += `Design during Run test: tried ${seen.busy} times while the test ran, ${seen.between} of them between its steps. `;
+        if (seen.enabled) out += `Design during Run test: the Design button was not greyed out ${seen.enabled} of ${seen.busy} times. `;
+        if (seen.left) out += 'Design during Run test: the page left Test mode. ';
+        await settle(); await p2.waitForTimeout(100);
+        const st = await p2.evaluate(() => ({ mode, log: T ? T.log.map(l => l.text + ' ' + (l.gave || '')).join(' | ') : '', dis: document.getElementById('modeDesign').disabled }));
+        if (st.mode !== 'test' || st.log !== want['Run test']) out += `Design during Run test: the test ended as ${JSON.stringify(st)}. `;
+        if (st.dis) out += 'Design after Run test: the Design button is still greyed out. ';
+        errCheck('Design during Run test'); }
+      await fresh();
+      await p2.click('#tabbtn-test'); await p2.locator('#tab-test [data-action="run"]').first().click(); await p2.waitForTimeout(120);
+      { if (!await busyNow()) out += 'Weighted Holm (your weights) during Run test: the test was not running when tried. ';
+        await p2.evaluate(() => { const s = document.getElementById('templateSelect'); s.value = 'weightedHolmAny'; s.dispatchEvent(new Event('change', { bubbles: true })); });
+        const r = await p2.evaluate(() => ({ mode, box: !!tplW, h: document.getElementById('hintText').textContent }));
+        if (r.mode !== 'test' || r.box) out += `Weighted Holm (your weights) during Run test: ${JSON.stringify(r)}. `;
+        if (r.h !== WAIT) out += `Weighted Holm (your weights) during Run test: the drawing says ${JSON.stringify(r.h)}. `;
+        await settle(); await p2.waitForTimeout(100);
+        if (await log() !== want['Run test']) out += `Weighted Holm (your weights) during Run test: the test ended with ${JSON.stringify(await log())}. `;
+        await p2.evaluate(() => { const s = document.getElementById('templateSelect'); s.value = 'weightedHolmAny'; s.dispatchEvent(new Event('change', { bubbles: true })); });
+        if (!await p2.evaluate(() => mode === 'design' && !!tplW)) out += 'Weighted Holm (your weights) after Run test: the weights box did not open. ';
+        errCheck('Weighted Holm (your weights) during Run test'); }
+      /* the same during a closed test (Weighted Simes) */
+      await fresh();
+      await p2.click('#tabbtn-test');
+      await setBox('#testType', 'simes'); await p2.waitForTimeout(100);
+      { const r = await p2.evaluate(async () => {
+          document.querySelector('#tab-test [data-action="run"]').click();
+          const busy = !!ctRunning, d = document.getElementById('modeDesign'), dis = d.disabled;
+          d.click(); setMode('design'); const m1 = mode;
+          const s = document.getElementById('templateSelect'); s.value = 'weightedHolmAny'; s.dispatchEvent(new Event('change', { bubbles: true }));
+          const m2 = mode, box = !!tplW, h = document.getElementById('hintText').textContent;
+          for (let w = 0; w < 200 && ctRunning; w++) await new Promise(res => setTimeout(res, 50));
+          await new Promise(res => setTimeout(res, 50));
+          return { busy, dis, m1, m2, box, h, closedNow: !!(T && T.closed), disAfter: document.getElementById('modeDesign').disabled, log: T ? T.log.map(l => l.text + ' ' + (l.gave || '')).join(' | ') : '' };
+        });
+        if (!r.busy) out += 'Design during a closed test: the closed test was not running when tried. ';
+        else {
+          if (!r.dis) out += 'Design during a closed test: the Design button was not greyed out. ';
+          if (r.m1 !== 'test') out += 'Design during a closed test: the page left Test mode. ';
+          if (r.m2 !== 'test' || r.box) out += `Weighted Holm (your weights) during a closed test: mode ${r.m2}, weights box ${r.box}. `;
+          if (r.h !== WAIT) out += `Weighted Holm (your weights) during a closed test: the drawing says ${JSON.stringify(r.h)}. `;
+          if (!r.closedNow || r.log !== want.simes) out += `Design during a closed test: the closed test ended with ${JSON.stringify(r.log)}. `;
+          if (r.disAfter) out += 'Design after a closed test: the Design button is still greyed out. ';
+        }
+        errCheck('Design during a closed test'); }
+      /* a closed test whose p-value is changed behind the page's back while it is worked out keeps no result */
+      await fresh();
+      await p2.click('#tabbtn-test');
+      await setBox('#testType', 'simes'); await p2.waitForTimeout(100);
+      { const r = await p2.evaluate(async () => {
+          document.querySelector('#tab-test [data-action="run"]').click();
+          const busy = !!ctRunning;
+          G.nodes[0].p = '0.9';
+          for (let w = 0; w < 200 && ctRunning; w++) await new Promise(res => setTimeout(res, 50));
+          await new Promise(res => setTimeout(res, 50));
+          return { busy, current: !!CT && CT.sig === testSig(), closed: !!(T && T.closed), table: !!document.querySelector('#det-adj') };
+        });
+        if (!r.busy) out += 'a p-value changed behind the page: the closed test was not running when tried. ';
+        else if (r.current || r.closed || r.table) out += `a p-value changed behind the page while the closed test was worked out: the old result was kept (${JSON.stringify(r)}). `;
+        errCheck('a p-value changed behind the page'); }
+    } finally { await ctx.close(); }
+    if (out) return out;
+  });
+
+  await step('A group changed after a test (1.4.34): with Simes within groups and the groups a, a, a, b on the example graph, a finished closed test shows H2\'s adjusted p-value as 0.012; moving H4 to group a in the Graph tab clears the result and starts the test again, and Run test then shows 0.011; a power run is marked out of date by the same change; with Weighted Simes, which reads no groups, the same change keeps the result, and so does a What if exploration (it reads no groups either); up to 1.4.33 the old result stayed as if it were for the new groups', async () => {
+    const ctx = await b.newContext({ viewport: { width: 1400, height: 900 } });
+    ctx.setDefaultTimeout(8000);
+    let out = '';
+    const errs = [];
+    try {
+      const p2 = await ctx.newPage();
+      p2.on('pageerror', e => errs.push(e.message));
+      const setup = async type => {
+        await p2.goto(FILE); await p2.waitForTimeout(500);
+        await p2.evaluate(type => { G.nodes.forEach((n, i) => { n.group = 'aaab'[i]; }); G.test.type = type; afterChange(); setTab('test'); renderAll(); }, type);
+      };
+      const runClosedTest = () => p2.evaluate(async () => { document.querySelector('#tab-test [data-action="run"]').click(); for (let w = 0; w < 200 && ctRunning; w++) await new Promise(r => setTimeout(r, 50)); await new Promise(r => setTimeout(r, 50)); });
+      /* H2's row of the Adjusted p-values table in the Test tab, or null if there is no table */
+      const h2Row = () => p2.evaluate(() => { setTab('test'); const t = document.querySelector('#det-adj tbody'); return t ? t.rows[1].textContent.replace(/\s+/g, ' ').trim() : null; });
+      /* H4's group, typed in the Graph tab as a person would */
+      const moveH4 = () => p2.evaluate(() => {
+        setTab('graph'); setSel({ type: 'node', id: G.nodes[3].id });
+        const d = document.getElementById('det-ndesc'); if (d) d.open = true;
+        const el = document.getElementById('node-group'); el.value = 'a'; el.dispatchEvent(new Event('change', { bubbles: true }));
+      });
+      const testState = () => p2.evaluate(() => ({ mode, closed: !!(T && T.closed), rejected: T ? [...T.rejected.keys()].map(id => nodeById(id).label).join(',') : '' }));
+      /* Simes within groups */
+      await setup('simes-groups');
+      await runClosedTest();
+      const r0 = await h2Row(), s0 = await testState();
+      if (!r0 || !/0\.012/.test(r0) || !s0.closed || s0.rejected !== 'H1,H2,H3') out += `before the change: H2's row ${JSON.stringify(r0)}, ${JSON.stringify(s0)}. `;
+      await moveH4(); await p2.waitForTimeout(200);
+      const s1 = await testState(), r1 = await h2Row();
+      if (await p2.evaluate(() => G.nodes.map(n => n.group).join(',')) !== 'a,a,a,a') out += 'the group did not change. ';
+      if (s1.closed || s1.rejected) out += `after the change the old test is still shown: ${JSON.stringify(s1)}. `;
+      if (r1 && /0\.012/.test(r1)) out += `after the change the Test tab still shows H2's old adjusted p-value: ${JSON.stringify(r1)}. `;
+      await runClosedTest();
+      const r2 = await h2Row();
+      if (!r2 || !/0\.011/.test(r2)) out += `Run test after the change shows H2's row as ${JSON.stringify(r2)}, not 0.011. `;
+      /* the Power tab */
+      await setup('simes-groups');
+      await p2.evaluate(() => { setTab('power'); renderAll(); });
+      await p2.selectOption('#sim-n', '2000');
+      await p2.click('[data-action="sim-run"]');
+      await p2.waitForFunction(() => SIM.result && !SIM.running, null, { timeout: 30000 }); await p2.waitForTimeout(100);
+      const stale = () => p2.evaluate(() => { setTab('power'); renderPowerPanel(); return !!document.querySelector('#tab-power .stale'); });
+      if (await stale()) out += 'the power run is marked out of date before any change. ';
+      await moveH4(); await p2.waitForTimeout(200);
+      if (!await stale()) out += 'the power run is not marked out of date after H4 moved to group a. ';
+      /* Weighted Simes reads no groups: the same change keeps the result */
+      await setup('simes');
+      await runClosedTest();
+      const w0 = await h2Row();
+      await moveH4(); await p2.waitForTimeout(200);
+      const w1 = await h2Row(), ws = await testState();
+      if (!w0 || w1 !== w0 || !ws.closed) out += `Weighted Simes: the result changed with the group (${JSON.stringify({ before: w0, after: w1, state: ws })}). `;
+      /* What if explores the Bonferroni graph, which reads no groups: a group change keeps its steps */
+      await setup('simes-groups');
+      await p2.evaluate(() => setWhatIf(true)); await p2.waitForTimeout(100);
+      await p2.evaluate(id => { setTab('test'); document.querySelector(`#tab-test [data-action="reject"][data-id="${id}"]`).click(); }, await p2.evaluate(() => G.nodes[0].id));
+      for (let w = 0; w < 100 && await p2.evaluate(() => animating); w++) await p2.waitForTimeout(50);
+      const q0 = await p2.evaluate(() => ({ manual, step: T.step, rejected: [...T.rejected.keys()].map(id => nodeById(id).label).join(',') }));
+      await moveH4(); await p2.waitForTimeout(200);
+      const q1 = await p2.evaluate(() => ({ manual, step: T.step, rejected: [...T.rejected.keys()].map(id => nodeById(id).label).join(',') }));
+      if (q0.step !== 1 || q0.rejected !== 'H1' || JSON.stringify(q1) !== JSON.stringify(q0)) out += `What if: before the group change ${JSON.stringify(q0)}, after it ${JSON.stringify(q1)}. `;
+      if (errs.length) out += `page errors ${JSON.stringify([...new Set(errs)].slice(0, 2))}. `;
+    } finally { await ctx.close(); }
+    if (out) return out;
+  });
+
+  await step('Reset, Next and a just-typed change around a running test (1.4.34): while a step\'s dots move in presentation mode, the bar\'s Reset is greyed out and neither it nor the R key replaces the test; "Try another order" is greyed out during a Step and does nothing; Present opened between the steps of Run test, then Next, leaves Run test to finish, and the bar\'s Reset and Back work afterwards; α or a correlation typed and Run test clicked straight away (no Enter) runs the test with the new value to the end; α typed as 1/40 during Run test (the same value) shows no message; up to 1.4.33 the first three replaced or cut short the test, giving a wrong result, and a just-typed change restarted Run test part-way', async () => {
+    const ctx = await b.newContext({ viewport: { width: 1400, height: 900 } });
+    ctx.setDefaultTimeout(8000);
+    let out = '';
+    const WAIT = 'Wait until the test has finished, then try again.';
+    const errs = [];
+    try {
+      const p2 = await ctx.newPage();
+      p2.on('pageerror', e => errs.push(e.message));
+      const fresh = async () => { await p2.goto(FILE); await p2.waitForTimeout(500); };
+      const busyNow = () => p2.evaluate(() => animating || !!(T && T.running) || !!ctRunning);
+      const settle = async () => { for (let w = 0; w < 160 && await busyNow(); w++) await p2.waitForTimeout(50); await p2.waitForTimeout(100); };
+      const errCheck = where => { if (errs.length) { out += `${where}: page error ${JSON.stringify([...new Set(errs)].slice(0, 2))}. `; errs.length = 0; } };
+      /* the test as it stands: rejected, open, any hypothesis in neither, and the log */
+      const state = () => p2.evaluate(() => {
+        const ids = G.nodes.map(n => n.id), open = T ? T.st.ids : [], rej = T ? [...T.rejected.keys()] : [];
+        return { step: T ? T.step : null, done: !!(T && T.done), rejected: rej.map(id => nodeById(id).label).join(','), lost: ids.filter(id => !open.includes(id) && !rej.includes(id)).map(id => nodeById(id).label).join(','), log: T ? T.log.map(l => l.text).join(' | ') : '' };
+      });
+      /* the log of Run test with no interruption, and of its first two steps */
+      await fresh();
+      await p2.click('#tabbtn-test'); await p2.locator('#tab-test [data-action="run"]').first().click(); await settle();
+      const full = await state();
+      const two = full.log.split(' | ').slice(0, 2).join(' | ');
+      if (full.rejected !== 'H1,H2,H3' || !full.done) out += `with no interruption Run test ended as ${JSON.stringify(full)}. `;
+      /* presentation mode: Reset (the bar's button, then the R key) while the second step's dots move */
+      for (const how of ['the Reset button', 'the R key']) {
+        await fresh();
+        await p2.click('#presentBtn'); await p2.waitForTimeout(150);
+        await p2.keyboard.press('ArrowRight'); await settle();
+        await p2.keyboard.press('ArrowRight'); await p2.waitForTimeout(80);
+        if (!await p2.evaluate(() => animating)) { out += `${how} in presentation mode: the dots were not moving when tried. `; continue; }
+        if (how === 'the Reset button') {
+          const dis = await p2.evaluate(() => { const r = document.querySelector('#presentBar [data-action="pres-reset"]'); const d = r.disabled; r.click(); return d; });
+          if (!dis) out += 'presentation mode: Reset is not greyed out while the dots move. ';
+        } else await p2.keyboard.press('r');
+        await settle();
+        const st = await state();
+        if (st.rejected !== 'H1,H2' || st.lost || st.log !== two) out += `${how} in presentation mode during a step: the test is ${JSON.stringify(st)}. `;
+        if (how === 'the Reset button' && await p2.evaluate(() => document.querySelector('#presentBar [data-action="pres-reset"]').disabled)) out += 'presentation mode: Reset is still greyed out after the step. ';
+        errCheck(`${how} in presentation mode`);
+      }
+      /* "Try another order" while a Step's dots move */
+      await fresh();
+      await p2.click('#tabbtn-test'); await p2.locator('#tab-test [data-action="run"]').first().click(); await settle();
+      await p2.click('#tab-test [data-action="reset"]'); await p2.waitForTimeout(80);
+      await p2.click('#tab-test [data-action="step"]'); await settle();
+      await p2.click('#tab-test [data-action="step"]'); await p2.waitForTimeout(80);
+      { const r = await p2.evaluate(() => { if (!animating) return null; const d = document.getElementById('det-order'); if (d) d.open = true; const b = document.querySelector('#tab-test [data-action="try-order"]'); if (!b) return 'absent'; const dis = b.disabled; b.click(); return dis ? 'disabled' : 'enabled'; });
+        if (r === null) out += 'Try another order: the dots were not moving when tried. ';
+        else if (r !== 'disabled') out += `Try another order is ${r} while the dots move. `;
+        await settle();
+        const st = await state();
+        if (st.rejected !== 'H1,H2' || st.lost || st.log !== two) out += `Try another order during a Step: the test is ${JSON.stringify(st)}. `;
+        errCheck('Try another order during a Step'); }
+      /* Present between the steps of Run test, then Next */
+      await fresh();
+      await p2.click('#tabbtn-test'); await p2.locator('#tab-test [data-action="run"]').first().click();
+      { let entered = false, pressed = 0;
+        for (let w = 0; w < 200 && await busyNow(); w++) {
+          const between = await p2.evaluate(() => !animating && !!(T && T.running));
+          if (between && !entered) { await p2.click('#presentBtn'); entered = true; }
+          /* two presses at most, so the test ends with no key pressed after it */
+          if (entered && pressed < 2 && await p2.evaluate(() => !animating && !!(T && T.running))) { await p2.keyboard.press('ArrowRight'); pressed++; }
+          await p2.waitForTimeout(20);
+        }
+        await settle();
+        const st = await state();
+        if (!entered || !pressed) out += `Present during Run test: could not try (entered ${entered}, Next pressed ${pressed} times). `;
+        else if (!st.done || st.rejected !== 'H1,H2,H3' || st.log !== full.log) out += `Present and Next during Run test: the test ended as ${JSON.stringify(st)}. `;
+        const bar = await p2.evaluate(() => ({ reset: document.querySelector('#presentBar [data-action="pres-reset"]').disabled, back: document.querySelector('#presentBar [data-action="pres-back"]').disabled }));
+        if (bar.reset || bar.back) out += `Present during Run test: after the test the bar's ${bar.reset ? 'Reset' : ''}${bar.reset && bar.back ? ' and ' : ''}${bar.back ? 'Back' : ''} stayed greyed out. `;
+        await p2.evaluate(() => exitPresent());
+        errCheck('Present and Next during Run test'); }
+      /* α typed and Run test clicked straight away, against α entered with Enter first */
+      await fresh();
+      await p2.click('#tabbtn-test');
+      await p2.fill('#alphaInput', '0.05'); await p2.press('#alphaInput', 'Enter'); await p2.waitForTimeout(150);
+      await p2.locator('#tab-test [data-action="run"]').first().click(); await settle();
+      const wantA = await state();
+      if (!wantA.done || wantA.rejected !== 'H1,H2,H3,H4') out += `α 0.05 with Enter, then Run test: ${JSON.stringify(wantA)}. `;
+      await fresh();
+      await p2.click('#tabbtn-test');
+      await p2.fill('#alphaInput', '0.05');
+      await p2.locator('#tab-test [data-action="run"]').first().click(); await settle();
+      { const st = await state(), a = await p2.evaluate(() => G.alpha);
+        if (a !== 0.05 || st.log !== wantA.log || !st.done) out += `α 0.05 typed, then Run test straight away: α ${a}, the test ended as ${JSON.stringify(st)}. `;
+        errCheck('α typed, then Run test'); }
+      /* a correlation typed and Run test clicked straight away (parametric) */
+      await fresh();
+      await p2.click('#tabbtn-test');
+      await p2.evaluate(() => { const t = document.getElementById('testType'); t.value = 'parametric'; t.dispatchEvent(new Event('change', { bubbles: true })); }); await p2.waitForTimeout(100);
+      await p2.evaluate(() => { document.getElementById('tcFill').value = '0.5'; document.querySelector('#tab-test [data-action="tc-fill"]').click(); }); await p2.waitForTimeout(100);
+      await p2.evaluate(() => { const d = document.getElementById('det-testtype'); if (d) d.open = true; }); await p2.waitForTimeout(50);
+      await p2.fill('#' + await p2.evaluate(() => document.querySelector('#tab-test [data-tcorr]').id), '0.3');
+      await p2.locator('#tab-test [data-action="run"]').first().click(); await settle();
+      { const r = await p2.evaluate(() => ({ corr: Object.values(G.test.corr).sort().join(','), closed: !!(T && T.closed), current: !!CT && CT.sig === testSig(), table: !!document.querySelector('#tab-test #det-adj') }));
+        if (!/^0\.3,/.test(r.corr) || !r.closed || !r.current || !r.table) out += `a correlation typed, then Run test straight away: ${JSON.stringify(r)}. `;
+        errCheck('a correlation typed, then Run test'); }
+      /* α typed as 1/40 during Run test: the same value, so no message */
+      await fresh();
+      await p2.click('#tabbtn-test'); await p2.locator('#tab-test [data-action="run"]').first().click(); await p2.waitForTimeout(120);
+      { if (!await busyNow()) out += 'α 1/40 during Run test: the test was not running when tried. ';
+        await p2.evaluate(() => { const a = document.getElementById('alphaInput'); a.value = '1/40'; a.dispatchEvent(new Event('change', { bubbles: true })); });
+        const h = await p2.evaluate(() => document.getElementById('hintText').textContent);
+        if (h === WAIT) out += 'α typed as 1/40 (the same value) during Run test says to wait. ';
+        await settle();
+        if (await p2.evaluate(() => G.alpha) !== 0.025 || (await state()).log !== full.log) out += `α 1/40 during Run test: α ${await p2.evaluate(() => G.alpha)}, log ${JSON.stringify((await state()).log)}. `;
+        errCheck('α 1/40 during Run test'); }
+    } finally { await ctx.close(); }
+    if (out) return out;
+  });
+
   for (const r of results) console.log((r.ok ? 'PASS ' : 'FAIL ') + r.name + ` (${r.ms} ms)` + (r.ok ? '' : '\n      ' + r.detail));
   console.log(`\n${results.length - fails}/${results.length} browser checks passed`);
   console.log('page errors:', errors.length ? errors : 'none');
