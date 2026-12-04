@@ -175,7 +175,12 @@ function afterChange() {
   renderAll();
   scheduleHash();
 }
-function deferChange() { setTimeout(afterChange, 0); }
+function deferChange() { pendingChanges++; setTimeout(() => { if (pendingChanges > 0) { pendingChanges--; afterChange(); } }, 0); }
+/* A box's change event comes on blur, so a value typed just before a click on Run test, Step or a hypothesis is applied
+   in the same moment, but deferChange() would only restart the test after the click had started it (1.4.34). Up to
+   1.4.33 that stopped Run test part-way. So the change is applied first. */
+let pendingChanges = 0;
+function flushChange() { if (pendingChanges > 0) { pendingChanges = 0; afterChange(); } }
 let hashTimer = null;
 function scheduleHash() {
   if (!isTop) return;
@@ -188,6 +193,15 @@ function scheduleHash() {
    then left the page in Test mode with the old test, which threw on the next step (1.4.33). Undo waits in the same way. */
 function testBusy() { return animating || !!(T && T.running) || !!ctRunning; }
 const WAIT_TEST = 'Wait until the test has finished, then try again.';
+/* A p-value, a label or a test setting changed while a test is running waits too (1.4.34): the box gets back what it
+   had (old), and the drawing says to wait. Up to 1.4.33 the change restarted the test, but the step that was moving
+   finished on the new test with the old values. Returns true when the change has to wait. */
+function testWaits(el, old) {
+  if (!testBusy()) return false;
+  if (el) { if (el.type === 'checkbox') el.checked = !!old; else el.value = old; }
+  flashMessage(WAIT_TEST);
+  return true;
+}
 /* opts.same (1.4.18): the graph is the current one rebuilt (join, keep only ticked, the entangled conversions), so a
    file name typed in the Export tab is kept; any other graph starts again from its title.
    Returns false, and loads nothing, while a test is running (1.4.33). */
@@ -653,6 +667,8 @@ function createFromWeights(key, txt, msgEl) {
 }
 /* Opens the weights box for a generator: on the start panel when the canvas is empty, otherwise at the top of the Graph panel */
 function openWeightsBox(key) {
+  /* the weights box makes a new graph, so it waits while a test is running (1.4.34), as the templates do */
+  if (testBusy()) { flashMessage(WAIT_TEST); return; }
   if (!G.nodes.length) {
     starterWOpen = true; starterWKey = key; starterWFor = starterM; $('starterW').value = WEIGHT_GEN[key].text || equalWeightsText(starterM); $('starterWMsg').hidden = true;
     if (mode === 'test') setMode('design', true);
@@ -1179,7 +1195,10 @@ function openImport() {
    change the result. Cleared whenever the graph, alpha or p-values change. */
 let orderRuns = [];
 let orderSig = '';
-function testSig() { return simSig() + '|' + G.nodes.map(n => n.p || '').join(',') + '|' + JSON.stringify(serializeTest(G.test) || ''); }
+function testSig() { return simSig() + '|' + G.nodes.map(n => n.p || '').join(',') + '|' + JSON.stringify(serializeTest(G.test) || '') + groupSig(); }
+/* the groups, for Simes within groups, the only test that reads them (1.4.34). Up to 1.4.33 a group changed after a
+   closed test or a power run left the old result as if it were for the new groups. */
+function groupSig() { return testType() === 'simes-groups' ? '|' + JSON.stringify(G.nodes.map(n => n.group || '')) : ''; }
 function testType() { return (G.test || defaultTest()).type; }
 function isBonf() { return testType() === 'bonferroni'; }
 function testCorrAt(i, j) { const a = G.nodes[i].id, b = G.nodes[j].id; const v = G.test.corr[a < b ? a + '|' + b : b + '|' + a]; return v == null ? null : v; }
@@ -1208,7 +1227,9 @@ function corrProblem() {
 function newTest() { return { st: stateFromGraph(G), rejected: new Map(), order: [], pending: null, step: 0, log: [], done: false, running: false, history: [], redo: [], message: '', whatIfUsed: false, picked: false }; }
 function resetTest() { if (mode === 'test') T = newTest(); }
 function setMode(m, silent) {
-  if (animating || m === mode) return;
+  /* not while a test is running (1.4.34): up to 1.4.33 the toolbar's Design button worked between the steps of Run test
+     and while a closed test was worked out, and the closed test's result was then filed under a changed graph */
+  if (testBusy() || m === mode) return;
   closeInline(false); linking = null; overlay.innerHTML = '';
   mode = m;
   if (isEntangled(G)) allView = m === 'test'; else allView = false;
@@ -1247,6 +1268,7 @@ function recordOrderRun() {
   orderRuns.push({ key, order: T.order.slice(), final: T.order.slice().sort().join(','), how: T.picked ? 'your order' : 'Run test / Step' });
 }
 async function stepOnce(fast) {
+  if (!(T && T.running)) flushChange();
   if (!T || animating || T.done || hasErrors() || manual || !isBonf() || T.closed) return false;
   const c = findCandidate(T.st, pOf, G.alpha);
   if (!c) { T.done = true; T.log.push({ stop: true, text: stopText() }); recordOrderRun(); renderAll(); return false; }
@@ -1254,6 +1276,7 @@ async function stepOnce(fast) {
   return true;
 }
 async function runAllSteps() {
+  flushChange();
   if (!isBonf()) { runClosed(); return; }
   if (mode !== 'test') setMode('test');
   if (!T || animating || hasErrors() || manual) return;
@@ -1262,7 +1285,8 @@ async function runAllSteps() {
   /* the clinician view runs at the pace of Step, so the moving shares can be read (1.4.7); the statistician view keeps the fast pace */
   const fast = !plainWords();
   while (T && !T.done && await stepOnce(fast)) await sleep(reduced() ? 0 : 140);
-  if (T) { T.running = false; endWait(); renderTestPanel(); updateToolbar(); updateHint(); }
+  /* the presentation bar too (1.4.34): Present may have been opened between the steps */
+  if (T) { T.running = false; endWait(); renderTestPanel(); updateToolbar(); updatePresentBar(); updateHint(); }
 }
 let msgTimer = null;
 let designMessage = ''; // a transient message shown on the canvas when there is no test in progress
@@ -1275,6 +1299,7 @@ function flashMessage(t) {
 }
 /* A click on a hypothesis in Test mode: reject it if allowed, otherwise say why not */
 function tryReject(id) {
+  flushChange();
   if (!T || animating || T.running || !T.st.ids.includes(id)) return;
   if (manual) {
     if (T.done) { T.done = false; if (T.log.length && T.log[T.log.length - 1].stop) T.log.pop(); }
@@ -1300,6 +1325,7 @@ function stepBack() {
   renderAll();
 }
 async function redoStep() {
+  flushChange();
   if (!T || animating || T.running || !T.redo.length) return;
   const r = T.redo.pop();
   if (!T.st.ids.includes(r.id)) { T.redo = []; updateToolbar(); return; }
@@ -1312,7 +1338,8 @@ async function doReject(id, info, fast, fromRedo) {
   const before = T.st, after = rejectNode(before, id);
   T.history.push({ st: before, rejected: new Map(T.rejected), order: T.order.slice(), step: T.step, logLen: T.log.length, done: T.done, whatIfUsed: T.whatIfUsed, picked: T.picked, id, info });
   if (!fromRedo) T.redo = [];
-  updateToolbar(); renderTestPanel();
+  /* the presentation bar too (1.4.34), so its Next, Back and Reset are greyed out while the dots move */
+  updateToolbar(); updatePresentBar(); renderTestPanel();
   const wj = before.w.get(id) || Q.ZERO;
   T.pending = id; T.flashEdges = null; T.flashNodes = null;
   renderCanvas();
@@ -1418,14 +1445,19 @@ async function runClosed() {
   if (G.nodes.length > 12) { flashMessage('The closed test is available for up to 12 hypotheses.'); renderTestPanel(); return; }
   if (mode !== 'test') setMode('test', true);
   T = newTest(); T.closed = true;
+  /* what the closed test reads: the graph, the p-values, α, the test settings and, for Simes within groups, the groups
+     (testSig(), 1.4.34). Its result is kept only if these are the same when the work ends. Up to 1.4.33 it was filed
+     under the graph as it was at the end. */
+  const run = T, sig0 = testSig(), type0 = testType();
   ctRunning = { done: 0, total: 1 };
   renderAll();
   const t0 = performance.now();
   try {
-    const r = await closedTestAsync(floatGraph(G), p, G.alpha, testType(), testCtx(), (d, t) => { ctRunning = { done: d, total: t }; const el = $('ctProgress'); if (el) el.textContent = `Working out the closed test: ${Math.round(100 * d / t)}%`; });
-    CT = { sig: testSig(), adj: r.adj, subsets: r.subsets, rejected: r.rejected, type: testType(), se: r.se, ms: performance.now() - t0 };
+    const r = await closedTestAsync(floatGraph(G), p, G.alpha, type0, testCtx(), (d, t) => { ctRunning = { done: d, total: t }; const el = $('ctProgress'); if (el) el.textContent = `Working out the closed test: ${Math.round(100 * d / t)}%`; });
     ctRunning = null; endWait();
-    if (!T || !T.closed) { updateHint(); return; }
+    if (testSig() !== sig0) { if (T === run) T = newTest(); renderAll(); return; }
+    CT = { sig: testSig(), adj: r.adj, subsets: r.subsets, rejected: r.rejected, type: type0, se: r.se, ms: performance.now() - t0 };
+    if (!T || !T.closed) { updateToolbar(); updatePresentBar(); updateHint(); return; }
     const rej = G.nodes.filter((n, i) => r.rejected[i]);
     /* the initial graph with the rejected hypotheses greyed out (a closed test has no step-through); an entangled
        graph keeps its components so the All view can draw them */
@@ -1525,7 +1557,7 @@ function orderSection() {
     ${analysis}
     <table class="t"><thead><tr><th scope="col">Order tried</th><th scope="col">Rejected at the end</th></tr></thead><tbody>${orderRuns.map(r => `<tr><td>${r.order.map(lab).map(esc).join(' → ') || 'none'}<br><span class="small muted">${esc(r.how)}</span></td><td>${r.final ? r.final.split(',').map(lab).sort().map(esc).join(', ') : 'none'}</td></tr>`).join('')}</tbody></table>
     ${orderRuns.length > 1 ? `<p class="${same ? 'ok-text' : 'err-text'}">${same ? '✓ Same result every time.' : '✕ The results differ.'}</p>` : ''}
-    <div class="row-actions"><button class="btn small" data-action="try-order">Try another order</button></div>`, `${orderRuns.length} tried`);
+    <div class="row-actions"><button class="btn small" data-action="try-order" ${testBusy() ? 'disabled' : ''}>Try another order</button></div>`, `${orderRuns.length} tried`);
 }
 /* Plain language rewords the Test tab, the drawing, the hint and presentation mode for the Bonferroni step-through.
    Closed tests (Simes, parametric) keep the statistician's words. With plain off nothing changes from 1.3.0. */
@@ -1738,7 +1770,7 @@ function renderTestPanel() {
 /* ---------- power tab ---------- */
 function simPower(id) { return SIM.power[id] != null ? SIM.power[id] : '80'; }
 /* Everything a power result depends on: graph, alpha, test settings, marginal powers, correlations and the success rule */
-function powerSig() { return simSig() + testType() + G.test.upscale + JSON.stringify(serializeTest(G.test) || '') + JSON.stringify([G.nodes.map(n => simPower(n.id)), SIM.rho, SIM.useMatrix, SIM.useMatrix ? G.nodes.map(a => G.nodes.map(b => corrOf(a.id, b.id))) : null, SIM.success, SIM.n, optGainText()]); }
+function powerSig() { return simSig() + testType() + G.test.upscale + JSON.stringify(serializeTest(G.test) || '') + groupSig() + JSON.stringify([G.nodes.map(n => simPower(n.id)), SIM.rho, SIM.useMatrix, SIM.useMatrix ? G.nodes.map(a => G.nodes.map(b => corrOf(a.id, b.id))) : null, SIM.success, SIM.n, optGainText()]); }
 function simSig() {
   if (isEntangled(G)) { const o = serializeGraph(G); return JSON.stringify({ a: G.alpha, ids: G.nodes.map(n => n.id), c: o.ent.c, k: o.ent.comps.map(cs => [cs.nodes.map(n => n.weight), cs.edges.map(e => [e.from, e.to, e.weight])]) }); }
   return JSON.stringify({ a: G.alpha, n: G.nodes.map(n => [n.id, Q.exact(n.w)]), e: G.edges.map(e => [e.from, e.to, Q.exact(e.g)]) });
@@ -2334,9 +2366,14 @@ function updatePresentBar() {
   const busy = animating || (T && T.running), done = !T || T.done || !T.st.ids.length;
   $('presentBar').querySelector('[data-action="pres-next"]').disabled = busy || (done && !presentEndPending()) || manual || !T;
   $('presentBar').querySelector('[data-action="pres-back"]').disabled = busy || !T || !T.history.length;
+  /* Reset waits for the test (1.4.34): up to 1.4.33 it replaced the test while a step's dots moved, and the step then
+     finished on the new test, giving a wrong result */
+  $('presentBar').querySelector('[data-action="pres-reset"]').disabled = testBusy();
 }
 /* Next and Back in presentation mode (the buttons and the arrow keys) */
 function presentNext() {
+  /* not while Run test is running (1.4.34): up to 1.4.33 Next between its steps started a second stepping */
+  if (testBusy()) return;
   if (presenting && presentEndPending()) { presentEndShown = true; updatePresentBar(); return; }
   presentEndShown = false; stepOnce(false);
 }
@@ -2351,7 +2388,7 @@ $('presentBar').addEventListener('click', e => {
   const act = b.dataset.action;
   if (act === 'pres-next') presentNext();
   else if (act === 'pres-back') presentBack();
-  else if (act === 'pres-reset') { presentEndShown = false; T = newTest(); renderAll(); }
+  else if (act === 'pres-reset') { if (testBusy()) return; presentEndShown = false; T = newTest(); renderAll(); }
   else if (act === 'pres-exit') exitPresent();
 });
 
@@ -3055,7 +3092,7 @@ function updateToolbar() {
   $('redoBtn').title = inT ? 'Redo step (Ctrl+Y)' : 'Redo (Ctrl+Y)';
   $('modeDesign').setAttribute('aria-pressed', mode === 'design');
   $('modeTest').setAttribute('aria-pressed', mode === 'test');
-  $('modeDesign').disabled = animating; $('modeTest').disabled = animating;
+  $('modeDesign').disabled = testBusy(); $('modeTest').disabled = animating;
   $('addNodeBtn').disabled = mode !== 'design';
   $('clearBtn').disabled = mode !== 'design' || !G.nodes.length;
   const a = $('alphaInput');
@@ -3613,6 +3650,7 @@ $('tab-graph').addEventListener('change', e => {
   if (t.id === 'node-label' && n) {
     const v = t.value.trim();
     if (!v || v === n.label) { t.value = n.label; return; }
+    if (testWaits(t, n.label)) return;
     checkpoint(); n.label = v; deferChange();
   } else if (t.id === 'node-w' && n) {
     const r = readWeight(t.value);
@@ -3644,8 +3682,13 @@ $('tab-graph').addEventListener('change', e => {
     checkpoint(); n.desc = t.value.trim(); setTimeout(renderAll, 0); scheduleHash();
   } else if (t.id === 'node-group' && n) {
     if (t.value.trim() === (n.group || '')) return;
-    checkpoint(); n.group = t.value.trim(); setTimeout(renderAll, 0); scheduleHash();
+    /* a group is read by Simes within groups, so it waits while a test is running too (1.4.34) */
+    if (testWaits(t, n.group || '')) return;
+    /* for Simes within groups a finished test starts again, as after a p-value (1.4.34); What if explores the Bonferroni
+       graph, which reads no groups, so it is kept */
+    checkpoint(); n.group = t.value.trim(); if (testType() === 'simes-groups' && !manual) resetTest(); setTimeout(renderAll, 0); scheduleHash();
   } else if (t.id === 'node-p' && n) {
+    if (testWaits(t, n.p || '')) return;
     n.p = t.value.trim();
     resetTest(); setTimeout(renderAll, 0); scheduleHash();
   } else if (t.dataset.edgeInput) {
@@ -3810,15 +3853,20 @@ $('tab-test').addEventListener('change', e => {
   if (t.dataset.p) {
     const n = nodeById(t.dataset.p);
     if (!n) return;
+    if (testWaits(t, n.p || '')) return;
     n.p = t.value.trim();
     resetTest();
     setTimeout(renderAll, 0);
     scheduleHash();
   } else if (t.id === 'testType') {
+    if (testWaits(t, testType())) return;
     checkpoint(); G.test.type = t.value; CT = null; afterChange();
   } else if (t.id === 'upscaleToggle') {
+    if (testWaits(t, !!G.test.upscale)) return;
     checkpoint(); G.test.upscale = t.checked; CT = null; afterChange();
   } else if (t.dataset.tcorr) {
+    const was = G.test.corr[t.dataset.tcorr];
+    if (testWaits(t, was == null ? '' : String(was))) return;
     const v = t.value.trim();
     if (v === '') { checkpoint(); delete G.test.corr[t.dataset.tcorr]; CT = null; deferChange(); return; }
     const x = Number(v);
@@ -3833,6 +3881,8 @@ $('tab-test').addEventListener('click', e => {
   const b = e.target.closest('[data-action]');
   if (!b || b.disabled) return;
   const act = b.dataset.action;
+  /* the correlations and the pasted p-values wait while a test is running (1.4.34) */
+  if (['tc-fill', 'tc-clear', 'tc-from-sim', 'paste-p'].includes(act) && testWaits()) return;
   if (act === 'enter-test') { manual = false; setMode('test'); }
   else if (act === 'exit-test') { setMode('design'); setTab('test'); }
   else if (act === 'step') stepOnce(false);
@@ -3850,7 +3900,7 @@ $('tab-test').addEventListener('click', e => {
   else if (act === 'wit-hide') { wit = null; renderCanvas(); renderTestPanel(); }
   else if (act === 'wit-force') { witForce = true; renderTestPanel(); }
   else if (act === 'show-sums') { const d = $('det-sums'); if (d) { d.open = true; openDetails.add('det-sums'); d.scrollIntoView({ block: 'nearest', behavior: reduced() ? 'auto' : 'smooth' }); } }
-  else if (act === 'try-order') { T = newTest(); renderAll(); flashMessage(touchWords('Now reject the green hypotheses in a different order by clicking them. The result will be the same.')); }
+  else if (act === 'try-order') { if (testBusy()) return; T = newTest(); renderAll(); flashMessage(touchWords('Now reject the green hypotheses in a different order by clicking them. The result will be the same.')); }
   else if (act === 'paste-p') {
     const msg = $('pasteMsg');
     try {
@@ -4035,11 +4085,14 @@ $('alphaInput').addEventListener('change', e => {
   if (!(a > 0 && a < 1)) { e.target.classList.add('bad'); return; }
   e.target.classList.remove('bad');
   if (a === G.alpha) return;
+  /* α and the sidedness wait while a test is running (1.4.34) */
+  if (testWaits(e.target, fmtNum(G.alpha, 12))) return;
   checkpoint(); G.alpha = a; deferChange();
 });
 $('sidedSelect').addEventListener('change', e => {
   const v = e.target.value === 'two' ? 'two' : 'one';
   if (v === G.sided) return;
+  if (testWaits(e.target, G.sided === 'two' ? 'two' : 'one')) return;
   checkpoint(); G.sided = v; CT = null; deferChange();
 });
 $('addNodeBtn').addEventListener('click', () => { const s = freeSpot(); addNodeAt(s.x, s.y); });
@@ -4360,7 +4413,7 @@ document.addEventListener('keydown', e => {
     if (e.key === 'Escape') { exitPresent(); return; }
     if (e.key === 'ArrowRight' || e.key === ' ' || e.key === 'PageDown') { e.preventDefault(); presentNext(); return; }
     if (e.key === 'ArrowLeft' || e.key === 'PageUp') { e.preventDefault(); presentBack(); return; }
-    if (e.key === 'r' || e.key === 'R') { presentEndShown = false; T = newTest(); renderAll(); return; }
+    if (e.key === 'r' || e.key === 'R') { if (!testBusy()) { presentEndShown = false; T = newTest(); renderAll(); } return; }
   }
   if (e.key === 'Escape') {
     if ($('moreMenu').open) { closeMenu(); return; }
