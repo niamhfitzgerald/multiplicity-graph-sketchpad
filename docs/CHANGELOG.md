@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.4.35 (2026-12-07)
+
+Changes from a check of the literature on 4 December 2026: new templates, new self-tests, two more citations in the Simes help and a fuller reference list. No test result, weight or level the app shows has changed.
+
+- Five new templates in "More templates":
+  - three doses, a primary and two secondary endpoints (Xi and Brockmann, 2026, Fig. 1);
+  - composite endpoint and death: noninferiority, then superiority (Huque, Alosh and Bhore, 2011, Fig. 3);
+  - noninferiority at two margins, then superiority on six endpoints (Cavender et al., 2027, Fig. 2);
+  - two doses, a primary and two key secondary endpoints (Maher et al., 2026, supplemental Fig. 1b);
+  - with Plain language off only: the advanced chain procedure B2 (Dmitrienko and Paux, 2017, Fig. 2.12), with the shares g1 and g2, both 1/2 to start.
+- New self-tests from Xi and Brockmann (2026), Tables 1 to 5; Bretz, Maurer and Maca (2014), Figs. 14.3, 14.5, 14.10, 14.11 and 14.13; and Huque, Alosh and Bhore (2011), Fig. 3. Each new template also has a self-test that checks every weight and edge against its figure. `R/validate-literature-1.4.35.R` checks the same numbers in graphicalMCP.
+- The Simes warning for a negative correlation, the weighted Simes help and the Help dialog also cite Block, Savits and Wang (2008). The weighted Simes help adds an example from Gou and Tamhane (2018): with a positively quadrant dependent pair, the Simes test rejects with probability 0.07375 at α = 0.05.
+- Citations: Mielke et al. (2021) and Gou (2022) have one year everywhere. Gou (2022) and Westfall, Bretz and Tobias (2013) have full references, and the papers by Ondra et al. (2016) and Wang et al. (2015) are named where the code and self-tests use them.
+- About: eight new references, and a second list, "Also cited in the template notes and self-tests". It gives full references for 33 works that the app cited by author and year only.
+- Tests: the browser checks expect 30 templates. Self-tests: 177.
+
 ## 1.4.34 (2026-12-04)
 
 Faults that could leave a test result that does not match the values on screen: two that the 1.4.33 review found, and four found while fixing them. No test result, weight or level the app shows has changed, apart from these wrong results.
