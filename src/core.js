@@ -1,7 +1,7 @@
 'use strict';
 /* Version shown in About, the footer and the exports. Bump on every published change. */
-const APP_VERSION = '1.4.34';
-const APP_DATE = '2026-12-04';
+const APP_VERSION = '1.4.35';
+const APP_DATE = '2026-12-07';
 /* Public home of the source; shown in About when set. Repository name: multiplicity-graph-sketchpad. */
 const REPO_URL = 'https://github.com/niamhfitzgerald/multiplicity-graph-sketchpad';
 /* The author's LinkedIn profile; the header byline and About link to it. */
@@ -2532,6 +2532,39 @@ Object.assign(TEMPLATES, {
     nodes: [['H11', '1/3', 0, 0], ['H21', '1/3', 260, 0], ['H31', '1/3', 520, 0], ['H12', '0', 0, 220], ['H22', '0', 260, 220], ['H32', '0', 520, 220]],
     edges: [[0, 1, '1/2'], [0, 3, '1/2'], [1, 0, '1/3'], [1, 2, '1/3'], [1, 4, '1/3'], [2, 1, '1/2'], [2, 5, '1/2'], [3, 1, '1'], [4, 0, '1/2'], [4, 2, '1/2'], [5, 1, '1']], groups: ['primary', 'primary', 'primary', 'secondary', 'secondary', 'secondary']
   },
+  xiBrockmannFig1: {
+    name: 'Three doses, a primary and two secondary endpoints (Xi and Brockmann, 2026, Fig. 1)',
+    note: 'Three doses compared with placebo on a primary endpoint and two secondary endpoints: the graph of a published cardiovascular outcomes trial (Xi and Brockmann, 2026, Biometrical Journal 68(6):e70205, Fig. 1, p. 3). H1, H2, H3: the primary endpoint for the highest, middle and lowest dose, with weights 0.2, 0.4 and 0.4. H4 and H5, H6 and H7, H8 and H9: the first and second secondary endpoints of each dose, in the same order; they start at 0. A rejected primary hypothesis passes most of its level to the other two doses and the rest to its own secondaries. Within a dose, the first secondary passes everything to the second, and the second passes 1 − ε back and ε to a primary hypothesis (for the lowest dose these two edges are the other way round). The trial tested H1, H2 and H3 with the weighted parametric test and all other hypotheses with the weighted Bonferroni test (p. 2). To do the same, choose the parametric test in the Test tab and enter only the correlations between H1, H2 and H3. With n₀ patients on placebo and nᵢ on dose i, the correlation of two dose comparisons is √(nᵢ/(nᵢ + n₀)) · √(nⱼ/(nⱼ + n₀)); with n₀ = 3344 and 2263, 2284 and 2170 on the doses it is about 0.40 (p. 6). The paper uses one-sided α = 0.0245 (p. 2). It also proposes a weighted Simes test within each secondary endpoint, one for H4, H6 and H8 and one for H5, H7 and H9 (pp. 2-3; section 5.3, p. 7). The Sketchpad cannot use that together with the parametric test in one graph.',
+    nodes: [['H1', '0.2', 140, 0], ['H2', '0.4', 440, 0], ['H3', '0.4', 740, 0], ['H4', '0', 40, 280], ['H5', '0', 220, 280], ['H6', '0', 350, 280], ['H7', '0', 530, 280], ['H8', '0', 660, 280], ['H9', '0', 840, 280]],
+    edges: [[0, 1, '0.45'], [0, 2, '0.25', -90], [0, 3, '0.27'], [0, 4, '0.03'], [1, 0, '0.07'], [1, 2, '0.63'], [1, 5, '0.27'], [1, 6, '0.03'], [2, 0, '0.07', -90], [2, 1, '0.13'], [2, 7, '0.72'], [2, 8, '0.08'],
+      [3, 4, '1'], [4, 3, '1-ε'], [4, 1, 'ε'], [5, 6, '1'], [6, 5, '1-ε'], [6, 2, 'ε'], [7, 8, '1-ε'], [8, 7, '1'], [7, 1, 'ε']],
+    groups: ['primary', 'primary', 'primary', 'secondary', 'secondary', 'secondary', 'secondary', 'secondary', 'secondary']
+  },
+  huqueAloshBhoreFig3: {
+    name: 'Composite endpoint and death: noninferiority, then superiority (Huque, Alosh and Bhore, 2011, Fig. 3)',
+    note: 'Noninferiority and superiority on a composite endpoint of death or hospitalisation, and on death alone (Huque, Alosh and Bhore, 2011, Journal of Biopharmaceutical Statistics 21(4):610-634, Fig. 3(a), p. 620). H1: noninferiority on the composite. H2: superiority on the composite. H3: noninferiority on death. H4: superiority on death. H1 is tested first at the full level. If it is rejected, its level is split equally between H2 and H3, since it is not known which is easier to reject (p. 620). H2 passes everything to H3. H3 passes half to H2 and half to H4. H4 passes everything back to H2. So superiority on death is tested only after noninferiority on death. After H1 and H3 are rejected, H2 has 3/4 and H4 1/4, with weight 1 each way between them (Fig. 3(d), p. 621). The figure also draws an edge from H2 to H4 with weight 0, which is left out here.',
+    nodes: [['H1', '1', 0, 0], ['H2', '0', 300, 0], ['H3', '0', 0, 230], ['H4', '0', 300, 230]],
+    edges: [[0, 1, '1/2'], [0, 2, '1/2'], [1, 2, '1'], [2, 1, '1/2'], [2, 3, '1/2'], [3, 1, '1']]
+  },
+  cavenderFig2: {
+    name: 'Noninferiority at two margins, then superiority on six endpoints (Cavender et al., 2027, Fig. 2)',
+    note: 'Noninferiority and then superiority in a published cardiovascular outcomes trial (Cavender et al., 2027, American Heart Journal 304:107626, Fig. 2, p. 5). H1 and H2: noninferiority on the three-point major adverse cardiovascular events (MACE) composite, with hazard ratio margins 1.8 and 1.3. H3: superiority on a four-point MACE composite that adds coronary revascularisation. H4: superiority on the three-point composite. H5: superiority on a composite of three-point MACE and heart failure events. H1 holds all of α, and H1 to H5 form a fixed sequence. When H5 is rejected, half its level goes to H6 (superiority on death from any cause) and half to H7 (superiority on a composite of cardiovascular death and heart failure events). H6 passes everything to H7. H7 passes 0.999 to H6 and 0.001 to H8 (superiority on cardiovascular death), which passes everything to H6. The weights 0.999 and 0.001 are kept as printed; they work like 1 − ε and ε. The paper uses the weighted Bonferroni-based closed test at one-sided α = 0.025 (p. 6).',
+    nodes: [['H1', '1', 0, 0], ['H2', '0', 200, 0], ['H3', '0', 400, 0], ['H4', '0', 600, 0], ['H5', '0', 800, 0], ['H6', '0', 620, 220], ['H7', '0', 980, 220], ['H8', '0', 800, 380]],
+    edges: [[0, 1, '1'], [1, 2, '1'], [2, 3, '1'], [3, 4, '1'], [4, 5, '1/2'], [4, 6, '1/2'], [5, 6, '1'], [6, 5, '0.999'], [6, 7, '0.001'], [7, 5, '1']]
+  },
+  maherSuppFig1b: {
+    name: 'Two doses, a primary and two key secondary endpoints (Maher et al., 2026, supplemental Fig. 1b)',
+    note: 'Two doses compared with placebo on a primary endpoint and two key secondary endpoints (Maher et al., 2026, BMJ Open Respiratory Research 13:e004324, online supplemental figure 1b; protocol p. 5). This is the graph for EU submissions. H1, H2: the primary endpoint (change in forced vital capacity) for the high and the low dose, with weights 2/3 and 1/3. H3, H4: a disease progression composite for the high and the low dose. H7, H8: the 6-minute walk distance for the high and the low dose. The labels follow the figure, which numbers the hypotheses to match its graph for other regions (supplemental figure 1a, which adds two more endpoints). H1 passes 1/4 to H2 and 3/4 to H3. H2 passes 1/2 to H3 and 1/2 to H4. H3 passes 1/2 to H2 and 1/2 to H7. H4 passes 1 to H8. H7 passes 1 to H2, and H8 passes 1 to H1. The protocol controls the familywise one-sided type I error at α = 0.025 with this graph (p. 5).',
+    nodes: [['H1', '2/3', 0, 0], ['H2', '1/3', 300, 0], ['H3', '0', 0, 190], ['H4', '0', 300, 190], ['H7', '0', 0, 400], ['H8', '0', 300, 400]],
+    edges: [[0, 1, '1/4'], [0, 2, '3/4'], [1, 2, '1/2'], [1, 3, '1/2'], [2, 1, '1/2'], [2, 4, '1/2'], [3, 5, '1'], [4, 1, '1'], [5, 0, '1']],
+    groups: ['primary', 'primary', 'secondary', 'secondary', 'secondary', 'secondary']
+  },
+  dmitrienkoB2: {
+    name: 'Two doses, two endpoints: advanced chain procedure B2 (Dmitrienko and Paux, 2017, Fig. 2.12)',
+    note: 'Advanced Bonferroni-based chain procedure, Procedure B2 (Dmitrienko and Paux, 2017, chapter 2 of Dmitrienko and Pulkstenis (eds), Clinical Trial Optimization Using R, Case study 2.2, Fig. 2.12 and the transition matrix T2, p. 128). Two doses compared with placebo on a primary and a key secondary endpoint. H1, H2: the primary endpoint for the high and the low dose. H3, H4: the secondary endpoint for the high and the low dose (p. 124). H1 holds all of α. It passes g1 to H2 and 1 − g1 to H3. H2 passes g2 to H3 and 1 − g2 to H4. H3 passes 1 to H2, and H4 passes 1 to H3. A secondary hypothesis can be rejected only after the primary hypothesis for the same dose (p. 129). Fig. 2.13 (p. 130) gives the levels for the testing order H1, H2, H4, H3. The defaults here are g1 = g2 = 1/2. Under the case study\'s main data model, the book\'s weighted criteria are largest at g1 = 1 and g2 = 0 (p. 142), which makes B2 the fixed sequence H1, H2, H4, H3 (Fig. 2.20, p. 144).',
+    nodes: [['H1', '1', 0, 0], ['H2', '0', 300, 0], ['H3', '0', 0, 220], ['H4', '0', 300, 220]],
+    edges: [[0, 1, 'g1'], [0, 2, '1-g1'], [1, 2, 'g2'], [1, 3, '1-g2'], [2, 1, '1'], [3, 2, '1']], groups: ['primary', 'primary', 'secondary', 'secondary']
+  },
   successive: {
     name: 'General successive (Maurer et al., 2011)',
     note: 'Two doses and two hierarchical endpoints with free parameters γ and δ (written γ₁ and γ₂ in Maurer, Glimm and Bretz, 2011, Fig. 5, and in Bretz, Maurer and Hommel, 2011, Fig. 6; gMCP uses gamma and delta). H1 passes γ to H2 and 1−γ to its own secondary H3. H2 passes δ to H1 and 1−δ to H4. γ = δ = 1/2 gives the two doses, two endpoints template (simple successive II), and γ = δ = 0 gives simple successive I (gMCP: generalSuccessive). γ = δ = 1/3 gives the matched scheme of Chen et al. (2005, p. 1392) with minimum primary weight 2/3. With γ = δ, this graph is the Hochberg-based gatekeeping procedure that Kordzakhia et al. (2018, Table 1, p. 122) build with the enhanced mixture method, under the Bretz et al. (2011, eq. 8, p. 907) Simes test. That test uses Simes within H1, H2 and within H3, H4, and Bonferroni between them. Their truncation parameter γ is the graph\'s γ = δ. The Sketchpad does not offer that test: its Simes within groups option follows gMCP\'s rule.',
@@ -4237,8 +4270,9 @@ let PARAM_PTS = 1024, PARAM_SHIFTS = 8;
    probability is a smooth function of c. In every case the largest weight comes first (Genz and Bretz, 2009,
    section 4.1.3, variable ordering; the order is the same for every c, since each bound falls as its weight rises).
    Up to 1.3.7 every step drew new shifts with 512 points and 4 shifts, which left the constant up to 0.5% out for two
-   statistics and 2.6% for three (methods check of 27 October 2026, section 5.2; Ondra et al. 2016, eq. 1). cholL may
-   be singular (cholesky with psd): R = L L' is rebuilt from it in the new order. */
+   statistics and 2.6% for three (methods check of 27 October 2026, section 5.2; Ondra et al., 2016, Optimizing trial
+   designs for targeted therapies, PLoS ONE 11(9):e0163726, eq. 1, p. 3). cholL may be singular
+   (cholesky with psd): R = L L' is rebuilt from it in the new order. */
 function paramConstant(block, w, a, level, cholL, rand, cache) {
   const m = block.length;
   if (m === 1) return 1;
@@ -5027,7 +5061,7 @@ function runLiteratureSelfTests() {
     if (!(Math.abs(got - 0.952820217599207) < 1e-7)) return 'singular F, S, C: ' + got;
     return true;
   });
-  check('Parametric constant (1.4.0): exact for two statistics with weights 0.2 and 0.8 at rho sqrt(0.5) and sqrt(0.75), the worst cases of the 27 October methods check (Ondra et al., 2016, eq. 1), and for three with weights 0.1, 0.1, 0.8 at rho 0.9 (2.6% out in 1.3.7): c = 1.1120821, 1.1909560 and 1.2332754 within 0.01% (mvtnorm), the same for any seed', () => {
+  check('Parametric constant (1.4.0): exact for two statistics with weights 0.2 and 0.8 at rho sqrt(0.5) and sqrt(0.75), the worst cases of the 27 October methods check (Ondra et al., 2016, PLoS ONE, eq. 1, p. 3), and for three with weights 0.1, 0.1, 0.8 at rho 0.9 (2.6% out in 1.3.7): c = 1.1120821, 1.1909560 and 1.2332754 within 0.01% (mvtnorm), the same for any seed', () => {
     const ch = (m, r) => { const R = new Float64Array(m * m); for (let i = 0; i < m; i++) for (let j = 0; j < m; j++) R[i * m + j] = i === j ? 1 : r; return cholesky(R, m); };
     for (const [w, r, want] of [[[0.2, 0.8], Math.SQRT1_2, 1.1120820789], [[0.2, 0.8], Math.sqrt(0.75), 1.1909559806], [[0.1, 0.1, 0.8], 0.9, 1.2332753933]]) {
       for (const seed of [2011, 7]) {
@@ -5140,7 +5174,7 @@ function runLiteratureSelfTests() {
     if (wOf(G3, s, 'H3') !== '3/8' || wOf(G3, s, 'H2') !== '5/8') return `Fig. 3 after H1, H4: H3 ${wOf(G3, s, 'H3')}, H2 ${wOf(G3, s, 'H2')}`;
     return rj(G4) === 'H1,H2,H3,H4,H6' || 'Fig. 4 rejects ' + rj(G4);
   });
-  check('Wang et al. (2015), Fig. 3 (p. 18) and Table 1 (p. 19): primaries H1, H2 and secondaries H3, H4, α 0.05, five p-value rows under within-dose fixed sequences (Fig. 3(a)), Bonferroni parallel gatekeeping, serial gatekeeping with Holm in each family (ε edges) and the "no-dead-end" graph (Fig. 3(b)). All 20 printed results match except row 5 under serial gatekeeping, printed as H1 only: Holm rejects H1 then H2 (0.02 ≤ 0.025, 0.04 ≤ 0.05), then H3 and H4 (0.024 ≤ 0.025, 0.04 ≤ 0.05), so all four', () => {
+  check('Wang et al. (2015, Contemporary Clinical Trials), Fig. 3 (p. 18) and Table 1 (p. 19): primaries H1, H2 and secondaries H3, H4, α 0.05, five p-value rows under within-dose fixed sequences (Fig. 3(a)), Bonferroni parallel gatekeeping, serial gatekeeping with Holm in each family (ε edges) and the "no-dead-end" graph (Fig. 3(b)). All 20 printed results match except row 5 under serial gatekeeping, printed as H1 only: Holm rejects H1 then H2 (0.02 ≤ 0.025, 0.04 ≤ 0.05), then H3 and H4 (0.024 ≤ 0.025, 0.04 ≤ 0.05), so all four', () => {
     const L4 = ['H1', 'H2', 'H3', 'H4'], w = ['1/2', '1/2', '0', '0'];
     const fixed = mk(w, [[0, 0, 1, 0], [0, 0, 0, 1], [0, 0, 0, 0], [0, 0, 0, 0]], L4, 0.05);
     const par = mk(w, [[0, 0, '1/2', '1/2'], [0, 0, '1/2', '1/2'], [0, 0, 0, 1], [0, 0, 1, 0]], L4, 0.05);
@@ -5383,7 +5417,7 @@ function runLiteratureSelfTests() {
     if (rejLabels(B, rb) !== 'H1,H2') return '(b) rejected ' + rejLabels(B, rb);
     return near(rb.adj, [0.01532, 0.02414, 0.034], 1e-4) || '(b) adjusted ' + f5(rb.adj);
   });
-  check('Gou (2021), p. 643: Holm (3), alpha 0.05, p = (0.060, 0.031, 0.018): the closed Simes test gives adjusted p = (0.06, 0.06, 0.0465) and rejects H3 only; closed Bonferroni gives (0.062, 0.062, 0.054) and rejects none', () => {
+  check('Gou (2022), p. 643: Holm (3), alpha 0.05, p = (0.060, 0.031, 0.018): the closed Simes test gives adjusted p = (0.06, 0.06, 0.0465) and rejects H3 only; closed Bonferroni gives (0.062, 0.062, 0.054) and rejects none', () => {
     const G = load(generatedTemplate('holm', 3)), p = [0.060, 0.031, 0.018];
     const s = closedAdj(G, p, 0.05, 'simes'), b = closedAdj(G, p, 0.05, 'bonferroni');
     if (!near(s.adj, [0.06, 0.06, 0.0465], 1e-12) || rejLabels(G, s) !== 'H3') return 'Simes ' + f5(s.adj) + ' rejected ' + rejLabels(G, s);
@@ -5417,7 +5451,7 @@ function runLiteratureSelfTests() {
     }
     return true;
   });
-  check('Mielke et al. (2020), section 3.3: at least 3 of 6 primaries, alpha 0.05, p = (0.2, 0.001, 0.014, 0.002, 0.009, 0.15) and 1 for the secondary: the graph rejects H2, H4, H5 and H3 in that order, and the secondary is then at level 0.01; Holm (6) on the six primaries rejects the same four, with adjusted p = (0.3, 0.006, 0.042, 0.01, 0.036, 0.3)', () => {
+  check('Mielke et al. (2021), section 3.3: at least 3 of 6 primaries, alpha 0.05, p = (0.2, 0.001, 0.014, 0.002, 0.009, 0.15) and 1 for the secondary: the graph rejects H2, H4, H5 and H3 in that order, and the secondary is then at level 0.01; Holm (6) on the six primaries rejects the same four, with adjusted p = (0.3, 0.006, 0.042, 0.01, 0.036, 0.3)', () => {
     const G = load(entangledKOfM(6, 3, 0.05)), p = [0.2, 0.001, 0.014, 0.002, 0.009, 0.15, 1];
     const o = order(G, p, 0.05); if (o !== 'H2,H4,H5,H3') return 'order ' + o;
     const s = after(G, ['H2', 'H4', 'H5', 'H3']), sl = Q.toNum(s.w.get(G.nodes[6].id)) * 0.05;
@@ -5477,6 +5511,123 @@ function runLiteratureSelfTests() {
   check('Maurer, Bretz and Xun (2023), p. 2791: parametric test on two hypotheses with equal weights and correlation 0, p = (0.012579, 0.9), alpha 0.025: the intersection has adjusted p 0.025000', () => {
     const r = closedAdj(load(generatedTemplate('holm', 2)), [0.012579, 0.9], 0.025, 'parametric', { corr: eq(2, 0) });
     const v = r.subsets.find(s => s.mask === 3).adjP; return Math.abs(v - 0.025) <= 1e-5 || 'intersection ' + v.toFixed(6);
+  });
+  /* 1.4.35: worked examples from the literature check of 4 December 2026 */
+  const xbG = () => load(templateJSON('xiBrockmannFig1'));
+  const xbCorr = () => {
+    const n0 = 3344, n = [2263, 2284, 2170], r = (i, j) => Math.sqrt(n[i] / (n[i] + n0)) * Math.sqrt(n[j] / (n[j] + n0));
+    return Array.from({ length: 9 }, (_, i) => Array.from({ length: 9 }, (_, j) => (i === j ? 1 : (i < 3 && j < 3 ? r(i, j) : null))));
+  };
+  check('Xi and Brockmann (2026), Table 1 (p. 4): the template from their Fig. 1 (p. 3) gives the weights of the five intersections printed, to 3 decimals: I (0.2, 0.4, 0.4, then 0); without H2 (H1 0.228, H3 0.652, H6 0.108, H7 0.012); without H2 and H6 (0.228, 0.652, H7 0.12); without H2, H6 and H7 (0.228, 0.772); without H1 and H2 (H3 0.778, H4 0.064, H5 0.007, H6 0.137, H7 0.015); every other weight 0', () => {
+    const G = xbG(), rows = [[[], [0.2, 0.4, 0.4, 0, 0, 0, 0, 0, 0]], [['H2'], [0.228, null, 0.652, 0, 0, 0.108, 0.012, 0, 0]], [['H2', 'H6'], [0.228, null, 0.652, 0, 0, null, 0.12, 0, 0]], [['H2', 'H6', 'H7'], [0.228, null, 0.772, 0, 0, null, null, 0, 0]], [['H1', 'H2'], [null, null, 0.778, 0.064, 0.007, 0.137, 0.015, 0, 0]]];
+    for (const [out, want] of rows) {
+      const st = after(G, out);
+      for (let i = 0; i < 9; i++) {
+        const q = st.w.get(G.nodes[i].id);
+        if (want[i] === null ? q != null : !(q != null && Math.abs(Q.toNum(q) - want[i]) <= 0.0005)) return `without ${out.join(', ') || 'none'}: H${i + 1} ${q == null ? 'rejected' : Q.toNum(q).toFixed(4)}`;
+      }
+    }
+    return true;
+  });
+  check('Xi and Brockmann (2026), Table 2 (p. 6), upper panel, and Table 4 (p. 7): one-sided α 0.0245; the parametric test on H1, H2 and H3 with correlation √(nᵢ/(nᵢ + n₀))·√(nⱼ/(nⱼ + n₀)), n₀ = 3344 and n = (2263, 2284, 2170) (p. 6), and Bonferroni on H4 to H9 (no correlation entered for them): the local levels of the five intersections match to 5 decimals (I: 0.00529, 0.01058, 0.01058; without H2: 0.00580, 0.01658, 0.00265, 0.00029; without H2 and H6: 0.00580, 0.01658, 0.00294; without H2, H6 and H7: 0.00579, 0.01962; without H1 and H2: 0.01905, 0.00156, 0.00017, 0.00335, 0.00037), and c = 1.03781 without H2', () => {
+    const G = xbG(), corr = xbCorr(), a = 0.0245;
+    const cr = closedTestCritical(floatGraph(G), a, 'parametric', { upscale: false, corrAt: (i, j) => corr[i][j], rand: mulberry32(2011), cache: new Map() });
+    const lev = out => {
+      let mask = 511; for (const k of out) mask &= ~(1 << (k - 1));
+      const e = cr.crit[mask], v = Array(9).fill(0);
+      for (const b of e.blocks) for (const i of b.b) v[i] = b.c * e.w[e.idx.indexOf(i)] * a;
+      return { v, c: e.blocks.filter(b => b.b.length > 1).map(b => b.c) };
+    };
+    const rows = [[[], { 0: 0.00529, 1: 0.01058, 2: 0.01058 }], [[2], { 0: 0.00580, 2: 0.01658, 5: 0.00265, 6: 0.00029 }], [[2, 6], { 0: 0.00580, 2: 0.01658, 6: 0.00294 }], [[2, 6, 7], { 0: 0.00579, 2: 0.01962 }], [[1, 2], { 2: 0.01905, 3: 0.00156, 4: 0.00017, 5: 0.00335, 6: 0.00037 }]];
+    for (const [out, want] of rows) {
+      const { v } = lev(out);
+      for (let i = 0; i < 9; i++) if (!out.includes(i + 1) && Math.abs(v[i] - (want[i] || 0)) > 5e-6) return `without ${out.map(k => 'H' + k).join(', ') || 'none'}: H${i + 1} ${v[i].toFixed(6)}`;
+    }
+    const c = lev([2]).c;
+    return (c.length === 1 && Math.abs(c[0] - 1.03781) <= 5e-6) || 'c without H2: ' + c.join(', ');
+  });
+  check('Xi and Brockmann (2026), Tables 3 and 4 (pp. 6-7): the same tests with p = (0.01570, 0.010375, 0.15000, 0.00200, 0.00300, 0.00250, 0.01000, 0.06000, 0.03500) give adjusted p = (0.06489, 0.02405, 0.15000, 0.06489, 0.06489, 0.02405, 0.06483, 0.15000, 0.15000) to 5 decimals, and H2 and H6 are rejected', () => {
+    const G = xbG(), p = [0.01570, 0.010375, 0.15, 0.002, 0.003, 0.0025, 0.01, 0.06, 0.035];
+    const r = closedAdj(G, p, 0.0245, 'parametric', { corr: xbCorr() });
+    if (rejLabels(G, r) !== 'H2,H6') return 'rejected ' + rejLabels(G, r);
+    return near(r.adj, [0.06489, 0.02405, 0.15, 0.06489, 0.06489, 0.02405, 0.06483, 0.15, 0.15], 5e-6) || 'adjusted ' + f5(r.adj);
+  });
+  check('Xi and Brockmann (2026), Table 5 (p. 8), Bonferroni on the secondaries: marginal power 85% for H1 to H3, 75% for H4, H6 and H8, and 65% for H5, H7 and H9; correlation 0.4 between doses on the same endpoint, 0.3 between endpoints of the same dose and 0.12 otherwise; the parametric test on H1 to H3 with correlation 0.4 (p. 7); 100,000 runs with seed 2009: the local power of each hypothesis is within 0.006 of the printed value (0.72320, 0.79011, 0.80355, 0.40527, 0.27995, 0.49630, 0.35593, 0.57658, 0.43457, from 10⁶ runs)', () => {
+    const G = xbG(), m = 9, a = 0.0245, ep = [0, 0, 0, 1, 2, 1, 2, 1, 2], dose = [0, 1, 2, 0, 0, 1, 1, 2, 2], R = new Float64Array(m * m);
+    for (let i = 0; i < m; i++) for (let j = 0; j < m; j++) R[i * m + j] = i === j ? 1 : ep[i] === ep[j] ? 0.4 : dose[i] === dose[j] ? 0.3 : 0.12;
+    const mean = Float64Array.from([85, 85, 85, 75, 65, 75, 65, 75, 65], x => qnorm(1 - a) + qnorm(x / 100));
+    const ctx = { upscale: false, corrAt: (i, j) => (i < 3 && j < 3 && i !== j ? 0.4 : null), rand: mulberry32(2011), cache: new Map() };
+    const fg = floatGraph(G), cr = closedTestCritical(fg, a, 'parametric', ctx), L = cholesky(R, m), norm = normalGen(mulberry32(2009)), n = 100000;
+    const tally = { n: 0, rej: Array(m).fill(0), any: 0, all: 0, total: 0, custom: 0 };
+    while (tally.n < n) simulateChunk(fg, mean, L, a, Math.min(5000, n - tally.n), norm, tally, null, (pp, out) => closedTestFast(m, cr.crit, pp, a, 'parametric', ctx, out));
+    const got = tally.rej.map(x => x / n);
+    return near(got, [0.72320, 0.79011, 0.80355, 0.40527, 0.27995, 0.49630, 0.35593, 0.57658, 0.43457], 0.006) || 'power ' + got.map(x => x.toFixed(4)).join(' ');
+  });
+  check('Huque, Alosh and Bhore (2011), Fig. 3 (pp. 620-621): the template of Fig. 3(a) updates as printed. After H1: H2 1/2, H3 1/2, H4 0 (Fig. 3(b)). After H1 and H2: H3 has all of α and passes 1 to H4 (Fig. 3(c)). After H1 and H3: H2 3/4 and H4 1/4, with weight 1 each way between them (Fig. 3(d))', () => {
+    const G = load(templateJSON('huqueAloshBhoreFig3'));
+    const b = after(G, ['H1']), c = after(G, ['H1', 'H2']), d = after(G, ['H1', 'H3']);
+    const got = [wOf(G, b, 'H2'), wOf(G, b, 'H3'), wOf(G, b, 'H4'), wOf(G, c, 'H3'), wOf(G, c, 'H4'), gOf(G, c, 'H3', 'H4'), wOf(G, d, 'H2'), wOf(G, d, 'H4'), gOf(G, d, 'H2', 'H4'), gOf(G, d, 'H4', 'H2')].join(' ');
+    return got === '1/2 1/2 0 1 0 1 3/4 1/4 1 1' || got;
+  });
+  const ordOf = (G, p, a) => runProcedure(stateFromGraph(G), pOfG(G, p), a).order.map(id => G.nodes.find(n => n.id === id).label).join(',');
+  check('Bretz, Maurer and Maca (2014), Fig. 14.3 (p. 358) and pp. 358-359: α 0.025, weights (1/2, 1/2, 0); H1 and H2 each pass 1/2 to the other and 1/2 to H3, which passes nothing on; p = (0.015, 0.001, 0.1): H2 is rejected, then H1; adjusted p = (0.02, 0.002, 0.1)', () => {
+    const G = mk(['1/2', '1/2', '0'], [[0, '1/2', '1/2'], ['1/2', 0, '1/2'], [0, 0, 0]], ['H1', 'H2', 'H3'], 0.025), p = [0.015, 0.001, 0.1];
+    const ord = ordOf(G, p, 0.025), adj = closedAdj(G, p, 0.025, 'bonferroni').adj;
+    if (ord !== 'H2,H1') return 'order ' + ord;
+    return near(adj, [0.02, 0.002, 0.1], 1e-12) || 'adjusted ' + f5(adj);
+  });
+  check('Bretz, Maurer and Maca (2014), diabetes case study: the graph of Fig. 14.5 (p. 364) with g12 = g21 = 1/2, as in the transition matrix on p. 368; α 0.025, weights (1/2, 1/2, 0, 0); H1 passes 1/2 to H2 and to H3, H2 passes 1/2 to H1 and to H4, H3 passes 1 to H2, H4 passes 1 to H1; p = (0.1, 0.001, 0.0001, 0.005): only H2 and H4 are rejected, although p3 = 0.0001 (Fig. 14.8, p. 369); adjusted p = (0.1, 0.002, 0.1, 0.02) (p. 369)', () => {
+    const G = mk(['1/2', '1/2', '0', '0'], [[0, '1/2', '1/2', 0], ['1/2', 0, 0, '1/2'], [0, 1, 0, 0], [1, 0, 0, 0]], ['H1', 'H2', 'H3', 'H4'], 0.025), p = [0.1, 0.001, 0.0001, 0.005];
+    const ord = ordOf(G, p, 0.025), r = closedAdj(G, p, 0.025, 'bonferroni');
+    if (ord !== 'H2,H4' || rejLabels(G, r) !== 'H2,H4') return `step-through ${ord}, closed test ${rejLabels(G, r)}`;
+    return near(r.adj, [0.1, 0.002, 0.1, 0.02], 1e-12) || 'adjusted ' + f5(r.adj);
+  });
+  check('Bretz, Maurer and Maca (2014), pp. 372-373, Figs. 14.10 and 14.11: α 0.025, weights 1/3 each, p = (0.015, 0.001, 0.02). The fallback template gives adjusted p (0.045, 0.003, 0.03); the improved fallback I template, which is Fig. 14.11(a) with γ = 1/2 (Wiens and Dmitrienko, 2005), gives (0.03, 0.003, 0.03); the improved fallback II template, which is Fig. 14.11(b) (Hommel and Bretz, 2008), gives (0.0225, 0.003, 0.0225) as ε goes to 0 (ε = 10⁻⁹ here) and rejects all three', () => {
+    const p = [0.015, 0.001, 0.02], run = (key, eps) => {
+      const G = load(templateJSON(key));
+      if (eps) { G.vars = Object.assign({}, G.vars || {}, { 'ε': Q.parse('1/1000000000') }); evaluateGraph(G); }
+      return { G, r: closedAdj(G, p, 0.025, 'bonferroni') };
+    };
+    const want = [['fallback', [0.045, 0.003, 0.03], 'H2'], ['improvedFallbackI', [0.03, 0.003, 0.03], 'H2'], ['improvedFallbackII', [0.0225, 0.003, 0.0225], 'H1,H2,H3']];
+    for (const [key, adj, rej] of want) {
+      const { G, r } = run(key, key === 'improvedFallbackII');
+      if (!near(r.adj, adj, 1e-6) || rejLabels(G, r) !== rej) return `${key}: adjusted ${f5(r.adj)}, rejected ${rejLabels(G, r)}`;
+    }
+    return true;
+  });
+  check('Bretz, Maurer and Maca (2014), Fig. 14.13 and p. 379: noninferiority (H1, H2) and then superiority (H3, H4) for a low and a high dose; weights (1/2, 1/2, 0, 0); H1 passes 1 to H3, H2 to H4, H3 to H2 and H4 to H1; the parametric test with correlation 1 between the two hypotheses of a dose (entered as 0.999999; the app takes no ±1) and 0.5 otherwise; p = (0.01, 0.02, 0.005, 0.5): H1 is rejected (0.01 ≤ 1.0783 × 0.0125 = 0.0135), then H3 and H2; H4 is not', () => {
+    const G = mk(['1/2', '1/2', '0', '0'], [[0, 0, 1, 0], [0, 0, 0, 1], [0, 1, 0, 0], [1, 0, 0, 0]], ['H1', 'H2', 'H3', 'H4'], 0.025);
+    const r1 = 0.999999, corr = [[1, 0.5, r1, 0.5], [0.5, 1, 0.5, r1], [r1, 0.5, 1, 0.5], [0.5, r1, 0.5, 1]];
+    const r = closedAdj(G, [0.01, 0.02, 0.005, 0.5], 0.025, 'parametric', { corr });
+    return rejLabels(G, r) === 'H1,H2,H3' || 'rejected ' + rejLabels(G, r) + ', adjusted ' + f5(r.adj);
+  });
+  /* every weight, then every nonzero edge, of a loaded template, exactly */
+  const drawn = G => {
+    const st = stateFromGraph(G), L = G.nodes.map(n => n.label);
+    const edges = G.nodes.flatMap((a, i) => G.nodes.map((b, j) => { const q = getg(st, a.id, b.id); return i !== j && !Q.isZero(q) ? `${L[i]}>${L[j]} ${Q.exact(q)}` : ''; })).filter(Boolean);
+    return G.nodes.map((n, i) => `${L[i]} ${Q.exact(st.w.get(n.id))}`).join(', ') + '; ' + edges.join(', ');
+  };
+  check('Cavender et al. (2027), Fig. 2 (p. 5): every weight and edge of the template is as printed. H1 has weight 1, the rest 0; H1 to H5 is a fixed sequence; H5 passes 1/2 to H6 and 1/2 to H7; H6 passes 1 to H7; H7 passes 0.999 to H6 and 0.001 to H8; H8 passes 1 to H6', () => {
+    const got = drawn(load(templateJSON('cavenderFig2')));
+    return got === 'H1 1, H2 0, H3 0, H4 0, H5 0, H6 0, H7 0, H8 0; H1>H2 1, H2>H3 1, H3>H4 1, H4>H5 1, H5>H6 1/2, H5>H7 1/2, H6>H7 1, H7>H6 999/1000, H7>H8 1/1000, H8>H6 1' || got;
+  });
+  check('Maher et al. (2026), online supplemental figure 1b: every weight and edge of the template is as printed. H1 2/3 and H2 1/3; H1 passes 1/4 to H2 and 3/4 to H3; H2 passes 1/2 to H3 and 1/2 to H4; H3 passes 1/2 to H2 and 1/2 to H7; H4 passes 1 to H8; H7 passes 1 to H2; H8 passes 1 to H1', () => {
+    const got = drawn(load(templateJSON('maherSuppFig1b')));
+    return got === 'H1 2/3, H2 1/3, H3 0, H4 0, H7 0, H8 0; H1>H2 1/4, H1>H3 3/4, H2>H3 1/2, H2>H4 1/2, H3>H2 1/2, H3>H7 1/2, H4>H8 1, H7>H2 1, H8>H1 1' || got;
+  });
+  check('Dmitrienko and Paux (2017), Procedure B2: the template has the weights W2 = (1, 0, 0, 0) and the transition matrix T2 of p. 128 (Fig. 2.12), with g1 = g2 = 1/2 by default. Its levels follow Fig. 2.13 (p. 130), checked at the defaults and at g1 = 1/4, g2 = 1/3: after H1, H2 has αg1 and H3 α(1 − g1); after H1 and H2, H4 has αg1(1 − g2) and H3 α(1 − g1 + g1g2); after H1, H2 and H4, H3 has α; after H1 and H3, H2 has α; after H1, H3 and H2, H4 has α', () => {
+    const G = load(templateJSON('dmitrienkoB2')), lab = id => G.nodes.find(n => n.id === id).label;
+    const exprs = G.edges.map(e => `${lab(e.from)}>${lab(e.to)} ${e.expr || Q.exact(e.g)}`).sort().join(', ');
+    if (exprs !== 'H1>H2 g1, H1>H3 1-g1, H2>H3 g2, H2>H4 1-g2, H3>H2 1, H4>H3 1') return 'edges ' + exprs;
+    const defs = ['g1', 'g2'].map(v => G.vars && G.vars[v] ? Q.exact(G.vars[v]) : '-').join(' ');
+    if (defs !== '1/2 1/2') return 'defaults ' + defs;
+    for (const [g1, g2, want] of [['1/2', '1/2', '1, 0, 0, 0; 1/2 1/2 0; 3/4 1/4; 1; 1 0; 1'], ['1/4', '1/3', '1, 0, 0, 0; 1/4 3/4 0; 5/6 1/6; 1; 1 0; 1']]) {
+      G.vars = Object.assign({}, G.vars, { g1: Q.parse(g1), g2: Q.parse(g2) }); evaluateGraph(G);
+      const st0 = stateFromGraph(G), b = after(G, ['H1']), c = after(G, ['H1', 'H2']), d = after(G, ['H1', 'H2', 'H4']), e = after(G, ['H1', 'H3']), f = after(G, ['H1', 'H3', 'H2']);
+      const got = [G.nodes.map(n => Q.exact(st0.w.get(n.id))).join(', '), [wOf(G, b, 'H2'), wOf(G, b, 'H3'), wOf(G, b, 'H4')].join(' '), [wOf(G, c, 'H3'), wOf(G, c, 'H4')].join(' '), wOf(G, d, 'H3'), [wOf(G, e, 'H2'), wOf(G, e, 'H4')].join(' '), wOf(G, f, 'H4')].join('; ');
+      if (got !== want) return `g1 = ${g1}, g2 = ${g2}: ${got}`;
+    }
+    return true;
   });
   return res;
 }
