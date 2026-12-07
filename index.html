@@ -526,6 +526,10 @@ table.t td:first-child { white-space: nowrap; }
           <option value="successiveI">Simple successive I</option>
           <option value="successive">General successive (γ, δ)</option>
           <option value="bretz2011">Bretz, Maurer and Hommel (2011): three doses, two endpoints</option>
+          <option value="xiBrockmannFig1">Three doses, a primary and two secondary endpoints (Xi and Brockmann, 2026, Fig. 1)</option>
+          <option value="huqueAloshBhoreFig3">Composite endpoint and death: noninferiority, then superiority (Huque, Alosh and Bhore, 2011, Fig. 3)</option>
+          <option value="cavenderFig2">Noninferiority at two margins, then superiority on six endpoints (Cavender et al., 2027, Fig. 2)</option>
+          <option value="maherSuppFig1b">Two doses, a primary and two key secondary endpoints (Maher et al., 2026, supplemental Fig. 1b)</option>
           <option value="truncatedHolm">Truncated Holm (γ)</option>
           <option value="improvedFallbackI">Improved fallback I (Wiens and Dmitrienko)</option>
           <option value="improvedFallbackIAny">Improved fallback I for any m (type the weights)</option>
@@ -533,6 +537,7 @@ table.t td:first-child { white-space: nowrap; }
           <option value="cycle">Cycle graph</option>
           <option value="efficacySafety" data-adv="1">Efficacy and safety for three treatments (Bretz et al., 2009, Fig. 8)</option>
           <option value="hungWang" data-adv="1">Hung and Wang (2010): non-inferiority then superiority (ν, τ, ω)</option>
+          <option value="dmitrienkoB2" data-adv="1">Advanced chain procedure B2 (Dmitrienko and Paux, 2017; g1, g2)</option>
         </optgroup>
         <optgroup label="Entangled graphs (Maurer and Bretz, 2013)">
           <option value="ent:maurerFig2">Two doses with memory (Fig. 2, ε edges)</option>
@@ -681,8 +686,8 @@ table.t td:first-child { white-space: nowrap; }
 <script>
 'use strict';
 /* Version shown in About, the footer and the exports. Bump on every published change. */
-const APP_VERSION = '1.4.34';
-const APP_DATE = '2026-12-04';
+const APP_VERSION = '1.4.35';
+const APP_DATE = '2026-12-07';
 /* Public home of the source; shown in About when set. Repository name: multiplicity-graph-sketchpad. */
 const REPO_URL = 'https://github.com/niamhfitzgerald/multiplicity-graph-sketchpad';
 /* The author's LinkedIn profile; the header byline and About link to it. */
@@ -3213,6 +3218,39 @@ Object.assign(TEMPLATES, {
     nodes: [['H11', '1/3', 0, 0], ['H21', '1/3', 260, 0], ['H31', '1/3', 520, 0], ['H12', '0', 0, 220], ['H22', '0', 260, 220], ['H32', '0', 520, 220]],
     edges: [[0, 1, '1/2'], [0, 3, '1/2'], [1, 0, '1/3'], [1, 2, '1/3'], [1, 4, '1/3'], [2, 1, '1/2'], [2, 5, '1/2'], [3, 1, '1'], [4, 0, '1/2'], [4, 2, '1/2'], [5, 1, '1']], groups: ['primary', 'primary', 'primary', 'secondary', 'secondary', 'secondary']
   },
+  xiBrockmannFig1: {
+    name: 'Three doses, a primary and two secondary endpoints (Xi and Brockmann, 2026, Fig. 1)',
+    note: 'Three doses compared with placebo on a primary endpoint and two secondary endpoints: the graph of a published cardiovascular outcomes trial (Xi and Brockmann, 2026, Biometrical Journal 68(6):e70205, Fig. 1, p. 3). H1, H2, H3: the primary endpoint for the highest, middle and lowest dose, with weights 0.2, 0.4 and 0.4. H4 and H5, H6 and H7, H8 and H9: the first and second secondary endpoints of each dose, in the same order; they start at 0. A rejected primary hypothesis passes most of its level to the other two doses and the rest to its own secondaries. Within a dose, the first secondary passes everything to the second, and the second passes 1 − ε back and ε to a primary hypothesis (for the lowest dose these two edges are the other way round). The trial tested H1, H2 and H3 with the weighted parametric test and all other hypotheses with the weighted Bonferroni test (p. 2). To do the same, choose the parametric test in the Test tab and enter only the correlations between H1, H2 and H3. With n₀ patients on placebo and nᵢ on dose i, the correlation of two dose comparisons is √(nᵢ/(nᵢ + n₀)) · √(nⱼ/(nⱼ + n₀)); with n₀ = 3344 and 2263, 2284 and 2170 on the doses it is about 0.40 (p. 6). The paper uses one-sided α = 0.0245 (p. 2). It also proposes a weighted Simes test within each secondary endpoint, one for H4, H6 and H8 and one for H5, H7 and H9 (pp. 2-3; section 5.3, p. 7). The Sketchpad cannot use that together with the parametric test in one graph.',
+    nodes: [['H1', '0.2', 140, 0], ['H2', '0.4', 440, 0], ['H3', '0.4', 740, 0], ['H4', '0', 40, 280], ['H5', '0', 220, 280], ['H6', '0', 350, 280], ['H7', '0', 530, 280], ['H8', '0', 660, 280], ['H9', '0', 840, 280]],
+    edges: [[0, 1, '0.45'], [0, 2, '0.25', -90], [0, 3, '0.27'], [0, 4, '0.03'], [1, 0, '0.07'], [1, 2, '0.63'], [1, 5, '0.27'], [1, 6, '0.03'], [2, 0, '0.07', -90], [2, 1, '0.13'], [2, 7, '0.72'], [2, 8, '0.08'],
+      [3, 4, '1'], [4, 3, '1-ε'], [4, 1, 'ε'], [5, 6, '1'], [6, 5, '1-ε'], [6, 2, 'ε'], [7, 8, '1-ε'], [8, 7, '1'], [7, 1, 'ε']],
+    groups: ['primary', 'primary', 'primary', 'secondary', 'secondary', 'secondary', 'secondary', 'secondary', 'secondary']
+  },
+  huqueAloshBhoreFig3: {
+    name: 'Composite endpoint and death: noninferiority, then superiority (Huque, Alosh and Bhore, 2011, Fig. 3)',
+    note: 'Noninferiority and superiority on a composite endpoint of death or hospitalisation, and on death alone (Huque, Alosh and Bhore, 2011, Journal of Biopharmaceutical Statistics 21(4):610-634, Fig. 3(a), p. 620). H1: noninferiority on the composite. H2: superiority on the composite. H3: noninferiority on death. H4: superiority on death. H1 is tested first at the full level. If it is rejected, its level is split equally between H2 and H3, since it is not known which is easier to reject (p. 620). H2 passes everything to H3. H3 passes half to H2 and half to H4. H4 passes everything back to H2. So superiority on death is tested only after noninferiority on death. After H1 and H3 are rejected, H2 has 3/4 and H4 1/4, with weight 1 each way between them (Fig. 3(d), p. 621). The figure also draws an edge from H2 to H4 with weight 0, which is left out here.',
+    nodes: [['H1', '1', 0, 0], ['H2', '0', 300, 0], ['H3', '0', 0, 230], ['H4', '0', 300, 230]],
+    edges: [[0, 1, '1/2'], [0, 2, '1/2'], [1, 2, '1'], [2, 1, '1/2'], [2, 3, '1/2'], [3, 1, '1']]
+  },
+  cavenderFig2: {
+    name: 'Noninferiority at two margins, then superiority on six endpoints (Cavender et al., 2027, Fig. 2)',
+    note: 'Noninferiority and then superiority in a published cardiovascular outcomes trial (Cavender et al., 2027, American Heart Journal 304:107626, Fig. 2, p. 5). H1 and H2: noninferiority on the three-point major adverse cardiovascular events (MACE) composite, with hazard ratio margins 1.8 and 1.3. H3: superiority on a four-point MACE composite that adds coronary revascularisation. H4: superiority on the three-point composite. H5: superiority on a composite of three-point MACE and heart failure events. H1 holds all of α, and H1 to H5 form a fixed sequence. When H5 is rejected, half its level goes to H6 (superiority on death from any cause) and half to H7 (superiority on a composite of cardiovascular death and heart failure events). H6 passes everything to H7. H7 passes 0.999 to H6 and 0.001 to H8 (superiority on cardiovascular death), which passes everything to H6. The weights 0.999 and 0.001 are kept as printed; they work like 1 − ε and ε. The paper uses the weighted Bonferroni-based closed test at one-sided α = 0.025 (p. 6).',
+    nodes: [['H1', '1', 0, 0], ['H2', '0', 200, 0], ['H3', '0', 400, 0], ['H4', '0', 600, 0], ['H5', '0', 800, 0], ['H6', '0', 620, 220], ['H7', '0', 980, 220], ['H8', '0', 800, 380]],
+    edges: [[0, 1, '1'], [1, 2, '1'], [2, 3, '1'], [3, 4, '1'], [4, 5, '1/2'], [4, 6, '1/2'], [5, 6, '1'], [6, 5, '0.999'], [6, 7, '0.001'], [7, 5, '1']]
+  },
+  maherSuppFig1b: {
+    name: 'Two doses, a primary and two key secondary endpoints (Maher et al., 2026, supplemental Fig. 1b)',
+    note: 'Two doses compared with placebo on a primary endpoint and two key secondary endpoints (Maher et al., 2026, BMJ Open Respiratory Research 13:e004324, online supplemental figure 1b; protocol p. 5). This is the graph for EU submissions. H1, H2: the primary endpoint (change in forced vital capacity) for the high and the low dose, with weights 2/3 and 1/3. H3, H4: a disease progression composite for the high and the low dose. H7, H8: the 6-minute walk distance for the high and the low dose. The labels follow the figure, which numbers the hypotheses to match its graph for other regions (supplemental figure 1a, which adds two more endpoints). H1 passes 1/4 to H2 and 3/4 to H3. H2 passes 1/2 to H3 and 1/2 to H4. H3 passes 1/2 to H2 and 1/2 to H7. H4 passes 1 to H8. H7 passes 1 to H2, and H8 passes 1 to H1. The protocol controls the familywise one-sided type I error at α = 0.025 with this graph (p. 5).',
+    nodes: [['H1', '2/3', 0, 0], ['H2', '1/3', 300, 0], ['H3', '0', 0, 190], ['H4', '0', 300, 190], ['H7', '0', 0, 400], ['H8', '0', 300, 400]],
+    edges: [[0, 1, '1/4'], [0, 2, '3/4'], [1, 2, '1/2'], [1, 3, '1/2'], [2, 1, '1/2'], [2, 4, '1/2'], [3, 5, '1'], [4, 1, '1'], [5, 0, '1']],
+    groups: ['primary', 'primary', 'secondary', 'secondary', 'secondary', 'secondary']
+  },
+  dmitrienkoB2: {
+    name: 'Two doses, two endpoints: advanced chain procedure B2 (Dmitrienko and Paux, 2017, Fig. 2.12)',
+    note: 'Advanced Bonferroni-based chain procedure, Procedure B2 (Dmitrienko and Paux, 2017, chapter 2 of Dmitrienko and Pulkstenis (eds), Clinical Trial Optimization Using R, Case study 2.2, Fig. 2.12 and the transition matrix T2, p. 128). Two doses compared with placebo on a primary and a key secondary endpoint. H1, H2: the primary endpoint for the high and the low dose. H3, H4: the secondary endpoint for the high and the low dose (p. 124). H1 holds all of α. It passes g1 to H2 and 1 − g1 to H3. H2 passes g2 to H3 and 1 − g2 to H4. H3 passes 1 to H2, and H4 passes 1 to H3. A secondary hypothesis can be rejected only after the primary hypothesis for the same dose (p. 129). Fig. 2.13 (p. 130) gives the levels for the testing order H1, H2, H4, H3. The defaults here are g1 = g2 = 1/2. Under the case study\'s main data model, the book\'s weighted criteria are largest at g1 = 1 and g2 = 0 (p. 142), which makes B2 the fixed sequence H1, H2, H4, H3 (Fig. 2.20, p. 144).',
+    nodes: [['H1', '1', 0, 0], ['H2', '0', 300, 0], ['H3', '0', 0, 220], ['H4', '0', 300, 220]],
+    edges: [[0, 1, 'g1'], [0, 2, '1-g1'], [1, 2, 'g2'], [1, 3, '1-g2'], [2, 1, '1'], [3, 2, '1']], groups: ['primary', 'primary', 'secondary', 'secondary']
+  },
   successive: {
     name: 'General successive (Maurer et al., 2011)',
     note: 'Two doses and two hierarchical endpoints with free parameters γ and δ (written γ₁ and γ₂ in Maurer, Glimm and Bretz, 2011, Fig. 5, and in Bretz, Maurer and Hommel, 2011, Fig. 6; gMCP uses gamma and delta). H1 passes γ to H2 and 1−γ to its own secondary H3. H2 passes δ to H1 and 1−δ to H4. γ = δ = 1/2 gives the two doses, two endpoints template (simple successive II), and γ = δ = 0 gives simple successive I (gMCP: generalSuccessive). γ = δ = 1/3 gives the matched scheme of Chen et al. (2005, p. 1392) with minimum primary weight 2/3. With γ = δ, this graph is the Hochberg-based gatekeeping procedure that Kordzakhia et al. (2018, Table 1, p. 122) build with the enhanced mixture method, under the Bretz et al. (2011, eq. 8, p. 907) Simes test. That test uses Simes within H1, H2 and within H3, H4, and Bonferroni between them. Their truncation parameter γ is the graph\'s γ = δ. The Sketchpad does not offer that test: its Simes within groups option follows gMCP\'s rule.',
@@ -4918,8 +4956,9 @@ let PARAM_PTS = 1024, PARAM_SHIFTS = 8;
    probability is a smooth function of c. In every case the largest weight comes first (Genz and Bretz, 2009,
    section 4.1.3, variable ordering; the order is the same for every c, since each bound falls as its weight rises).
    Up to 1.3.7 every step drew new shifts with 512 points and 4 shifts, which left the constant up to 0.5% out for two
-   statistics and 2.6% for three (methods check of 27 October 2026, section 5.2; Ondra et al. 2016, eq. 1). cholL may
-   be singular (cholesky with psd): R = L L' is rebuilt from it in the new order. */
+   statistics and 2.6% for three (methods check of 27 October 2026, section 5.2; Ondra et al., 2016, Optimizing trial
+   designs for targeted therapies, PLoS ONE 11(9):e0163726, eq. 1, p. 3). cholL may be singular
+   (cholesky with psd): R = L L' is rebuilt from it in the new order. */
 function paramConstant(block, w, a, level, cholL, rand, cache) {
   const m = block.length;
   if (m === 1) return 1;
@@ -5708,7 +5747,7 @@ function runLiteratureSelfTests() {
     if (!(Math.abs(got - 0.952820217599207) < 1e-7)) return 'singular F, S, C: ' + got;
     return true;
   });
-  check('Parametric constant (1.4.0): exact for two statistics with weights 0.2 and 0.8 at rho sqrt(0.5) and sqrt(0.75), the worst cases of the 27 October methods check (Ondra et al., 2016, eq. 1), and for three with weights 0.1, 0.1, 0.8 at rho 0.9 (2.6% out in 1.3.7): c = 1.1120821, 1.1909560 and 1.2332754 within 0.01% (mvtnorm), the same for any seed', () => {
+  check('Parametric constant (1.4.0): exact for two statistics with weights 0.2 and 0.8 at rho sqrt(0.5) and sqrt(0.75), the worst cases of the 27 October methods check (Ondra et al., 2016, PLoS ONE, eq. 1, p. 3), and for three with weights 0.1, 0.1, 0.8 at rho 0.9 (2.6% out in 1.3.7): c = 1.1120821, 1.1909560 and 1.2332754 within 0.01% (mvtnorm), the same for any seed', () => {
     const ch = (m, r) => { const R = new Float64Array(m * m); for (let i = 0; i < m; i++) for (let j = 0; j < m; j++) R[i * m + j] = i === j ? 1 : r; return cholesky(R, m); };
     for (const [w, r, want] of [[[0.2, 0.8], Math.SQRT1_2, 1.1120820789], [[0.2, 0.8], Math.sqrt(0.75), 1.1909559806], [[0.1, 0.1, 0.8], 0.9, 1.2332753933]]) {
       for (const seed of [2011, 7]) {
@@ -5821,7 +5860,7 @@ function runLiteratureSelfTests() {
     if (wOf(G3, s, 'H3') !== '3/8' || wOf(G3, s, 'H2') !== '5/8') return `Fig. 3 after H1, H4: H3 ${wOf(G3, s, 'H3')}, H2 ${wOf(G3, s, 'H2')}`;
     return rj(G4) === 'H1,H2,H3,H4,H6' || 'Fig. 4 rejects ' + rj(G4);
   });
-  check('Wang et al. (2015), Fig. 3 (p. 18) and Table 1 (p. 19): primaries H1, H2 and secondaries H3, H4, α 0.05, five p-value rows under within-dose fixed sequences (Fig. 3(a)), Bonferroni parallel gatekeeping, serial gatekeeping with Holm in each family (ε edges) and the "no-dead-end" graph (Fig. 3(b)). All 20 printed results match except row 5 under serial gatekeeping, printed as H1 only: Holm rejects H1 then H2 (0.02 ≤ 0.025, 0.04 ≤ 0.05), then H3 and H4 (0.024 ≤ 0.025, 0.04 ≤ 0.05), so all four', () => {
+  check('Wang et al. (2015, Contemporary Clinical Trials), Fig. 3 (p. 18) and Table 1 (p. 19): primaries H1, H2 and secondaries H3, H4, α 0.05, five p-value rows under within-dose fixed sequences (Fig. 3(a)), Bonferroni parallel gatekeeping, serial gatekeeping with Holm in each family (ε edges) and the "no-dead-end" graph (Fig. 3(b)). All 20 printed results match except row 5 under serial gatekeeping, printed as H1 only: Holm rejects H1 then H2 (0.02 ≤ 0.025, 0.04 ≤ 0.05), then H3 and H4 (0.024 ≤ 0.025, 0.04 ≤ 0.05), so all four', () => {
     const L4 = ['H1', 'H2', 'H3', 'H4'], w = ['1/2', '1/2', '0', '0'];
     const fixed = mk(w, [[0, 0, 1, 0], [0, 0, 0, 1], [0, 0, 0, 0], [0, 0, 0, 0]], L4, 0.05);
     const par = mk(w, [[0, 0, '1/2', '1/2'], [0, 0, '1/2', '1/2'], [0, 0, 0, 1], [0, 0, 1, 0]], L4, 0.05);
@@ -6064,7 +6103,7 @@ function runLiteratureSelfTests() {
     if (rejLabels(B, rb) !== 'H1,H2') return '(b) rejected ' + rejLabels(B, rb);
     return near(rb.adj, [0.01532, 0.02414, 0.034], 1e-4) || '(b) adjusted ' + f5(rb.adj);
   });
-  check('Gou (2021), p. 643: Holm (3), alpha 0.05, p = (0.060, 0.031, 0.018): the closed Simes test gives adjusted p = (0.06, 0.06, 0.0465) and rejects H3 only; closed Bonferroni gives (0.062, 0.062, 0.054) and rejects none', () => {
+  check('Gou (2022), p. 643: Holm (3), alpha 0.05, p = (0.060, 0.031, 0.018): the closed Simes test gives adjusted p = (0.06, 0.06, 0.0465) and rejects H3 only; closed Bonferroni gives (0.062, 0.062, 0.054) and rejects none', () => {
     const G = load(generatedTemplate('holm', 3)), p = [0.060, 0.031, 0.018];
     const s = closedAdj(G, p, 0.05, 'simes'), b = closedAdj(G, p, 0.05, 'bonferroni');
     if (!near(s.adj, [0.06, 0.06, 0.0465], 1e-12) || rejLabels(G, s) !== 'H3') return 'Simes ' + f5(s.adj) + ' rejected ' + rejLabels(G, s);
@@ -6098,7 +6137,7 @@ function runLiteratureSelfTests() {
     }
     return true;
   });
-  check('Mielke et al. (2020), section 3.3: at least 3 of 6 primaries, alpha 0.05, p = (0.2, 0.001, 0.014, 0.002, 0.009, 0.15) and 1 for the secondary: the graph rejects H2, H4, H5 and H3 in that order, and the secondary is then at level 0.01; Holm (6) on the six primaries rejects the same four, with adjusted p = (0.3, 0.006, 0.042, 0.01, 0.036, 0.3)', () => {
+  check('Mielke et al. (2021), section 3.3: at least 3 of 6 primaries, alpha 0.05, p = (0.2, 0.001, 0.014, 0.002, 0.009, 0.15) and 1 for the secondary: the graph rejects H2, H4, H5 and H3 in that order, and the secondary is then at level 0.01; Holm (6) on the six primaries rejects the same four, with adjusted p = (0.3, 0.006, 0.042, 0.01, 0.036, 0.3)', () => {
     const G = load(entangledKOfM(6, 3, 0.05)), p = [0.2, 0.001, 0.014, 0.002, 0.009, 0.15, 1];
     const o = order(G, p, 0.05); if (o !== 'H2,H4,H5,H3') return 'order ' + o;
     const s = after(G, ['H2', 'H4', 'H5', 'H3']), sl = Q.toNum(s.w.get(G.nodes[6].id)) * 0.05;
@@ -6158,6 +6197,123 @@ function runLiteratureSelfTests() {
   check('Maurer, Bretz and Xun (2023), p. 2791: parametric test on two hypotheses with equal weights and correlation 0, p = (0.012579, 0.9), alpha 0.025: the intersection has adjusted p 0.025000', () => {
     const r = closedAdj(load(generatedTemplate('holm', 2)), [0.012579, 0.9], 0.025, 'parametric', { corr: eq(2, 0) });
     const v = r.subsets.find(s => s.mask === 3).adjP; return Math.abs(v - 0.025) <= 1e-5 || 'intersection ' + v.toFixed(6);
+  });
+  /* 1.4.35: worked examples from the literature check of 4 December 2026 */
+  const xbG = () => load(templateJSON('xiBrockmannFig1'));
+  const xbCorr = () => {
+    const n0 = 3344, n = [2263, 2284, 2170], r = (i, j) => Math.sqrt(n[i] / (n[i] + n0)) * Math.sqrt(n[j] / (n[j] + n0));
+    return Array.from({ length: 9 }, (_, i) => Array.from({ length: 9 }, (_, j) => (i === j ? 1 : (i < 3 && j < 3 ? r(i, j) : null))));
+  };
+  check('Xi and Brockmann (2026), Table 1 (p. 4): the template from their Fig. 1 (p. 3) gives the weights of the five intersections printed, to 3 decimals: I (0.2, 0.4, 0.4, then 0); without H2 (H1 0.228, H3 0.652, H6 0.108, H7 0.012); without H2 and H6 (0.228, 0.652, H7 0.12); without H2, H6 and H7 (0.228, 0.772); without H1 and H2 (H3 0.778, H4 0.064, H5 0.007, H6 0.137, H7 0.015); every other weight 0', () => {
+    const G = xbG(), rows = [[[], [0.2, 0.4, 0.4, 0, 0, 0, 0, 0, 0]], [['H2'], [0.228, null, 0.652, 0, 0, 0.108, 0.012, 0, 0]], [['H2', 'H6'], [0.228, null, 0.652, 0, 0, null, 0.12, 0, 0]], [['H2', 'H6', 'H7'], [0.228, null, 0.772, 0, 0, null, null, 0, 0]], [['H1', 'H2'], [null, null, 0.778, 0.064, 0.007, 0.137, 0.015, 0, 0]]];
+    for (const [out, want] of rows) {
+      const st = after(G, out);
+      for (let i = 0; i < 9; i++) {
+        const q = st.w.get(G.nodes[i].id);
+        if (want[i] === null ? q != null : !(q != null && Math.abs(Q.toNum(q) - want[i]) <= 0.0005)) return `without ${out.join(', ') || 'none'}: H${i + 1} ${q == null ? 'rejected' : Q.toNum(q).toFixed(4)}`;
+      }
+    }
+    return true;
+  });
+  check('Xi and Brockmann (2026), Table 2 (p. 6), upper panel, and Table 4 (p. 7): one-sided α 0.0245; the parametric test on H1, H2 and H3 with correlation √(nᵢ/(nᵢ + n₀))·√(nⱼ/(nⱼ + n₀)), n₀ = 3344 and n = (2263, 2284, 2170) (p. 6), and Bonferroni on H4 to H9 (no correlation entered for them): the local levels of the five intersections match to 5 decimals (I: 0.00529, 0.01058, 0.01058; without H2: 0.00580, 0.01658, 0.00265, 0.00029; without H2 and H6: 0.00580, 0.01658, 0.00294; without H2, H6 and H7: 0.00579, 0.01962; without H1 and H2: 0.01905, 0.00156, 0.00017, 0.00335, 0.00037), and c = 1.03781 without H2', () => {
+    const G = xbG(), corr = xbCorr(), a = 0.0245;
+    const cr = closedTestCritical(floatGraph(G), a, 'parametric', { upscale: false, corrAt: (i, j) => corr[i][j], rand: mulberry32(2011), cache: new Map() });
+    const lev = out => {
+      let mask = 511; for (const k of out) mask &= ~(1 << (k - 1));
+      const e = cr.crit[mask], v = Array(9).fill(0);
+      for (const b of e.blocks) for (const i of b.b) v[i] = b.c * e.w[e.idx.indexOf(i)] * a;
+      return { v, c: e.blocks.filter(b => b.b.length > 1).map(b => b.c) };
+    };
+    const rows = [[[], { 0: 0.00529, 1: 0.01058, 2: 0.01058 }], [[2], { 0: 0.00580, 2: 0.01658, 5: 0.00265, 6: 0.00029 }], [[2, 6], { 0: 0.00580, 2: 0.01658, 6: 0.00294 }], [[2, 6, 7], { 0: 0.00579, 2: 0.01962 }], [[1, 2], { 2: 0.01905, 3: 0.00156, 4: 0.00017, 5: 0.00335, 6: 0.00037 }]];
+    for (const [out, want] of rows) {
+      const { v } = lev(out);
+      for (let i = 0; i < 9; i++) if (!out.includes(i + 1) && Math.abs(v[i] - (want[i] || 0)) > 5e-6) return `without ${out.map(k => 'H' + k).join(', ') || 'none'}: H${i + 1} ${v[i].toFixed(6)}`;
+    }
+    const c = lev([2]).c;
+    return (c.length === 1 && Math.abs(c[0] - 1.03781) <= 5e-6) || 'c without H2: ' + c.join(', ');
+  });
+  check('Xi and Brockmann (2026), Tables 3 and 4 (pp. 6-7): the same tests with p = (0.01570, 0.010375, 0.15000, 0.00200, 0.00300, 0.00250, 0.01000, 0.06000, 0.03500) give adjusted p = (0.06489, 0.02405, 0.15000, 0.06489, 0.06489, 0.02405, 0.06483, 0.15000, 0.15000) to 5 decimals, and H2 and H6 are rejected', () => {
+    const G = xbG(), p = [0.01570, 0.010375, 0.15, 0.002, 0.003, 0.0025, 0.01, 0.06, 0.035];
+    const r = closedAdj(G, p, 0.0245, 'parametric', { corr: xbCorr() });
+    if (rejLabels(G, r) !== 'H2,H6') return 'rejected ' + rejLabels(G, r);
+    return near(r.adj, [0.06489, 0.02405, 0.15, 0.06489, 0.06489, 0.02405, 0.06483, 0.15, 0.15], 5e-6) || 'adjusted ' + f5(r.adj);
+  });
+  check('Xi and Brockmann (2026), Table 5 (p. 8), Bonferroni on the secondaries: marginal power 85% for H1 to H3, 75% for H4, H6 and H8, and 65% for H5, H7 and H9; correlation 0.4 between doses on the same endpoint, 0.3 between endpoints of the same dose and 0.12 otherwise; the parametric test on H1 to H3 with correlation 0.4 (p. 7); 100,000 runs with seed 2009: the local power of each hypothesis is within 0.006 of the printed value (0.72320, 0.79011, 0.80355, 0.40527, 0.27995, 0.49630, 0.35593, 0.57658, 0.43457, from 10⁶ runs)', () => {
+    const G = xbG(), m = 9, a = 0.0245, ep = [0, 0, 0, 1, 2, 1, 2, 1, 2], dose = [0, 1, 2, 0, 0, 1, 1, 2, 2], R = new Float64Array(m * m);
+    for (let i = 0; i < m; i++) for (let j = 0; j < m; j++) R[i * m + j] = i === j ? 1 : ep[i] === ep[j] ? 0.4 : dose[i] === dose[j] ? 0.3 : 0.12;
+    const mean = Float64Array.from([85, 85, 85, 75, 65, 75, 65, 75, 65], x => qnorm(1 - a) + qnorm(x / 100));
+    const ctx = { upscale: false, corrAt: (i, j) => (i < 3 && j < 3 && i !== j ? 0.4 : null), rand: mulberry32(2011), cache: new Map() };
+    const fg = floatGraph(G), cr = closedTestCritical(fg, a, 'parametric', ctx), L = cholesky(R, m), norm = normalGen(mulberry32(2009)), n = 100000;
+    const tally = { n: 0, rej: Array(m).fill(0), any: 0, all: 0, total: 0, custom: 0 };
+    while (tally.n < n) simulateChunk(fg, mean, L, a, Math.min(5000, n - tally.n), norm, tally, null, (pp, out) => closedTestFast(m, cr.crit, pp, a, 'parametric', ctx, out));
+    const got = tally.rej.map(x => x / n);
+    return near(got, [0.72320, 0.79011, 0.80355, 0.40527, 0.27995, 0.49630, 0.35593, 0.57658, 0.43457], 0.006) || 'power ' + got.map(x => x.toFixed(4)).join(' ');
+  });
+  check('Huque, Alosh and Bhore (2011), Fig. 3 (pp. 620-621): the template of Fig. 3(a) updates as printed. After H1: H2 1/2, H3 1/2, H4 0 (Fig. 3(b)). After H1 and H2: H3 has all of α and passes 1 to H4 (Fig. 3(c)). After H1 and H3: H2 3/4 and H4 1/4, with weight 1 each way between them (Fig. 3(d))', () => {
+    const G = load(templateJSON('huqueAloshBhoreFig3'));
+    const b = after(G, ['H1']), c = after(G, ['H1', 'H2']), d = after(G, ['H1', 'H3']);
+    const got = [wOf(G, b, 'H2'), wOf(G, b, 'H3'), wOf(G, b, 'H4'), wOf(G, c, 'H3'), wOf(G, c, 'H4'), gOf(G, c, 'H3', 'H4'), wOf(G, d, 'H2'), wOf(G, d, 'H4'), gOf(G, d, 'H2', 'H4'), gOf(G, d, 'H4', 'H2')].join(' ');
+    return got === '1/2 1/2 0 1 0 1 3/4 1/4 1 1' || got;
+  });
+  const ordOf = (G, p, a) => runProcedure(stateFromGraph(G), pOfG(G, p), a).order.map(id => G.nodes.find(n => n.id === id).label).join(',');
+  check('Bretz, Maurer and Maca (2014), Fig. 14.3 (p. 358) and pp. 358-359: α 0.025, weights (1/2, 1/2, 0); H1 and H2 each pass 1/2 to the other and 1/2 to H3, which passes nothing on; p = (0.015, 0.001, 0.1): H2 is rejected, then H1; adjusted p = (0.02, 0.002, 0.1)', () => {
+    const G = mk(['1/2', '1/2', '0'], [[0, '1/2', '1/2'], ['1/2', 0, '1/2'], [0, 0, 0]], ['H1', 'H2', 'H3'], 0.025), p = [0.015, 0.001, 0.1];
+    const ord = ordOf(G, p, 0.025), adj = closedAdj(G, p, 0.025, 'bonferroni').adj;
+    if (ord !== 'H2,H1') return 'order ' + ord;
+    return near(adj, [0.02, 0.002, 0.1], 1e-12) || 'adjusted ' + f5(adj);
+  });
+  check('Bretz, Maurer and Maca (2014), diabetes case study: the graph of Fig. 14.5 (p. 364) with g12 = g21 = 1/2, as in the transition matrix on p. 368; α 0.025, weights (1/2, 1/2, 0, 0); H1 passes 1/2 to H2 and to H3, H2 passes 1/2 to H1 and to H4, H3 passes 1 to H2, H4 passes 1 to H1; p = (0.1, 0.001, 0.0001, 0.005): only H2 and H4 are rejected, although p3 = 0.0001 (Fig. 14.8, p. 369); adjusted p = (0.1, 0.002, 0.1, 0.02) (p. 369)', () => {
+    const G = mk(['1/2', '1/2', '0', '0'], [[0, '1/2', '1/2', 0], ['1/2', 0, 0, '1/2'], [0, 1, 0, 0], [1, 0, 0, 0]], ['H1', 'H2', 'H3', 'H4'], 0.025), p = [0.1, 0.001, 0.0001, 0.005];
+    const ord = ordOf(G, p, 0.025), r = closedAdj(G, p, 0.025, 'bonferroni');
+    if (ord !== 'H2,H4' || rejLabels(G, r) !== 'H2,H4') return `step-through ${ord}, closed test ${rejLabels(G, r)}`;
+    return near(r.adj, [0.1, 0.002, 0.1, 0.02], 1e-12) || 'adjusted ' + f5(r.adj);
+  });
+  check('Bretz, Maurer and Maca (2014), pp. 372-373, Figs. 14.10 and 14.11: α 0.025, weights 1/3 each, p = (0.015, 0.001, 0.02). The fallback template gives adjusted p (0.045, 0.003, 0.03); the improved fallback I template, which is Fig. 14.11(a) with γ = 1/2 (Wiens and Dmitrienko, 2005), gives (0.03, 0.003, 0.03); the improved fallback II template, which is Fig. 14.11(b) (Hommel and Bretz, 2008), gives (0.0225, 0.003, 0.0225) as ε goes to 0 (ε = 10⁻⁹ here) and rejects all three', () => {
+    const p = [0.015, 0.001, 0.02], run = (key, eps) => {
+      const G = load(templateJSON(key));
+      if (eps) { G.vars = Object.assign({}, G.vars || {}, { 'ε': Q.parse('1/1000000000') }); evaluateGraph(G); }
+      return { G, r: closedAdj(G, p, 0.025, 'bonferroni') };
+    };
+    const want = [['fallback', [0.045, 0.003, 0.03], 'H2'], ['improvedFallbackI', [0.03, 0.003, 0.03], 'H2'], ['improvedFallbackII', [0.0225, 0.003, 0.0225], 'H1,H2,H3']];
+    for (const [key, adj, rej] of want) {
+      const { G, r } = run(key, key === 'improvedFallbackII');
+      if (!near(r.adj, adj, 1e-6) || rejLabels(G, r) !== rej) return `${key}: adjusted ${f5(r.adj)}, rejected ${rejLabels(G, r)}`;
+    }
+    return true;
+  });
+  check('Bretz, Maurer and Maca (2014), Fig. 14.13 and p. 379: noninferiority (H1, H2) and then superiority (H3, H4) for a low and a high dose; weights (1/2, 1/2, 0, 0); H1 passes 1 to H3, H2 to H4, H3 to H2 and H4 to H1; the parametric test with correlation 1 between the two hypotheses of a dose (entered as 0.999999; the app takes no ±1) and 0.5 otherwise; p = (0.01, 0.02, 0.005, 0.5): H1 is rejected (0.01 ≤ 1.0783 × 0.0125 = 0.0135), then H3 and H2; H4 is not', () => {
+    const G = mk(['1/2', '1/2', '0', '0'], [[0, 0, 1, 0], [0, 0, 0, 1], [0, 1, 0, 0], [1, 0, 0, 0]], ['H1', 'H2', 'H3', 'H4'], 0.025);
+    const r1 = 0.999999, corr = [[1, 0.5, r1, 0.5], [0.5, 1, 0.5, r1], [r1, 0.5, 1, 0.5], [0.5, r1, 0.5, 1]];
+    const r = closedAdj(G, [0.01, 0.02, 0.005, 0.5], 0.025, 'parametric', { corr });
+    return rejLabels(G, r) === 'H1,H2,H3' || 'rejected ' + rejLabels(G, r) + ', adjusted ' + f5(r.adj);
+  });
+  /* every weight, then every nonzero edge, of a loaded template, exactly */
+  const drawn = G => {
+    const st = stateFromGraph(G), L = G.nodes.map(n => n.label);
+    const edges = G.nodes.flatMap((a, i) => G.nodes.map((b, j) => { const q = getg(st, a.id, b.id); return i !== j && !Q.isZero(q) ? `${L[i]}>${L[j]} ${Q.exact(q)}` : ''; })).filter(Boolean);
+    return G.nodes.map((n, i) => `${L[i]} ${Q.exact(st.w.get(n.id))}`).join(', ') + '; ' + edges.join(', ');
+  };
+  check('Cavender et al. (2027), Fig. 2 (p. 5): every weight and edge of the template is as printed. H1 has weight 1, the rest 0; H1 to H5 is a fixed sequence; H5 passes 1/2 to H6 and 1/2 to H7; H6 passes 1 to H7; H7 passes 0.999 to H6 and 0.001 to H8; H8 passes 1 to H6', () => {
+    const got = drawn(load(templateJSON('cavenderFig2')));
+    return got === 'H1 1, H2 0, H3 0, H4 0, H5 0, H6 0, H7 0, H8 0; H1>H2 1, H2>H3 1, H3>H4 1, H4>H5 1, H5>H6 1/2, H5>H7 1/2, H6>H7 1, H7>H6 999/1000, H7>H8 1/1000, H8>H6 1' || got;
+  });
+  check('Maher et al. (2026), online supplemental figure 1b: every weight and edge of the template is as printed. H1 2/3 and H2 1/3; H1 passes 1/4 to H2 and 3/4 to H3; H2 passes 1/2 to H3 and 1/2 to H4; H3 passes 1/2 to H2 and 1/2 to H7; H4 passes 1 to H8; H7 passes 1 to H2; H8 passes 1 to H1', () => {
+    const got = drawn(load(templateJSON('maherSuppFig1b')));
+    return got === 'H1 2/3, H2 1/3, H3 0, H4 0, H7 0, H8 0; H1>H2 1/4, H1>H3 3/4, H2>H3 1/2, H2>H4 1/2, H3>H2 1/2, H3>H7 1/2, H4>H8 1, H7>H2 1, H8>H1 1' || got;
+  });
+  check('Dmitrienko and Paux (2017), Procedure B2: the template has the weights W2 = (1, 0, 0, 0) and the transition matrix T2 of p. 128 (Fig. 2.12), with g1 = g2 = 1/2 by default. Its levels follow Fig. 2.13 (p. 130), checked at the defaults and at g1 = 1/4, g2 = 1/3: after H1, H2 has αg1 and H3 α(1 − g1); after H1 and H2, H4 has αg1(1 − g2) and H3 α(1 − g1 + g1g2); after H1, H2 and H4, H3 has α; after H1 and H3, H2 has α; after H1, H3 and H2, H4 has α', () => {
+    const G = load(templateJSON('dmitrienkoB2')), lab = id => G.nodes.find(n => n.id === id).label;
+    const exprs = G.edges.map(e => `${lab(e.from)}>${lab(e.to)} ${e.expr || Q.exact(e.g)}`).sort().join(', ');
+    if (exprs !== 'H1>H2 g1, H1>H3 1-g1, H2>H3 g2, H2>H4 1-g2, H3>H2 1, H4>H3 1') return 'edges ' + exprs;
+    const defs = ['g1', 'g2'].map(v => G.vars && G.vars[v] ? Q.exact(G.vars[v]) : '-').join(' ');
+    if (defs !== '1/2 1/2') return 'defaults ' + defs;
+    for (const [g1, g2, want] of [['1/2', '1/2', '1, 0, 0, 0; 1/2 1/2 0; 3/4 1/4; 1; 1 0; 1'], ['1/4', '1/3', '1, 0, 0, 0; 1/4 3/4 0; 5/6 1/6; 1; 1 0; 1']]) {
+      G.vars = Object.assign({}, G.vars, { g1: Q.parse(g1), g2: Q.parse(g2) }); evaluateGraph(G);
+      const st0 = stateFromGraph(G), b = after(G, ['H1']), c = after(G, ['H1', 'H2']), d = after(G, ['H1', 'H2', 'H4']), e = after(G, ['H1', 'H3']), f = after(G, ['H1', 'H3', 'H2']);
+      const got = [G.nodes.map(n => Q.exact(st0.w.get(n.id))).join(', '), [wOf(G, b, 'H2'), wOf(G, b, 'H3'), wOf(G, b, 'H4')].join(' '), [wOf(G, c, 'H3'), wOf(G, c, 'H4')].join(' '), wOf(G, d, 'H3'), [wOf(G, e, 'H2'), wOf(G, e, 'H4')].join(' '), wOf(G, f, 'H4')].join('; ');
+      if (got !== want) return `g1 = ${g1}, g2 = ${g2}: ${got}`;
+    }
+    return true;
   });
   return res;
 }
@@ -8568,12 +8724,13 @@ function closedWarnings() {
     const allSame = !SIM.useMatrix && neg.length > 1 && neg.every(x => x.where === 'Power tab');
     const what = allSame ? `The Power tab correlation is ${fmtR(neg[0].v)} for every pair.` : `Negative correlation entered: ${neg.slice(0, 3).map(x => `${esc(x.a)} and ${esc(x.b)}, ${fmtR(x.v)} (${x.where})`).join('; ')}${neg.length > 3 ? `; and ${neg.length - 3} more` : ''}.`;
     if (two) out.push(`${what} With two-sided p-values and three or more hypotheses${testType() === 'simes-groups' ? ' in a group' : ''}, control under negative correlation is not proved in general. No excess has been found for normal statistics.`);
-    else out.push(`${what} The weighted Simes test needs non-negative correlations between the test statistics. With negative correlations it can exceed &alpha; (Samuel-Cahn, 1996). Check the values, or use the Bonferroni or parametric test.`);
+    else out.push(`${what} The weighted Simes test needs non-negative correlations between the test statistics. With negative correlations it can exceed &alpha; (Samuel-Cahn, 1996; Block, Savits and Wang, 2008, Example 1). Check the values, or use the Bonferroni or parametric test.`);
   }
   return out.map(t => `<p class="warn-line" data-warn="closed"><span class="ic" aria-hidden="true">!</span><span><b>Warning:</b> ${t}</span></p>`).join('');
 }
 /* Two-sided p-values with the Bonferroni step-through (1.4.15). The step-through cannot see the direction of an effect, so a
-   small p-value in the harmful direction is rejected and its level passed on (Westfall, Bretz and Tobias, 2013, p. 346). */
+   small p-value in the harmful direction is rejected and its level passed on (Westfall, Bretz and Tobias, 2013, p. 346:
+   Directional error rates of closed testing procedures, Statistics in Biopharmaceutical Research 5(4):345-355). */
 function twoSidedBonfWarning(pl) {
   const t = pl
     ? 'Both directions: a small p-value can come from an effect in either direction, and the steps cannot tell which. A question counts as a success only if its result favours the treatment. Enter 1 for a question whose result does not, or choose "one direction" in the toolbar.'
@@ -8585,7 +8742,7 @@ function testTypeSection() {
   const groups = [...new Set(G.nodes.map(n => n.group).filter(Boolean))];
   let body = `<label for="testType" class="small"><b>Test for each intersection hypothesis</b><select class="sel" id="testType" style="max-width:none">${Object.entries(TEST_TYPES).map(([k, v]) => `<option value="${k}" ${type === k ? 'selected' : ''}>${v}</option>`).join('')}</select></label>`;
   if (type === 'bonferroni') body += '<p class="small muted">Weighted Bonferroni tests: the graph can be run step by step (the shortcut of Bretz et al., 2009). No assumption is made about the correlation between the tests. The p-values only need to be valid (one-sided or two-sided).</p>';
-  else if (type === 'simes') body += '<p class="small muted">Weighted Simes test for every intersection (Bretz et al., 2011, section 3.3). It is never less powerful than Bonferroni, and it is guaranteed to control the error rate when the test statistics are positively regression dependent (PRDS), for example one-sided tests with multivariate normal statistics and non-negative correlations (Bretz et al., 2011, section 3.3; Benjamini and Heller, 2007). Under negative dependence it can exceed the level (Samuel-Cahn, 1996; Brannath et al., 2009). It runs as a closed test, since the closed Simes test is not consonant for more than two hypotheses (Hommel et al., 2007). So there is no step-by-step view. On an equal-weight Holm graph the closed Simes test is Hommel\'s procedure (Hommel, 1988; Bretz et al., 2011, p. 906). Hochberg\'s step-up procedure is not built in. It equals Hommel\'s for two hypotheses and never rejects more (Hochberg, 1988; Dmitrienko, Tamhane and Bretz, 2009, p. 67).</p>';
+  else if (type === 'simes') body += '<p class="small muted">Weighted Simes test for every intersection (Bretz et al., 2011, section 3.3). It is never less powerful than Bonferroni, and it is guaranteed to control the error rate when the test statistics are positively regression dependent (PRDS), for example one-sided tests with multivariate normal statistics and non-negative correlations (Bretz et al., 2011, section 3.3; Benjamini and Heller, 2007). Under negative dependence it can exceed the level (Samuel-Cahn, 1996; Block, Savits and Wang, 2008, Example 1; Brannath et al., 2009). A weaker form of positive dependence is not always enough: Gou and Tamhane (2018, p. 361) give a positively quadrant dependent example in which the Simes test rejects with probability 0.07375 at α = 0.05. It runs as a closed test, since the closed Simes test is not consonant for more than two hypotheses (Hommel et al., 2007). So there is no step-by-step view. On an equal-weight Holm graph the closed Simes test is Hommel\'s procedure (Hommel, 1988; Bretz et al., 2011, p. 906). Hochberg\'s step-up procedure is not built in. It equals Hommel\'s for two hypotheses and never rejects more (Hochberg, 1988; Dmitrienko, Tamhane and Bretz, 2009, p. 67).</p>';
   else if (type === 'simes-groups') body += `<p class="small muted">Weighted Simes test when every hypothesis of an intersection belongs to the same group, plain weighted Bonferroni otherwise (gMCP's <code>simes.on.subsets.test</code>). This is weaker than Simes within each group with Bonferroni between groups (Bretz et al., 2011, eq. 8), which graphicalMCP uses. The Simes condition then only has to hold within a group. ${groups.length ? `Groups: ${groups.map(esc).join(', ')}.` : 'No groups are set: give each hypothesis a group in its panel.'}</p>`;
   else {
     const prob = corrProblem();
@@ -11332,7 +11489,7 @@ $('helpBtn').addEventListener('click', () => openModal('Help and shortcuts', tou
   <p><b>What the guarantee rests on</b></p>
   <ul class="tips">
     <li><b>Bonferroni graph:</b> strong control of the familywise error rate at &alpha; for any dependence between the tests (Bretz et al., 2009). The p-values must be valid; say in the toolbar whether they are one-sided or two-sided.</li>
-    <li><b>Weighted Simes:</b> is guaranteed to control the error rate with positively regression dependent (PRDS) test statistics, for example one-sided multivariate normal statistics with non-negative correlations (Bretz et al., 2011, section 3.3; Benjamini and Heller, 2007). Negative dependence can inflate the level (Samuel-Cahn, 1996).</li>
+    <li><b>Weighted Simes:</b> is guaranteed to control the error rate with positively regression dependent (PRDS) test statistics, for example one-sided multivariate normal statistics with non-negative correlations (Bretz et al., 2011, section 3.3; Benjamini and Heller, 2007). Negative dependence can inflate the level (Samuel-Cahn, 1996; Block, Savits and Wang, 2008).</li>
     <li><b>Parametric:</b> needs one-sided p-values whose statistics are multivariate normal, centred at zero when the effects are zero, with the correlations you enter (Xi et al., 2017, p. 920; gMCP manual).</li>
     <li><b>Weights that sum to less than 1</b> are valid but waste alpha (Hommel et al., 2007). The FDA guidance makes a total of 1 a key requirement (FDA, 2022, Appendix, section 8). <b>&epsilon;</b> is evaluated numerically as 1/1000.</li>
   </ul>
@@ -11350,9 +11507,12 @@ const REFERENCES = [
   ['MaurerBretzPosch2022', 'Maurer W, Bretz F, Posch M (2022). Rationale for the update algorithm of the graphical approach to sequentially rejective multiple test procedures. Pharmaceutical Statistics 21(4):757–763. doi:10.1002/pst.2227', 'Why the update rule (Algorithm 1 of Bretz et al., 2009) takes the form it does; the weights as absorption probabilities of a Markov chain (section 4.3).'],
   ['Bretz2011', 'Bretz F, Posch M, Glimm E, Klinglmüller F, Maurer W, Rohmeyer K (2011). Graphical approaches for multiple comparison procedures using weighted Bonferroni, Simes, or parametric tests. Biometrical Journal 53(6):894–913. doi:10.1002/bimj.201000239', 'Graph as the weighting strategy of a closed test; weighted Simes and parametric intersection tests; the free combination condition (p. 895). Its Bonferroni mixture of Simes tests (eq. 8) is what graphicalMCP uses. The Simes within groups option here follows gMCP instead.'],
   ['Bretz2013', 'Bretz F, Posch M, Glimm E, Klinglmueller F, Maurer W, Rohmeyer K (2013). Author\'s reply. Biometrical Journal 55(2):266. doi:10.1002/bimj.201200256', 'Why the parametric test needs one-sided p-values: two-sided tests cannot be built from one-sided ones by halving the level.'],
+  ['Westfall2013', 'Westfall PH, Bretz F, Tobias RD (2013). Directional error rates of closed testing procedures. Statistics in Biopharmaceutical Research 5(4):345–355. doi:10.1080/19466315.2013.818575', 'A rejection of a two-sided null hypothesis does not by itself give the direction of the effect: claiming it also needs control of sign errors, which closed tests do not always give (p. 346). Behind the Test tab warning on two-sided p-values with the Bonferroni step-through.'],
   ['Xi2017', 'Xi D, Glimm E, Maurer W, Bretz F (2017). A unified framework for weighted parametric multiple test procedures. Biometrical Journal 59(5):918–931. doi:10.1002/bimj.201600233', 'The parametric test used here: adjusted p-values within blocks of known correlation, Bonferroni between blocks.'],
+  ['XiBrockmann2026', 'Xi D, Brockmann E (2026). Graphical approaches for multiple comparison procedures using mixed types of intersection tests. Biometrical Journal 68(6):e70205. doi:10.1002/bimj.70205', 'Fig. 1: the three doses, a primary and two secondary endpoints template, with self-tests from Tables 1 to 5. The parametric test with Bonferroni for blank correlations is the paper\'s parametric and Bonferroni mixed test (section 4.5). Its Simes group test is not offered.'],
   ['Koenig2025', 'Koenig F, Krasnozhon S, Bornkamp B, Bretz F, Glimm E, Graf A, Xi D (2025). Closed MCP-Mod for pairwise comparisons of several doses with a control. Statistics in Medicine 44(10-12):e70124. doi:10.1002/sim.70124', 'The parametric test on an equally weighted Holm graph is step-down Dunnett (p. 4); the efficacy and safety graph used for a primary and a secondary endpoint (Fig. 5, p. 10).'],
   ['BMH2011', 'Bretz F, Maurer W, Hommel G (2011). Test and power considerations for multiple endpoint analyses using sequentially rejective graphical procedures. Statistics in Medicine 30(13):1489–1501. doi:10.1002/sim.3988', 'Worked trial example (three doses, two endpoints template) and power measures.'],
+  ['BMM2014', 'Bretz F, Maurer W, Maca J (2014). Graphical approaches to multiple testing. In: Young WR, Chen DG (eds), Clinical Trial Biostatistics and Biopharmaceutical Applications. CRC Press, Boca Raton, pp. 349–394.', 'Self-tests: Fig. 14.3; the diabetes case study (Figs. 14.5 and 14.8); the fallback family (Figs. 14.10 and 14.11); Fig. 14.13 with the parametric test.'],
   ['Maurer2011', 'Maurer W, Glimm E, Bretz F (2011). Multiple and repeated testing of primary, coprimary, and secondary hypotheses. Statistics in Biopharmaceutical Research 3(2):336–352. doi:10.1198/sbr.2010.10010', 'Successive procedures (the two doses, two endpoints and successive templates).'],
   ['Glimm2010', 'Glimm E, Maurer W, Bretz F (2010). Hierarchical testing of multiple endpoints in group-sequential trials. Statistics in Medicine 29(2):219–228. doi:10.1002/sim.3748', 'Why a secondary hypothesis must not be tested with the single-analysis critical value at α at the look where its primary is rejected. A group sequential boundary at overall level α, as if it were tested at every look, is valid (cited in the SAP interim analyses placeholder).'],
   ['MaurerBretz2013a', 'Maurer W, Bretz F (2013). Memory and other properties of multiple test procedures generated by entangled graphs. Statistics in Medicine 32(10):1739–1753. doi:10.1002/sim.5711', 'Entangled graphs: Algorithm 1 (p. 1743) for the step-through, Algorithm 2 (p. 1745) for the closed tests, the Fig. 2, Fig. 4(b) and Fig. 5 templates, truncated Holm and at least k of m (section 5.3), the default-graph view (section 5.1 and Appendix A); the definition of an alpha-exhaustive weighting scheme (eq. 3).'],
@@ -11364,28 +11524,35 @@ const REFERENCES = [
   ['Westfall2001', 'Westfall PH, Krishen A (2001). Optimally weighted, fixed sequence, and gatekeeping multiple testing procedures. Journal of Statistical Planning and Inference 99(1):25–40.', 'Fixed-sequence testing.'],
   ['Zhang2015', 'Zhang Z, Wang C, Troendle JF (2015). Optimizing the order of hypotheses in serial testing of multiple endpoints in clinical trials. Statistics in Medicine 34(9):1467–1482.', 'Why the order of a fixed sequence matters, and when Holm is safer (fixed sequence template notes).'],
   ['Paux2018', 'Paux G, Dmitrienko A (2018). Penalty-based approaches to evaluating multiplicity adjustments in clinical trials: traditional multiplicity problems. Journal of Biopharmaceutical Statistics 28(1):146–168.', 'Fixed sequence lacks robustness when the effects are uncertain (fixed sequence template notes).'],
+  ['DmitrienkoPaux2017', 'Dmitrienko A, Paux G (2017). Clinical trials with multiple objectives. In: Dmitrienko A, Pulkstenis E (eds), Clinical Trial Optimization Using R. CRC Press, Boca Raton, pp. 71–172.', 'Procedure B2 (Case study 2.2, Fig. 2.12 and T2, p. 128): the advanced chain procedure template, with the levels of Fig. 2.13 (p. 130) as a self-test.'],
   ['Dmitrienko2003', 'Dmitrienko A, Offen WW, Westfall PH (2003). Gatekeeping strategies for clinical trials that do not require all primary effects to be significant. Statistics in Medicine 22(15):2387–2400. doi:10.1002/sim.1526', 'Parallel gatekeeping.'],
   ['Chen2005', 'Chen X, Luo X, Capizzi T (2005). The application of enhanced parallel gatekeeping strategies. Statistics in Medicine 24(9):1385–1397. doi:10.1002/sim.2005', 'Parallel gatekeeping with the weighted Simes test: the published Simes columns (Tables I and IV) need upscaled weights.'],
   ['DmitrienkoTamhane2007', 'Dmitrienko A, Tamhane AC (2007). Gatekeeping procedures with clinical trial applications. Pharmaceutical Statistics 6(3):171–180. doi:10.1002/pst.291', 'Table II, p. 175: the "modified" adjusted p-value of the secondary family (0.026/0.1 = 0.260), valid only at the stated α. The usual adjusted p-value, which the Sketchpad gives, is 0.0533.'],
   ['Ouyang2020', 'Ouyang J, Zhang P, Carroll KJ, Lee J, Koch G (2020). Comparisons of global tests on intersection hypotheses and their application in matched parallel gatekeeping procedures. Journal of Biopharmaceutical Statistics 30(4):593–606. doi:10.1080/10543406.2019.1696355', 'Rules 1.1 and 2.1 (pp. 594–595): with Simes tests they are the weighted Simes test on the simple successive I template.'],
   ['Quan2005', 'Quan H, Luo X, Capizzi T (2005). Multiplicity adjustment for multiple endpoints in clinical trials with multiple doses of an active treatment. Statistics in Medicine 24(14):2151–2170. doi:10.1002/sim.2101', 'Procedure (1), p. 2153: Bonferroni chains from the higher to the lower dose on each endpoint, the shape of simple successive I without its two return edges.'],
+  ['Wang2015', 'Wang D, Li Y, Wang X, Liu X, Fu B, Lin Y, Larsen L, Offen W (2015). Overview of multiple testing methodology and recent development in clinical trials. Contemporary Clinical Trials 45:13–20. doi:10.1016/j.cct.2015.07.014', 'Fig. 3, p. 18, and Table 1, p. 19: fixed sequences within dose, parallel and serial gatekeeping and a graph with no dead ends, worked with five sets of p-values (self-test).'],
   ['Kordzakhia2018', 'Kordzakhia G, Brechenmacher T, Ishida E, Dmitrienko A, Zheng WW, Li DF (2018). An enhanced mixture method for constructing gatekeeping procedures in clinical trials. Journal of Biopharmaceutical Statistics 28(1):113–128. doi:10.1080/10543406.2017.1399900', 'Table 1, p. 122: the enhanced Hochberg-based procedure is general successive with γ = δ under the Bretz et al. (2011) eq. 8 Simes test, which the Sketchpad does not offer.'],
   ['Li2023', 'Li X, Deng Q, Ting N (2023). Consistency based multiplicity adjustment approach: multiple doses in phase III studies. Statistics in Biopharmaceutical Research 15(4):748–754. doi:10.1080/19466315.2022.2127872', 'Section 3.4: the correlation between two dose-versus-control z statistics (correlation help in the Power and Test tabs).'],
   ['Pigorsch2025', 'Pigorsch M, Hothorn LA, Konietschke F (2025). Multiple contrast tests for count data: small sample approximations and their limitations. Biometrical Journal 67(6):e70098. doi:10.1002/bimj.70098', 'Eq. 4: the correlation of contrast tests with unequal variances (correlation help).'],
   ['Zhao2010', 'Zhao YD, Dmitrienko A, Tamura R (2010). Design and analysis considerations in clinical trials with a sensitive subpopulation. Statistics in Biopharmaceutical Research 2(1):72–83.', 'Eq. 4: the correlation between a full-population test and a subgroup test (correlation help).'],
   ['Thomas2020', 'Thomas M, Bornkamp B, Posch M, König F (2020). A multiple comparison procedure for dose-finding trials with subpopulations. Biometrical Journal 62(1):53–68. doi:10.1002/bimj.201800111', 'p. 58: the correlation of full-population and subgroup tests with unequal variances; the subgroup and its complement are uncorrelated (correlation help).'],
+  ['Ondra2016', 'Ondra T, Jobjörnsson S, Beckman RA, Burman C-F, König F, Stallard N, Posch M (2016). Optimizing trial designs for targeted therapies. PLoS ONE 11(9):e0163726. doi:10.1371/journal.pone.0163726', 'Eq. 1, p. 3: the closed test of a full population and a subgroup, which is the parametric test on a Holm graph of two hypotheses. Its worst cases check the parametric constant (self-test).'],
   ['Westfall2008', 'Westfall PH, Tsai K, Ogenstad S, Tomoiaga A, Moseley S, Lu Y (2008). Clinical trials simulation: a statistical approach. Journal of Biopharmaceutical Statistics 18(4):611–630. doi:10.1080/10543400802071303', 'Binary endpoints need the tetrachoric correlation as the latent-normal input (correlation help).'],
   ['XiChen2024', 'Xi D, Chen Y (2024). Optimal weighted Bonferroni tests and their graphical extensions. Statistics in Medicine 43(3):475–500.', 'Eq. 2: the mean of a z statistic from its marginal power (Power tab).'],
   ['Dmitrienko2008', 'Dmitrienko A, Tamhane AC, Wiens BL (2008). General multistage gatekeeping procedures. Biometrical Journal 50(5):667–677.', 'Truncated Holm (the γ template).'],
   ['Huque2013', 'Huque MF, Dmitrienko A, D\'Agostino R (2013). Multiplicity issues in clinical trials with multiple objectives. Statistics in Biopharmaceutical Research 5(4):321–337. doi:10.1080/19466315.2013.807749', 'Fig. 4: the improved fallback graph with any split r of the last hypothesis\'s level between the earlier ones; also fixed sequence, fallback and truncated Holm drawn as graphs.'],
+  ['HuqueAloshBhore2011', 'Huque MF, Alosh M, Bhore R (2011). Addressing multiplicity issues of a composite endpoint and its components in clinical trials. Journal of Biopharmaceutical Statistics 21(4):610–634. doi:10.1080/10543406.2011.551327', 'Fig. 3: the composite endpoint and death template (noninferiority, then superiority), with its update steps as a self-test.'],
   ['Holm1979', 'Holm S (1979). A simple sequentially rejective multiple test procedure. Scandinavian Journal of Statistics 6(2):65–70.', 'Bonferroni-Holm.'],
   ['Marcus1976', 'Marcus R, Peritz E, Gabriel KR (1976). On closed testing procedures with special reference to ordered analysis of variance. Biometrika 63(3):655–660.', 'The closure principle.'],
   ['Simes1986', 'Simes RJ (1986). An improved Bonferroni procedure for multiple tests of significance. Biometrika 73(3):751–754.', 'The Simes test.'],
+  ['Gou2022', 'Gou J (2022). Quick multiple test procedures and p-value adjustments. Statistics in Biopharmaceutical Research 14(4):636–650. doi:10.1080/19466315.2021.1927825', 'p. 643: the closed Simes test on a Holm graph of three hypotheses, worked with p-values (self-test).'],
   ['Hommel1988', 'Hommel G (1988). A stagewise rejective multiple test procedure based on a modified Bonferroni test. Biometrika 75(2):383–386.', 'The closed Simes test with equal weights, which the closed Simes test of an equal-weight Holm graph gives (Bretz et al., 2011, p. 906).'],
   ['Hochberg1988', 'Hochberg Y (1988). A sharper Bonferroni procedure for multiple tests of significance. Biometrika 75(4):800–802.', 'The step-up procedure derived from the closed Simes test (p. 801). Not built in.'],
   ['DTB2009', 'Dmitrienko A, Tamhane AC, Bretz F, eds (2009). Multiple Testing Problems in Pharmaceutical Statistics. Chapman and Hall/CRC, Boca Raton. Chapter 2 by Dmitrienko A, Bretz F, Westfall PH, Troendle J, Wiens BL, Tamhane AC, Hsu JC, pp. 35–98.', 'The Hommel and Hochberg procedures (pp. 65–67; Hochberg never rejects more than Hommel, p. 67) and the Table 2.2 and 2.4 examples (self-tests).'],
   ['Sarkar1998', 'Sarkar SK (1998). Some probability inequalities for ordered MTP2 random variables: a proof of the Simes conjecture. Annals of Statistics 26(2):494–504.', 'The (unweighted) Simes inequality for MTP2 statistics.'],
   ['SamuelCahn1996', 'Samuel-Cahn E (1996). Is the Simes improved Bonferroni procedure conservative? Biometrika 83(4):928–933.', 'When the Simes test is not valid (negative dependence).'],
+  ['Block2008', 'Block HW, Savits TH, Wang J (2008). Negative dependence and the Simes inequality. Journal of Statistical Planning and Inference 138:4107–4110. doi:10.1016/j.jspi.2008.03.026', 'The Simes inequality is reversed for a broad class of negatively dependent statistics, including normal statistics with non-positive correlations (Example 1, p. 4109).'],
+  ['GouTamhane2018', 'Gou J, Tamhane AC (2018). Hochberg procedure under negative dependence. Statistica Sinica 28:339–362. doi:10.5705/ss.202016.0306', 'A positively quadrant dependent example in which the Simes test rejects with probability 0.07375 at α = 0.05 (Counterexample 3, Appendix D, p. 361).'],
   ['Lawrence2019', 'Lawrence J (2019). Truncated Simes tests. Biometrics 75(4):1334–1344. doi:10.1111/biom.13103', 'Two-sided p-values: the Simes test controls the error rate when the absolute statistics are positively dependent, which always holds for two normal statistics (p. 1335).'],
   ['DmitrienkoDAgostino2013', 'Dmitrienko A, D’Agostino RB Sr (2013). Traditional multiplicity adjustment methods in clinical trials. Statistics in Medicine 32(29):5172–5218. doi:10.1002/sim.5990', 'Simes-based tests under negative correlation: any inflation is typically trivial (p. 5191).'],
   ['Brannath2009', 'Brannath W, Bretz F, Maurer W, Sarkar S (2009). Trimmed weighted Simes’ test for two one-sided hypotheses with arbitrarily correlated test statistics. Biometrical Journal 51(6):885–898. doi:10.1002/bimj.200900132', 'A trimmed Simes test for two one-sided hypotheses with any correlation. Under arbitrary dependence the Simes test can reach 1.5α for two hypotheses. With normal statistics and negative correlation the excess is very small (Dmitrienko and D’Agostino, 2013, p. 5191); at most 0.02502 at α 0.025 (Lawrence, 2019, Fig. 1B, p. 1336). The trimmed test is not offered here.'],
@@ -11408,6 +11575,8 @@ const REFERENCES = [
   ['GuilbaudKarlsson2011', 'Guilbaud O, Karlsson P (2011). Confidence regions for Bonferroni-based closed tests extended to more general closed tests. Journal of Biopharmaceutical Statistics 21(4):682–707.', 'Example 2: Bretz et al. (2009) Fig. 14 left as the default graph of two sequences (the right graph is only close to its six-sequence default graph).'],
   ['LiZhou2021', 'Li H, Zhou H (2021). A new approach to address multiplicity in hypothesis testing with constraints. Communications in Statistics, Theory and Methods 50(1):35–60. doi:10.1080/03610926.2019.1628989', 'Fig. 7: p-value scenarios worked through the two Bretz et al. (2009) Fig. 14 graphs (self-tests).'],
   ['Minini2026', 'Minini P, Paux G, Dmitrienko A (2026). Comparison of multiple testing procedures for clinical trials with two doses and multiple ranked endpoints. Journal of Biopharmaceutical Statistics, published online 11 October 2026. doi:10.1080/10543406.2026.2741424', 'Figs. 4 and 5 are the two doses, three endpoints templates (Bretz et al., 2009, Fig. 14).'],
+  ['Cavender2027', 'Cavender MA, Jastreboff AM, Cheng AYY, et al. (2027). Design and baseline characteristics of the CagriSema cardiovascular outcomes trial (REDEFINE 3). American Heart Journal 304:107626. doi:10.1016/j.ahj.2026.107626', 'Fig. 2 (p. 5): the noninferiority at two margins, then superiority on six endpoints template.'],
+  ['Maher2026', 'Maher TM, Martinez F, Kreuter M, et al. (2026). Protocol and rationale for a randomised, double-blind, placebo-controlled phase 3 trial of admilparant (BMS-986278), an oral lysophosphatidic acid receptor 1 antagonist, in patients with idiopathic pulmonary fibrosis: ALOFT-IPF. BMJ Open Respiratory Research 13:e004324. doi:10.1136/bmjresp-2026-004324', 'Online supplemental figure 1b: the two doses, a primary and two key secondary endpoints template.'],
   ['Klinglmueller2014', 'Klinglmueller F, Posch M, Koenig F (2014). Adaptive graph-based multiple testing procedures. Pharmaceutical Statistics 13(6):345–356. doi:10.1002/pst.1640', 'Graphical procedures in adaptive designs with an interim analysis (not covered here).'],
   ['Lu2016', 'Lu K (2016). Graphical approaches using a Bonferroni mixture of weighted Simes tests. Statistics in Medicine 35(22):4041–4055.', 'Adjusted p-values for the Bonferroni mixture of Simes tests (Bretz et al., 2011, eq. 8).'],
   ['FDA2022', 'US Food and Drug Administration (2022). Multiple Endpoints in Clinical Trials: Guidance for Industry. October 2022.', 'Regulatory context; graphical approaches in the Appendix, section 8.'],
@@ -11427,6 +11596,43 @@ const REFERENCES = [
   ['Spiers2026', 'Spiers ADV, Grayling MJ, Wheeler GM, Mander AP (2026). Gain-function optimisation of graphical multiple testing procedures for confirmatory clinical trials. arXiv:2609.19994. https://arxiv.org/abs/2609.19994', 'The Optimise tab: gain functions (section 2.3.1), the hurdle form and elicitation (section 2.4, eq. 5, p. 8), expected gain (eq. 3), the optimisation problem (eq. 6), noncentrality from nominal power (eq. 9), re-estimation on a fresh sample (p. 20) and the note that a gain function may be commercially sensitive (p. 19). Examples 3 and 4 are self-tests.'],
   ['multigrain', 'Spiers A, Moldovan-Grünfeld D (2026). multigrain: Optimise Graphical Approaches to Multiple Testing Procedures. R package version 1.0.0. https://CRAN.R-project.org/package=multigrain', 'The search the Optimise tab writes a script for: simulate_pvalues(), trial_success(), graph_constraint(), graph_optimise(). The app reads $hyp_weight, $trans_matrix, $power and $solution from the result and reimplements nothing from the package. Its constraint rules were checked against the package\'s own validation code. LGPL (>= 3).']
 ];
+/* 1.4.35: works cited in the template notes, code comments and self-tests by author and year only (the literature check of
+   4 December 2026, Appendix B). References only, taken from the PDFs; alphabetical. */
+const REFERENCES_ALSO = [
+  ['Brannath2023', 'Brannath W, Hillner C, Rohmeyer K (2023). The population-wise error rate for clinical trials with overlapping populations. Statistical Methods in Medical Research 32(2):334–352. doi:10.1177/09622802221135249'],
+  ['BretzHothornWestfall2010', 'Bretz F, Hothorn T, Westfall P (2010). Multiple Comparisons Using R. Chapman & Hall/CRC, Boca Raton.'],
+  ['Ding2025', 'Ding AA, Li Y, Wu SS (2025). Designing trials with multiple objectives with graphical approach for multiple scenarios. Contemporary Clinical Trials Communications 48:101569. doi:10.1016/j.conctc.2025.101569'],
+  ['Dmitrienko2006', 'Dmitrienko A, Wiens B, Westfall P (2006). Fallback tests in dose-response clinical trials. Journal of Biopharmaceutical Statistics 16(5):745–755. doi:10.1080/10543400600860600'],
+  ['DmitrienkoTamhane2011', 'Dmitrienko A, Tamhane AC (2011). Mixtures of multiple testing procedures for gatekeeping applications in clinical trials. Statistics in Medicine 30:1473–1488. doi:10.1002/sim.4008'],
+  ['Dunnett1955', 'Dunnett CW (1955). A multiple comparison procedure for comparing several treatments with a control. Journal of the American Statistical Association 50(272):1096–1121.'],
+  ['Giacalone2018', 'Giacalone M, Zirilli A, Cozzucoli PC, Alibrandi A (2018). Bonferroni-Holm and permutation tests to compare health data: methodological and applicative issues. BMC Medical Research Methodology 18:81. doi:10.1186/s12874-018-0540-8'],
+  ['GoemanSolari2010', 'Goeman JJ, Solari A (2010). The sequential rejection principle of familywise error control. Annals of Statistics 38(6):3782–3810. doi:10.1214/10-AOS829'],
+  ['Guilbaud2007', 'Guilbaud O (2007). Bonferroni parallel gatekeeping: transparent generalizations, adjusted p-values, and short direct proofs. Biometrical Journal 49(6):917–927. doi:10.1002/bimj.200610361'],
+  ['Higham2002', 'Higham NJ (2002). Computing the nearest correlation matrix: a problem from finance. IMA Journal of Numerical Analysis 22(3):329–343. doi:10.1093/imanum/22.3.329'],
+  ['Hommel1986', 'Hommel G (1986). Multiple test procedures for arbitrary dependence structures. Metrika 33:321–336.'],
+  ['Huque2016', 'Huque MF (2016). Validity of the Hochberg procedure revisited for clinical trial applications. Statistics in Medicine 35:5–20. doi:10.1002/sim.6617'],
+  ['HuqueMushtiAlosh2018', 'Huque M, Mushti S, Alosh M (2018). Recycling of significance levels in testing multiple hypotheses of confirmatory clinical trials. In: Peace KE, Chen DG, Menon S (eds), Biopharmaceutical Applied Statistics Symposium, Volume 3: Pharmaceutical Applications. ICSA Book Series in Statistics. Springer, Singapore, pp. 91–118. doi:10.1007/978-981-10-7820-0_6'],
+  ['Kundu2026', 'Kundu MG, Deng Q, Chen C, Chowdhury NR (2026). Multiple testing, adaptive design, and seamless design. In: Kundu MG, Ghosh S (eds), Statistics in Clinical Development of Cancer Drugs. IISA Series on Statistics and Data Science. Springer, Singapore, pp. 239–275. doi:10.1007/978-981-95-9518-1_7'],
+  ['Li2011', 'Li J (2011). A simple and flexible Holm gatekeeping procedure. Biometrical Journal 53(5):797–809. doi:10.1002/bimj.201000040'],
+  ['Luo2013', 'Luo X, Chen G, Ouyang SP, Turnbull BW (2013). A multiple comparison procedure for hypotheses with gatekeeping structure. Biometrika 100(2):301–317. doi:10.1093/biomet/ass083'],
+  ['MaurerBretzXun2023', 'Maurer W, Bretz F, Xun X (2023). Optimal test procedures for multiple hypotheses controlling the familywise expected loss. Biometrics 79(4):2781–2793. doi:10.1111/biom.13907'],
+  ['MaurerHothornLehmacher1995', 'Maurer W, Hothorn LA, Lehmacher W (1995). Multiple comparisons in drug clinical trials and preclinical assays: a-priori ordered hypotheses. In: Vollmar J (ed.), Testing Principles in Clinical and Preclinical Trials. Biometrie in der chemisch-pharmazeutischen Industrie 6. Gustav Fischer, Stuttgart, pp. 3–18.'],
+  ['Meijer2019', 'Meijer RJ, Krebs TJP, Goeman JJ (2019). Hommel\'s procedure in linear time. Biometrical Journal 61:73–82. doi:10.1002/bimj.201700316'],
+  ['MillenDmitrienko2011', 'Millen BA, Dmitrienko A (2011). Chain procedures: a class of flexible closed testing procedures with clinical trial applications. Statistics in Biopharmaceutical Research 3(1):14–30. doi:10.1198/sbr.2010.09014'],
+  ['Qiu2026', 'Qiu Z, Yu L, Guo W (2026). A graphical framework for testing hierarchically structured hypothesis families. Statistics in Biopharmaceutical Research, published online 15 June 2026. doi:10.1080/19466315.2026.2661386'],
+  ['RauchBeyersmann2013', 'Rauch G, Beyersmann J (2013). Planning and evaluating clinical trials with composite time-to-first-event endpoints in a competing risk framework. Statistics in Medicine 32:3595–3608. doi:10.1002/sim.5798'],
+  ['Ristl2016', 'Ristl R, Frommlet F, Koch A, Posch M (2016). Fallback tests for co-primary endpoints. Statistics in Medicine 35:2669–2686. doi:10.1002/sim.6911'],
+  ['Ristl2024', 'Ristl R, Götte H, Schüler A, Posch M, König F (2024). Simultaneous inference procedures for the comparison of multiple characteristics of two survival functions. Statistical Methods in Medical Research 33(4):589–610. doi:10.1177/09622802241231497'],
+  ['Robertson2020', 'Robertson DS, Wason JMS, Bretz F (2020). Graphical approaches for the control of generalized error rates. Statistics in Medicine 39:3135–3155. doi:10.1002/sim.8595'],
+  ['Slepian1962', 'Slepian D (1962). The one-sided barrier problem for Gaussian noise. Bell System Technical Journal 41(2):463–501. doi:10.1002/j.1538-7305.1962.tb02419.x'],
+  ['TamhaneGou2018', 'Tamhane AC, Gou J (2018). Advances in p-value based multiple test procedures. Journal of Biopharmaceutical Statistics 28(1):10–27. doi:10.1080/10543406.2017.1378666'],
+  ['WangTing2014', 'Wang B, Ting N (2014). An application of graphical approach to construct multiple testing procedures in a hypothetical phase III design. Frontiers in Public Health 1:75. doi:10.3389/fpubh.2013.00075'],
+  ['WiensDmitrienkoMarchenko2013', 'Wiens BL, Dmitrienko A, Marchenko O (2013). Selection of hypothesis weights and ordering when testing multiple hypotheses in clinical trials. Journal of Biopharmaceutical Statistics 23(6):1403–1419. doi:10.1080/10543406.2013.834920'],
+  ['WolfZhou2021', 'Wolf J, Zhou H (2021). A simple data-driven fallback procedure for multiple comparisons. Communications in Statistics - Theory and Methods 50(13):3179–3197. doi:10.1080/03610926.2019.1691231'],
+  ['Xie2012', 'Xie C (2012). Weighted multiple testing correction for correlated tests. Statistics in Medicine 31:341–352. doi:10.1002/sim.4434'],
+  ['Zhan2022', 'Zhan T, Hartford A, Kang J, Offen W (2022). Optimizing graphical procedures for multiplicity control in a confirmatory clinical trial via deep learning. Statistics in Biopharmaceutical Research 14(1):92–102. doi:10.1080/19466315.2020.1799855'],
+  ['Zhang1997', 'Zhang J, Quan H, Ng J, Stepanavage ME (1997). Some statistical methods for multiple endpoints in clinical trials. Controlled Clinical Trials 18:204–221.']
+];
 /* SAP text: paragraphs with their bold lead-ins, and the reference list (sapText in core.js) */
 function sapPlainText(sap) { return sap.paragraphs.join('\n\n'); }
 function sapParasHTML(sap) { return sap.paragraphs.map((t, i) => { const h = sap.heads && sap.heads[i]; return h && t.startsWith(h + '. ') ? `<p><b>${esc(h)}.</b> ${esc(t.slice(h.length + 2))}</p>` : `<p>${esc(t)}</p>`; }).join(''); }
@@ -11434,6 +11640,7 @@ function sapRefsText(sap) { return sap.refs && sap.refs.length ? 'References\n' 
 function sapRefsHTML(sap) { return sap.refs && sap.refs.length ? `<p><b>References</b></p>${sap.refs.map(r => `<p class="small">${esc(r)}</p>`).join('')}` : ''; }
 function aboutHTML() {
   const refs = REFERENCES.map(r => `<li id="ref-${r[0]}">${esc(r[1])}<br><span class="small muted">${esc(r[2])}</span></li>`).join('');
+  const refsAlso = REFERENCES_ALSO.map(r => `<li id="ref-${r[0]}">${esc(r[1])}</li>`).join('');
   return `<p><b>Multiplicity Graph Sketchpad</b> version ${esc(APP_VERSION)} (${esc(APP_DATE)}). A single-page tool for drawing, testing and documenting graphical multiple comparison procedures. It runs entirely in your browser. Nothing you enter is sent anywhere.</p>
   <p><b>Author</b><br>Niamh Fitzgerald${AUTHOR_URL ? ` (<a class="ext" href="${esc(AUTHOR_URL)}" target="_blank" rel="noopener">LinkedIn</a>)` : ''}${AUTHOR_ORCID ? `<br>ORCID: <a class="ext" href="${esc(AUTHOR_ORCID)}" target="_blank" rel="noopener">${esc(AUTHOR_ORCID.replace('https://orcid.org/', ''))}</a>` : ''}</p>
   <p><b>How to cite</b><br>Fitzgerald N (2026). Multiplicity Graph Sketchpad, version ${esc(APP_VERSION)}. Newcastle University and GSK.${REPO_URL ? ' ' + esc(REPO_URL) : ''}</p>
@@ -11453,7 +11660,8 @@ function aboutHTML() {
     <li>Regulatory context: the FDA guidance on multiple endpoints (2022, Appendix, section 8) describes graphical approaches, and the EMA points to consider on multiplicity (2002) ask for the procedure to be fully specified in the protocol or statistical analysis plan.</li>
   </ul>
   <p><b>Validation</b><br>The built-in self-test (More menu) checks the engine against worked examples from the papers below and against direct implementations of Holm, Hommel and the closed tests. Results were cross-checked against graphicalMCP for the Bonferroni, Simes and parametric tests. The Optimise tab's expected gain was cross-checked against Tables 4 and 5 of Spiers et al. (2026) and against a real multigrain run.${REPO_URL ? ' The source and the test scripts are in the repository.' : ''}</p>
-  <p><b>References</b></p><ol class="refs">${refs}</ol>`;
+  <p><b>References</b></p><ol class="refs">${refs}</ol>
+  <p><b>Also cited in the template notes and self-tests</b></p><ol class="refs" start="${REFERENCES.length + 1}">${refsAlso}</ol>`;
 }
 function showAbout() { closeMenu(); openModal('About this tool', aboutHTML()); }
 $('aboutBtn').addEventListener('click', showAbout);
