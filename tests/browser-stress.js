@@ -59,8 +59,11 @@ async function step(name, fn) {
     }
     /* the entangled templates come last; leave an ordinary graph for the steps that follow */
     await page.selectOption('#templateSelect', 'holm'); await sleep(120);
-    /* 25 with Plain language off (the default): the four statistician-only templates are in (21 up to 1.3.1, with Advanced off) */
-    return opts.length === 25 || 'expected 25 options, got ' + opts.length;
+    /* 30 with Plain language off (the default): the five statistician-only templates are in (four up to 1.4.34) (21 up to 1.3.1, with Advanced off;
+       25 up to 1.4.34; 1.4.35 adds the Xi and Brockmann (2026) Fig. 1, Huque, Alosh and Bhore (2011) Fig. 3,
+       Cavender et al. (2027) Fig. 2 and Maher et al. (2026) supplemental Fig. 1b templates, and Procedure B2 of
+       Dmitrienko and Paux (2017), which is statistician only) */
+    return opts.length === 30 || 'expected 30 options, got ' + opts.length;
   });
 
   await step('Starter cards: clear graph, size buttons, each card, Import from R', async () => {
@@ -1375,7 +1378,11 @@ async function step(name, fn) {
       'entangledDesign.export: only with Plain language on: #fileName, #sbsNote, export:sbs',
       'entangledDesign.export: only with Plain language off: #fileName, #greenRow, #greenToggle, #sbsNote, #sbsRow, #sbsToggle, export:sbs',
       ...['design', 'stepStart'].flatMap(v => [`${v}.export: only with Plain language on: #fileName, export:steps`, `${v}.export: only with Plain language off: #fileName, #greenRow, #greenToggle, #stepsRow, #stepsToggle, export:steps`]),
-      ...['design', 'stepStart', 'entangledDesign'].flatMap(v => [`${v}.graph: only with Plain language on: #descRow, #descToggle, #graph-title, #shapeRow, action:shape`, `${v}.graph: only with Plain language off: #descRow, #descToggle, #graph-title, #shapeRow, action:shape`])];
+      ...['design', 'stepStart', 'entangledDesign'].flatMap(v => [`${v}.graph: only with Plain language on: #descRow, #descToggle, #graph-title, #shapeRow, action:shape`, `${v}.graph: only with Plain language off: #descRow, #descToggle, #graph-title, #shapeRow, action:shape`]),
+      /* 1.4.35: templates from the literature check of 4 December 2026, in picker order, in both views; Procedure B2
+         (dmitrienkoB2) with Plain language off only */
+      'templates: only with Plain language on: xiBrockmannFig1, huqueAloshBhoreFig3, cavenderFig2, maherSuppFig1b',
+      'templates: only with Plain language off: xiBrockmannFig1, huqueAloshBhoreFig3, cavenderFig2, maherSuppFig1b, dmitrienkoB2'];
     let out = '';
     for (const on of [true, false]) {
       const { c, p } = await freshPage();
