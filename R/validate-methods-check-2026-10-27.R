@@ -6,7 +6,7 @@
 # script stops at the first mismatch.
 #
 # Papers: Wang and Ting (2014), Figs. 2 and 3 and Table 1; Gou (2024), p. 98;
-# Robertson, Wason and Bretz (2020), Fig. 4; Wang et al. (2015), Table 1, p. 19
+# Robertson, Wason and Bretz (2020), Fig. 4; Wang et al. (2015, Contemporary Clinical Trials 45:13-20), Table 1, p. 19
 # and Example 1, p. 15; Zhang, Quan, Ng and Stepanavage (1997), Table 6, p. 218;
 # Gordi and Khamis (2004), Table II, p. 783.
 #
