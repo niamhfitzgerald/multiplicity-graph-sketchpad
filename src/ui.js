@@ -175,7 +175,15 @@ function afterChange() {
   renderAll();
   scheduleHash();
 }
-function deferChange() { pendingChanges++; setTimeout(() => { if (pendingChanges > 0) { pendingChanges--; afterChange(); } }, 0); }
+/* A box's change event comes when the mouse button is pressed on something else. A redraw at that moment replaced the
+   button under the mouse, so its release made no click: the first click on Run test, Step or any other button after a
+   typed value was lost (1.4.33 to 1.4.35). The value is still stored at once; only the redraw waits until the button
+   is released, for 2 seconds at most (1.4.36). A finger tap moves the focus only after the finger is lifted. */
+let pointerHeld = false;
+document.addEventListener('pointerdown', () => { pointerHeld = true; }, true);
+['pointerup', 'pointercancel'].forEach(t => document.addEventListener(t, () => { pointerHeld = false; }, true));
+function whenReleased(fn) { let tries = 0; const go = () => { if (pointerHeld && tries++ < 100) { setTimeout(go, 20); return; } fn(); }; setTimeout(go, 0); }
+function deferChange() { pendingChanges++; whenReleased(() => { if (pendingChanges > 0) { pendingChanges--; afterChange(); } }); }
 /* A box's change event comes on blur, so a value typed just before a click on Run test, Step or a hypothesis is applied
    in the same moment, but deferChange() would only restart the test after the click had started it (1.4.34). Up to
    1.4.33 that stopped Run test part-way. So the change is applied first. */
@@ -1840,7 +1848,7 @@ function simInputChange(t) {
   else if (t.dataset.usematrix) SIM.useMatrix = t.checked;
   else if (t.dataset.corr) { SIM.corr[t.dataset.corr] = t.value.trim(); SIM.error = ''; }
   else return false;
-  setTimeout(() => { renderPowerPanel(); renderOptimisePanel(); }, 0);
+  whenReleased(() => { renderPowerPanel(); renderOptimisePanel(); });
   return true;
 }
 /* The simulation inputs as numbers: {pw, Rm, L, mean, capped}, or {error} */
@@ -2831,7 +2839,9 @@ function copyText(text, btn, preId) {
 /* ---------- Compare tab: the graph on the canvas (A) against a kept graph, a template or a pasted graph (B) ---------- */
 let KEPT = [];
 const CMP = { with: '', matchBy: 'label', pasted: '', pasteMsg: '', test: null, power: null, running: null, error: '' };
-function loadKept() { try { const v = JSON.parse(store.get('mgs-kept') || '[]'); KEPT = Array.isArray(v) ? v.filter(k => k && k.graph && k.name) : []; } catch (e) { KEPT = []; } }
+/* A kept graph needs a list of hypotheses (1.4.36, stress test F8): up to 1.4.35 one without it in browser storage broke the
+   Compare tab each time it opened */
+function loadKept() { try { const v = JSON.parse(store.get('mgs-kept') || '[]'); KEPT = Array.isArray(v) ? v.filter(k => k && k.graph && k.name && Array.isArray(k.graph.nodes)) : []; } catch (e) { KEPT = []; } }
 function saveKept() { store.set('mgs-kept', JSON.stringify(KEPT)); }
 /* Parses a pasted share link, share code, saved file or exchange file into a serialized graph */
 function parseGraphText(txt) {
@@ -3056,7 +3066,7 @@ $('tab-compare').addEventListener('change', e => {
   else if (t.id === 'cmpMatch') { CMP.matchBy = t.value; cmpInvalidate(); renderComparePanel(); }
   else if (t.id === 'cmpPaste') { CMP.pasted = t.value; }
   else if (t.id === 'cmpKeepName') { CMP.keepName = t.value; }
-  else if (t.dataset.cmpName != null) { const k = KEPT[+t.dataset.cmpName]; if (k) { k.name = t.value.trim() || k.name; saveKept(); renderComparePanel(); } }
+  else if (t.dataset.cmpName != null) { const k = KEPT[+t.dataset.cmpName]; if (k) { k.name = t.value.trim() || k.name; saveKept(); whenReleased(renderComparePanel); } }
 });
 $('tab-compare').addEventListener('click', e => {
   const b = e.target.closest('[data-action]');
@@ -3677,21 +3687,21 @@ $('tab-graph').addEventListener('change', e => {
   } else if (t.id === 'graph-title') {
     const v = readTitle(t.value);
     if (v === (G.title || '')) { t.value = v; return; }
-    checkpoint(); G.title = v; setTimeout(() => { renderAll(); if (autoFit) fitView(); }, 0); scheduleHash();
+    checkpoint(); G.title = v; whenReleased(() => { renderAll(); if (autoFit) fitView(); }); scheduleHash();
   } else if (t.id === 'node-desc' && n) {
     if (t.value.trim() === (n.desc || '')) return;
-    checkpoint(); n.desc = t.value.trim(); setTimeout(renderAll, 0); scheduleHash();
+    checkpoint(); n.desc = t.value.trim(); whenReleased(renderAll); scheduleHash();
   } else if (t.id === 'node-group' && n) {
     if (t.value.trim() === (n.group || '')) return;
     /* a group is read by Simes within groups, so it waits while a test is running too (1.4.34) */
     if (testWaits(t, n.group || '')) return;
     /* for Simes within groups a finished test starts again, as after a p-value (1.4.34); What if explores the Bonferroni
        graph, which reads no groups, so it is kept */
-    checkpoint(); n.group = t.value.trim(); if (testType() === 'simes-groups' && !manual) resetTest(); setTimeout(renderAll, 0); scheduleHash();
+    checkpoint(); n.group = t.value.trim(); if (testType() === 'simes-groups' && !manual) resetTest(); whenReleased(renderAll); scheduleHash();
   } else if (t.id === 'node-p' && n) {
     if (testWaits(t, n.p || '')) return;
     n.p = t.value.trim();
-    resetTest(); setTimeout(renderAll, 0); scheduleHash();
+    resetTest(); whenReleased(renderAll); scheduleHash();
   } else if (t.dataset.edgeInput) {
     const [a, b] = t.dataset.edgeInput.split('>');
     const r = readWeight(t.value);
@@ -3857,7 +3867,7 @@ $('tab-test').addEventListener('change', e => {
     if (testWaits(t, n.p || '')) return;
     n.p = t.value.trim();
     resetTest();
-    setTimeout(renderAll, 0);
+    whenReleased(renderAll);
     scheduleHash();
   } else if (t.id === 'testType') {
     if (testWaits(t, testType())) return;
@@ -3955,7 +3965,7 @@ $('tab-optimise').addEventListener('change', e => {
   else if (t.id === 'opt-n') { SIM.n = Number(t.value); return; }
   else return;
   OPT.error = '';
-  setTimeout(renderOptimisePanel, 0);
+  whenReleased(renderOptimisePanel);
 });
 let optTextTimer = null;
 $('tab-optimise').addEventListener('input', e => {
@@ -4424,7 +4434,7 @@ function sapRefsHTML(sap) { return sap.refs && sap.refs.length ? `<p><b>Referenc
 function aboutHTML() {
   const refs = REFERENCES.map(r => `<li id="ref-${r[0]}">${esc(r[1])}<br><span class="small muted">${esc(r[2])}</span></li>`).join('');
   const refsAlso = REFERENCES_ALSO.map(r => `<li id="ref-${r[0]}">${esc(r[1])}</li>`).join('');
-  return `<p><b>Multiplicity Graph Sketchpad</b> version ${esc(APP_VERSION)} (${esc(APP_DATE)}). A single-page tool for drawing, testing and documenting graphical multiple comparison procedures. It runs entirely in your browser. Nothing you enter is sent anywhere.</p>
+  return `<p><b>Multiplicity Graph Sketchpad</b> version ${esc(APP_VERSION)} (${esc(APP_DATE)}). A single-page tool for drawing, testing and documenting graphical multiple comparison procedures. It runs entirely in your browser. Nothing you enter is sent anywhere. Visits to the live page are counted without cookies, by GoatCounter: it is sent only the page's fixed address and title, never your graph. A downloaded copy counts nothing.</p>
   <p><b>Author</b><br>Niamh Fitzgerald${AUTHOR_URL ? ` (<a class="ext" href="${esc(AUTHOR_URL)}" target="_blank" rel="noopener">LinkedIn</a>)` : ''}${AUTHOR_ORCID ? `<br>ORCID: <a class="ext" href="${esc(AUTHOR_ORCID)}" target="_blank" rel="noopener">${esc(AUTHOR_ORCID.replace('https://orcid.org/', ''))}</a>` : ''}</p>
   <p><b>How to cite</b><br>Fitzgerald N (2026). Multiplicity Graph Sketchpad, version ${esc(APP_VERSION)}. Newcastle University and GSK.${REPO_URL ? ' ' + esc(REPO_URL) : ''}</p>
   <p><b>Licence</b><br>MIT Licence. Copyright (c) 2026 Niamh Fitzgerald. Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions: the above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software. The software is provided "as is", without warranty of any kind, express or implied, including but not limited to the warranties of merchantability, fitness for a particular purpose and noninfringement. In no event shall the authors or copyright holders be liable for any claim, damages or other liability, whether in an action of contract, tort or otherwise, arising from, out of or in connection with the software or the use or other dealings in the software.</p>

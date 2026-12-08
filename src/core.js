@@ -1,7 +1,7 @@
 'use strict';
 /* Version shown in About, the footer and the exports. Bump on every published change. */
-const APP_VERSION = '1.4.35';
-const APP_DATE = '2026-12-07';
+const APP_VERSION = '1.4.36';
+const APP_DATE = '2026-12-08';
 /* Public home of the source; shown in About when set. Repository name: multiplicity-graph-sketchpad. */
 const REPO_URL = 'https://github.com/niamhfitzgerald/multiplicity-graph-sketchpad';
 /* The author's LinkedIn profile; the header byline and About link to it. */
@@ -35,10 +35,15 @@ const Q = (() => {
   const cmp = (a, b) => { const x = a.n * b.d - b.n * a.d; return x < 0n ? -1 : x > 0n ? 1 : 0; };
   const eq = (a, b) => a.n === b.n && a.d === b.d;
   const isZero = a => a.n === 0n;
+  /* Larger parts (1.4.36): both are divided as numbers, which keeps about 16 significant figures however small the value.
+     Up to 1.4.35 the result kept 18 decimal places, so p = 1e-20 read as 0 (stress test F6). Parts too large for a number
+     (above about 2^1000) are first shifted down by the same number of bits. */
   function toNum(a) {
     if (abs(a.n) < 9007199254740992n && a.d < 9007199254740992n) return Number(a.n) / Number(a.d);
-    const s = 10n ** 18n;
-    return Number((a.n * s) / a.d) / 1e18;
+    let n = a.n, d = a.d;
+    const k = Math.max(abs(n).toString(2).length, d.toString(2).length) - 1000;
+    if (k > 0) { const s = BigInt(k); n >>= s; d >>= s; if (d === 0n) return n === 0n ? 0 : n > 0n ? Infinity : -Infinity; }
+    return Number(n) / Number(d);
   }
   function parseDec(s) {
     const m = /^([+-])?(\d*)(?:\.(\d*))?(?:[eE]([+-]?\d+))?$/.exec(s);
@@ -354,18 +359,46 @@ function descLines(desc) {
   DESC_KEPT.set(key, out);
   return out.slice();
 }
+/* A line that is too wide loses characters from its end until it fits with "…": a whole character each time, with any
+   combining marks after it and both halves of a character outside the Basic Multilingual Plane; with emoji or symbols in it,
+   a whole character as seen, so an emoji is never split (1.4.28).
+   From 1.4.36 (stress test F9) the points where the line can end are listed once, from the end, by the same rules, and the
+   first that fits is found by halving. The width only falls as characters go, so this is the point the step-by-step loop
+   of 1.4.28 to 1.4.35 stopped at, with a few dozen width measurements in place of one per character: 20,000 characters with
+   no space took about 23 s. The emoji rule holds while the text left still has an emoji, that is, while it reaches the end
+   of the first one (emojiEnd). */
+const DESC_MARK = /^[\p{M}\u1160-\u11FF]$/u;
+function descCutPoints(x) {
+  const m = EMOJI_ANY.exec(x), emojiEnd = m ? m.index + m[0].length : Infinity;
+  const starts = [0]; for (const g of graphemes(x)) starts.push(starts[starts.length - 1] + g.length);
+  const pts = [x.length];
+  let p = x.length, k = starts.length - 1;
+  while (p > 0) {
+    if (p >= emojiEnd) { while (k > 0 && starts[k] >= p) k--; p = starts[k]; }
+    else {
+      let q = p;
+      while (q > 0) {
+        const two = q >= 2 && /[\uDC00-\uDFFF]/.test(x[q - 1]) && /[\uD800-\uDBFF]/.test(x[q - 2]);
+        if (!DESC_MARK.test(x.slice(q - (two ? 2 : 1), q))) break;
+        q -= two ? 2 : 1;
+      }
+      p = q === 0 ? 0 : /[\uDC00-\uDFFF]/.test(x[q - 1]) ? Math.max(0, q - 2) : q - 1;
+    }
+    pts.push(p);
+  }
+  return pts;
+}
+function descCut(x) {
+  const pts = descCutPoints(x), fits = i => pts[i] === 0 || textWidth(x.slice(0, pts[i]) + '…', DESC_SIZE) <= DESC_WRAP;
+  let lo = 0, hi = pts.length - 1;
+  while (lo < hi) { const mid = (lo + hi) >> 1; if (fits(mid)) hi = mid; else lo = mid + 1; }
+  return x.slice(0, pts[lo]).replace(/[\s,;:.]+$/, '') + '…';
+}
 function descLinesOf(desc) {
   const t = String(desc || '').replace(/\s+/g, ' ').trim();
   if (!t) return [];
   const wid = x => textWidth(x, DESC_SIZE);
-  /* a line that is too wide loses characters from its end until it fits with "…": a whole character each time, with any
-     combining marks after it and both halves of a character outside the Basic Multilingual Plane; with emoji or symbols in
-     it, a whole character as seen, so an emoji is never split (1.4.28) */
-  const dropLast = y => {
-    if (EMOJI_ANY.test(y)) return graphemes(y).slice(0, -1).join('');
-    const z = y.replace(/[\p{M}\u1160-\u11FF]+$/u, ''); return z.slice(0, /[\uDC00-\uDFFF]$/.test(z) ? -2 : -1);
-  };
-  const cut = x => { let y = x; while (y && wid(y + '…') > DESC_WRAP) y = dropLast(y); return y.replace(/[\s,;:.]+$/, '') + '…'; };
+  const cut = descCut;
   const lines = [], gaps = [];
   let cur = '';
   for (const { text: w, gap } of descPieces(t)) {
@@ -2351,6 +2384,14 @@ function deserializeGraph(o, keepIds, startId) {
   /* an expression is kept only if it can be worked out (1.4.33); otherwise the stored weight stands (0 if there is none) */
   const keepExpr = x => { if (!x) return undefined; const s = normaliseExpr(x); return readableExpr(s, vars) ? s : undefined; };
   const stored = v => (v == null ? Q.ZERO : (typeof v === 'number' ? Q.fromNumber(v) : Q.parse(v)) || Q.ZERO);
+  /* A list of arrows or of diagonal entries that is there but is not a list of entries refuses the file with a readable
+     message (1.4.36, stress test F7). Up to 1.4.35 it gave a technical one, such as "number -1 is not iterable", or opened
+     with no arrows (a string). A missing or null list still means none. */
+  const listOf = (v, what) => {
+    if (v == null) return [];
+    if (!Array.isArray(v) || v.some(x => !x || typeof x !== 'object')) throw new Error(`This file's ${what} could not be read.`);
+    return v;
+  };
   const nodes = o.nodes.map((n, i) => {
     const oldId = n.id != null ? String(n.id) : 'i' + i;
     let id;
@@ -2360,7 +2401,7 @@ function deserializeGraph(o, keepIds, startId) {
     return { id, label: oneLineLabel(String(n.label != null ? n.label : 'H' + (i + 1))), w: num(n.weight != null ? n.weight : 0, 'the weight'), x: +n.x || 0, y: +n.y || 0, p: n.p != null ? String(n.p) : '', color: validColor(n.color), desc: n.desc != null ? String(n.desc) : '', group: n.group != null ? String(n.group) : '', wexpr: keepExpr(n.wexpr) };
   });
   const edges = [];
-  for (const e of o.edges || []) {
+  for (const e of listOf(o.edges, 'list of arrows')) {
     const a = map.get(String(e.from)), b = map.get(String(e.to));
     if (!a || !b || a === b) continue;
     const ex = keepExpr(e.expr);
@@ -2369,7 +2410,7 @@ function deserializeGraph(o, keepIds, startId) {
     edges.push({ from: a, to: b, g, bend: e.bend == null ? null : +e.bend, expr: ex });
   }
   const diag = {};
-  for (const d of o.diag || []) { const id = map.get(String(d.id)); if (id) diag[id] = num(d.weight, 'a diagonal entry'); }
+  for (const d of listOf(o.diag, 'diagonal entries')) { const id = map.get(String(d.id)); if (id) diag[id] = num(d.weight, 'a diagonal entry'); }
   const alpha = Number(o.alpha);
   const Gout = { nodes, edges, diag, alpha: alpha > 0 && alpha < 1 ? alpha : 0.025, sided: o.sided === 'two' ? 'two' : 'one', note: String(o.note || ''), title: readTitle(o.title), showDesc: o.showDesc === true, shape: o.shape === 'box' ? 'box' : undefined, test: deserializeTest(o.test, map), vars };
   /* Version 2: entangled components. A file with a damaged "ent" block falls back to the top-level graph. */
@@ -2680,6 +2721,32 @@ function runSelfTest() {
   check('Fractions parse and reduce (0.25, 1/3, 2/6, 1e-3)', () =>
     Q.exact(q('0.25')) === '1/4' && Q.exact(q('1/3')) === '1/3' && Q.exact(q('2/6')) === '1/3' && Q.exact(q('1e-3')) === '1/1000' && q('abc') === null || 'parse mismatch');
   check('Exact arithmetic: 1/3 + 1/6 = 1/2', () => Q.exact(Q.add(q('1/3'), q('1/6'))) === '1/2' || 'got ' + Q.exact(Q.add(q('1/3'), q('1/6'))));
+  check('Very small values and very large parts become the right number (1.4.36): 1e-20, 1.5e-18, about 1/3 and 1/30', () => {
+    const near = (x, y) => Math.abs(x - y) <= 1e-14 * Math.abs(y);
+    const cases = [[Q.toNum(q('1e-20')), 1e-20], [Q.toNum(q('1.5e-18')), 1.5e-18], [parseP('1e-20'), 1e-20],
+      [Q.toNum(Q.make(10n ** 20n + 1n, 3n * 10n ** 20n)), 1 / 3], [Q.toNum(Q.make(-(10n ** 400n) - 1n, 3n * 10n ** 401n + 7n)), -1 / 30]];
+    const bad = cases.filter(([x, y]) => !near(x, y));
+    return !bad.length || 'got ' + bad.map(([x, y]) => x + ' for ' + y).join(', ');
+  });
+  check('Long descriptions are cut where they were before (1.4.36): 300 random lines of letters, accents, Chinese, Hangul, emoji, symbols and surrogate pairs end at the same point as with the step-by-step cut of 1.4.28 to 1.4.35', () => {
+    const slow = x => {
+      const dropLast = y => {
+        if (EMOJI_ANY.test(y)) return graphemes(y).slice(0, -1).join('');
+        const z = y.replace(/[\p{M}\u1160-\u11FF]+$/u, ''); return z.slice(0, /[\uDC00-\uDFFF]$/.test(z) ? -2 : -1);
+      };
+      let y = x; while (y && textWidth(y + '\u2026', DESC_SIZE) > DESC_WRAP) y = dropLast(y); return y.replace(/[\s,;:.]+$/, '') + '\u2026';
+    };
+    const POOL = ['a', 'b', 'e', 'i', 'l', 'm', 'w', 'W', 'H', '1', '0', ' ', ',', '.', ';', '-', 'e\u0301', '\u0301', '\u0308\u0301', '\u03B1', '\u0416', '\u4E2D', '\u6587', '\uD55C',
+      '\u1100\u1161', '\u1160', '\u11A8', '\u{1F600}', '\u{1F44D}\u{1F3FD}', '\u{1F468}\u200D\u{1F469}\u200D\u{1F467}', '\u{1F1EC}\u{1F1E7}', '1\uFE0F\u20E3', '\u263A\uFE0F', '\u270C',
+      '\u260E', '\u2780', '\u{1D167}', 'x\u{1D167}', '\u{20000}', '\uDC00', '\u2026'];
+    const r = mulberry32(20261207), bad = [];
+    for (let t = 0; t < 300 && bad.length < 3; t++) {
+      let x = ''; const n = 1 + Math.floor(r() * 60);
+      for (let i = 0; i < n; i++) x += POOL[Math.floor(r() * POOL.length)];
+      if (descCut(x) !== slow(x)) bad.push(JSON.stringify(x));
+    }
+    return !bad.length || 'differ for ' + bad.join(', ');
+  });
 
   check('Holm (3): weights after rejecting H1 are 1/2, 1/2', () => {
     const s2 = rejectNode(holmGraph(3), 'h0');
@@ -3697,6 +3764,7 @@ function sapText(G, opts = {}) {
     by2001: 'Benjamini Y, Yekutieli D (2001). The control of the false discovery rate in multiple testing under dependency. Annals of Statistics 29(4):1165–1188.',
     bheller2007: 'Benjamini Y, Heller R (2007). False discovery rates for spatial signals. Journal of the American Statistical Association 102(480):1272–1281.',
     samuelcahn1996: 'Samuel-Cahn E (1996). Is the Simes improved Bonferroni procedure conservative? Biometrika 83(4):928–933.',
+    block2008: 'Block HW, Savits TH, Wang J (2008). Negative dependence and the Simes inequality. Journal of Statistical Planning and Inference 138:4107–4110. doi:10.1016/j.jspi.2008.03.026',
     lu2016: 'Lu K (2016). Graphical approaches using a Bonferroni mixture of weighted Simes tests. Statistics in Medicine 35(22):4041–4055.',
     xi2017: 'Xi D, Glimm E, Maurer W, Bretz F (2017). A unified framework for weighted parametric multiple test procedures. Biometrical Journal 59(5):918–931.',
     genz2004: 'Genz A (2004). Numerical computation of rectangular bivariate and trivariate normal and t probabilities. Statistics and Computing 14:251-260.',
@@ -3867,9 +3935,9 @@ function sapText(G, opts = {}) {
       cite('genz2004', 'genz2009', 'gmcp');
     } else {
       const simesRule = 'p_j is at most α times the sum of w_k(J) over the hypotheses k in J with p_k ≤ p_j';
-      const cond = `The weighted Simes test controls its level when the test statistics are positively regression dependent on the subset of true null hypotheses (PRDS; Bretz et al., 2011, section 3.3, citing Kling, 2005). This holds, for example, for one-sided tests whose statistics are multivariate normal with non-negative correlations (Benjamini and Yekutieli, 2001, section 3.1; Benjamini and Heller, 2007). For one-sided tests it may exceed its level under negative correlation (Samuel-Cahn, 1996).${two ? ' The p-values here are two-sided, so the condition concerns the absolute values of the test statistics. It holds for two normal statistics with any correlation (Samuel-Cahn, 1996) and for equicorrelated normal statistics (Sarkar, 1998, Proposition 3.2), but is not established for general correlation matrices.' : ''} The assumption is considered to hold here because [justification].`;
+      const cond = `The weighted Simes test controls its level when the test statistics are positively regression dependent on the subset of true null hypotheses (PRDS; Bretz et al., 2011, section 3.3, citing Kling, 2005). This holds, for example, for one-sided tests whose statistics are multivariate normal with non-negative correlations (Benjamini and Yekutieli, 2001, section 3.1; Benjamini and Heller, 2007). For one-sided tests it may exceed its level under negative correlation (Samuel-Cahn, 1996; Block, Savits and Wang, 2008, Example 1).${two ? ' The p-values here are two-sided, so the condition concerns the absolute values of the test statistics. It holds for two normal statistics with any correlation (Samuel-Cahn, 1996) and for equicorrelated normal statistics (Sarkar, 1998, Proposition 3.2), but is not established for general correlation matrices.' : ''} The assumption is considered to hold here because [justification].`;
       if (two) cite('sarkar1998');
-      cite('by2001', 'bheller2007', 'samuelcahn1996');
+      cite('by2001', 'bheller2007', 'samuelcahn1996', 'block2008');
       if (tt === 'simes') {
         tech = `Each intersection hypothesis H_J will be tested with the weighted Simes test (Benjamini and Hochberg, 1997; Bretz et al., 2011, section 3.3, eqs. 5 and 6), using the weights w_j(J) derived from the graph.${scale} H_J is rejected if, for some j in J, ${simesRule}; ${upscale ? 'with rescaled weights this test has level α' : 'this test has level α times the sum of the weights'}. ${cond}${upNote}`;
       } else {
