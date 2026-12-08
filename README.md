@@ -2,7 +2,7 @@
 
 A single-page browser tool for drawing, testing and documenting graphical multiple comparison procedures (Bretz, Maurer, Brannath and Posch, 2009) and their closed-test extensions with weighted Simes and parametric tests (Bretz et al., 2011; Xi et al., 2017).
 
-Everything runs in the browser. Nothing you enter is sent anywhere. Apart from its tab icon, the page makes no network requests (the fonts are embedded).
+Everything runs in the browser. Nothing you enter is sent anywhere. Visits to the live page are counted without cookies by [GoatCounter](https://www.goatcounter.com), which is sent only the page's fixed address ("/") and title, never the graph. A downloaded copy, or one on localhost, counts nothing. Apart from that and its tab icon, the page makes no network requests (the fonts are embedded).
 
 **Use it online:** https://niamhfitzgerald.github.io/multiplicity-graph-sketchpad/
 
@@ -34,9 +34,10 @@ Created by Niamh Fitzgerald.
 | `src/core.js` | Engine: exact rational arithmetic, graph update, closed tests, parsers, exporters, self-tests. No DOM access. |
 | `src/ui.js` | Canvas, panels, events. |
 | `src/build.py` | Joins the three sources into `src/multiplicity-graph-sketchpad.html`. Copy that file to `index.html` after building. |
-| `tests/runtests.js` | Runs the 163 built-in self-tests in Node. |
+| `tests/runtests.js` | Runs the 179 built-in self-tests in Node. |
 | `tests/stress.js` | Engine stress test: random graphs, all test types, independent reference implementations, empirical familywise error. A few minutes. |
 | `tests/browser-stress.js` | Playwright test that drives every control of the built page. |
+| `tests/goatcounter-count.v5.js` | GoatCounter's own count.v5.js (ISC licence), unchanged. The browser test serves it in place of the real one, so the visitor count is checked offline. |
 | `tests/plain-capture.js`, `tests/make-plain-snapshot.js`, `tests/plain-off-1.3.0.json` | Plain-language checks for the browser test, in the Test tab, the Graph tab, the status line, the drawing and the toolbar. They hold the 1.3.0 text (with Advanced features on) that the page must show with Plain language off, and the words that must not appear with it on. |
 | `tests/view-capture.js`, `tests/make-views-snapshot.js`, `tests/views-1.3.0.json` | Clinician-view checks: the tabs, templates, menu items, sections and buttons that 1.3.0 showed with Advanced features off and on. With Plain language on the page must show the first; off, the second. |
 | `tests/multigrain-constraints-check.R`, `tests/multigrain-dry-run.R` | Checks of the Optimise tab against multigrain's own validation code; run by the stress test when R and multigrain (or `MULTIGRAIN_R`, a clone of the package source) are available. |
@@ -87,7 +88,7 @@ The built-in self-test (More menu, or the "Self-test" button in the footer) runs
 
 ## Citation
 
-Fitzgerald N (2026). Multiplicity Graph Sketchpad, version 1.4.35. Newcastle University and GSK. https://github.com/niamhfitzgerald/multiplicity-graph-sketchpad. See `CITATION.cff`.
+Fitzgerald N (2026). Multiplicity Graph Sketchpad, version 1.4.36. Newcastle University and GSK. https://github.com/niamhfitzgerald/multiplicity-graph-sketchpad. See `CITATION.cff`.
 
 ## Licence
 
