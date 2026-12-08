@@ -4,7 +4,7 @@ if (!process.argv[2]) process.argv[2] = require('path').join(__dirname, '..', 's
 const src = fs.readFileSync(process.argv[2], 'utf8');
 const ctx = { console, performance, TextEncoder, TextDecoder, btoa, atob, setTimeout, clearTimeout };
 vm.createContext(ctx);
-vm.runInContext(src + '\nthis.__X = { Q, gKey, NODE_R, DESC_WRAP: typeof DESC_WRAP === "undefined" ? undefined : DESC_WRAP, IMPORT_W: typeof IMPORT_W === "undefined" ? undefined : IMPORT_W, IMPORT_G: typeof IMPORT_G === "undefined" ? undefined : IMPORT_G, IMPORT_NAMES: typeof IMPORT_NAMES === "undefined" ? undefined : IMPORT_NAMES, SYMBOL_WIDE: typeof SYMBOL_WIDE === "undefined" ? undefined : SYMBOL_WIDE, TEMPLATES, TEMPLATE_GEN, TEST_TYPES, pnormUpper, PRIMES, GREEK, SKETCHPAD_JSON_R, ENTANGLED_TEMPLATES, rStr: typeof rStr === "undefined" ? undefined : rStr };', ctx);
+vm.runInContext(src + '\nthis.__X = { Q, gKey, NODE_R, DESC_WRAP: typeof DESC_WRAP === "undefined" ? undefined : DESC_WRAP, IMPORT_W: typeof IMPORT_W === "undefined" ? undefined : IMPORT_W, IMPORT_G: typeof IMPORT_G === "undefined" ? undefined : IMPORT_G, IMPORT_NAMES: typeof IMPORT_NAMES === "undefined" ? undefined : IMPORT_NAMES, SYMBOL_WIDE: typeof SYMBOL_WIDE === "undefined" ? undefined : SYMBOL_WIDE, TEMPLATES, TEMPLATE_GEN, TEST_TYPES, pnormUpper, PRIMES, GREEK, SKETCHPAD_JSON_R, ENTANGLED_TEMPLATES, rStr: typeof rStr === "undefined" ? undefined : rStr, EMOJI_ANY: typeof EMOJI_ANY === "undefined" ? undefined : EMOJI_ANY, DESC_SIZE: typeof DESC_SIZE === "undefined" ? undefined : DESC_SIZE };', ctx);
 const C = Object.assign({}, ctx, ctx.__X);
 const { Q } = C;
 
@@ -753,9 +753,11 @@ check('SAP text over 300 random graphs and every test type: structure, corrected
     if (tt === 'parametric' && (sap.tables.length !== 3 || !t.includes('Xi et al. (2017, section 4.3, eq. 6)'))) return `graph ${k}: parametric table or citation missing`;
     if (tt === 'simes-groups' && !/more conservative than the Bonferroni mixture/.test(t)) return `graph ${k}: Simes-within-groups attribution`;
     if (tt === 'simes' && !/Benjamini and Heller, 2007/.test(t)) return `graph ${k}: Simes validity citation`;
+    /* negative correlation: Block, Savits and Wang (2008), Example 1, p. 4109, beside Samuel-Cahn (1996) (1.4.36) */
+    if (tt === 'simes' && !/\(Samuel-Cahn, 1996; Block, Savits and Wang, 2008, Example 1\)/.test(t)) return `graph ${k}: negative correlation citation`;
     for (const tb of sap.tables) { C.tableToHTML(tb); C.tableToTSV(tb); }
-    const cited = ['Bretz et al. (2009', 'Marcus et al.', 'Benjamini and Hochberg', 'Benjamini and Yekutieli', 'Benjamini and Heller', 'Samuel-Cahn', 'Lu (2016', 'Xi et al.', 'Genz and Bretz', 'Sarkar'];
-    const inRefs = ['Bretz F, Maurer W', 'Marcus R', 'Benjamini Y, Hochberg', 'Benjamini Y, Yekutieli', 'Benjamini Y, Heller', 'Samuel-Cahn E', 'Lu K', 'Xi D', 'Genz A', 'Sarkar SK'];
+    const cited = ['Bretz et al. (2009', 'Marcus et al.', 'Benjamini and Hochberg', 'Benjamini and Yekutieli', 'Benjamini and Heller', 'Samuel-Cahn', 'Lu (2016', 'Xi et al.', 'Genz and Bretz', 'Sarkar', 'Block, Savits and Wang'];
+    const inRefs = ['Bretz F, Maurer W', 'Marcus R', 'Benjamini Y, Hochberg', 'Benjamini Y, Yekutieli', 'Benjamini Y, Heller', 'Samuel-Cahn E', 'Lu K', 'Xi D', 'Genz A', 'Sarkar SK', 'Block HW'];
     for (let c = 0; c < cited.length; c++) if (t.includes(cited[c]) && !sap.refs.some(r => r.startsWith(inRefs[c]))) return `graph ${k}: ${cited[c]} cited but not in the references`;
   }
   return true;
@@ -2544,6 +2546,56 @@ check('Weight expressions from a file or link (1.4.33): an expression that canno
     for (const x of all) if (C.exprTeX(x).includes('?')) out += `template expression ${x}: ${C.exprTeX(x)}. `;
   }
   if (!nExpr) out += 'no template expression was found to test. ';
+  return out || true;
+});
+
+check('Damaged lists of arrows or diagonal entries (1.4.36): a saved file whose "edges" or "diag" is a number, a string, an object, true, 0, an empty string, or a list holding null or a number is refused with "This file\'s list of arrows could not be read." or "This file\'s diagonal entries could not be read."; a missing or null list still opens with none; up to 1.4.35 these gave a technical message such as "number -1 is not iterable", or opened with no arrows (a string)', () => {
+  let out = '';
+  const base = () => C.serializeGraph(toG(C.generatedTemplate('holm', 3)));
+  const cases = [['a number', -1], ['a string', 'abc'], ['an object', { a: 1 }], ['true', true], ['0', 0], ['an empty string', ''], ['a list holding null', [null]], ['a list holding a number', [5]]];
+  for (const key of ['edges', 'diag']) {
+    const want = key === 'edges' ? "This file's list of arrows could not be read." : "This file's diagonal entries could not be read.";
+    for (const [what, v] of cases) {
+      const o = base(); o[key] = v;
+      let msg = 'it opened';
+      try { C.deserializeGraph(JSON.parse(JSON.stringify(o))); } catch (e) { msg = e.message; }
+      if (msg !== want) out += `${key} as ${what}: ${JSON.stringify(msg)}. `;
+    }
+    for (const v of [null, undefined]) {
+      const o = base(); if (v === undefined) delete o[key]; else o[key] = v;
+      try { const G = toG(JSON.parse(JSON.stringify(o))); const n = key === 'edges' ? G.edges.length : Object.keys(G.diag).length; if (n) out += `${key} ${v}: ${n} entries. `; }
+      catch (e) { out += `${key} ${v}: did not open (${e.message}). `; }
+    }
+  }
+  const G = toG(base());
+  if (G.edges.length !== 6) out += `the undamaged Holm (3) file opened with ${G.edges.length} arrows. `;
+  return out || true;
+});
+
+check('Long descriptions with no spaces (1.4.36): descCut() ends 5,000 random lines (letters, accents, Chinese, Hangul, emoji, symbols, surrogate pairs; up to 120 pieces each) at the same point as the step-by-step cut of 1.4.28 to 1.4.35; descLinesOf() of 20,000 letters, 20,000 Chinese characters and 5,000 emoji, none with a space, each takes under 1 s and gives lines that end in "\u2026"; up to 1.4.35, 5,000 letters took about 1.5 s and 20,000 about 23 s', () => {
+  let out = '';
+  const slow = x => {
+    const dropLast = y => {
+      if (C.EMOJI_ANY.test(y)) return C.graphemes(y).slice(0, -1).join('');
+      const z = y.replace(/[\p{M}\u1160-\u11FF]+$/u, ''); return z.slice(0, /[\uDC00-\uDFFF]$/.test(z) ? -2 : -1);
+    };
+    let y = x; while (y && C.textWidth(y + '\u2026', C.DESC_SIZE) > C.DESC_WRAP) y = dropLast(y); return y.replace(/[\s,;:.]+$/, '') + '\u2026';
+  };
+  const POOL = ['a', 'b', 'e', 'i', 'l', 'm', 'w', 'W', 'H', '1', '0', ' ', ',', '.', ';', '-', 'e\u0301', '\u0301', '\u0308\u0301', '\u03B1', '\u0416', '\u4E2D', '\u6587', '\uD55C',
+    '\u1100\u1161', '\u1160', '\u11A8', '\u{1F600}', '\u{1F44D}\u{1F3FD}', '\u{1F468}\u200D\u{1F469}\u200D\u{1F467}', '\u{1F1EC}\u{1F1E7}', '1\uFE0F\u20E3', '\u263A\uFE0F', '\u270C',
+    '\u260E', '\u2780', '\u{1D167}', 'x\u{1D167}', '\u{20000}', '\uDC00', '\u2026', '\u0E01\u0E34', '\u0915\u094D\u0937'];
+  const bad = [];
+  for (let t = 0; t < 5000 && bad.length < 3; t++) {
+    let x = ''; const n = ri(1, 120);
+    for (let i = 0; i < n; i++) x += POOL[ri(0, POOL.length - 1)];
+    if (C.descCut(x) !== slow(x)) bad.push(JSON.stringify(x));
+  }
+  if (bad.length) out += `descCut() differs from the step-by-step cut for ${bad.join(', ')}. `;
+  for (const [what, t] of [['20,000 letters', 'a'.repeat(20000)], ['20,000 Chinese characters', '\u4E2D'.repeat(20000)], ['5,000 emoji', '\u{1F600}'.repeat(5000)]]) {
+    const t0 = performance.now(), lines = C.descLinesOf(t), ms = performance.now() - t0;
+    if (ms >= 1000) out += `${what}: ${ms.toFixed(0)} ms. `;
+    if (!lines.length || !lines[lines.length - 1].endsWith('\u2026')) out += `${what}: lines ${JSON.stringify(lines)}. `;
+  }
   return out || true;
 });
 

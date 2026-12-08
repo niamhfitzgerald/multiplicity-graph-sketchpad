@@ -5234,7 +5234,7 @@ async function step(name, fn) {
     if (out) return out;
   });
 
-  await step('Reset, Next and a just-typed change around a running test (1.4.34): while a step\'s dots move in presentation mode, the bar\'s Reset is greyed out and neither it nor the R key replaces the test; "Try another order" is greyed out during a Step and does nothing; Present opened between the steps of Run test, then Next, leaves Run test to finish, and the bar\'s Reset and Back work afterwards; α or a correlation typed and Run test clicked straight away (no Enter) runs the test with the new value to the end; α typed as 1/40 during Run test (the same value) shows no message; up to 1.4.33 the first three replaced or cut short the test, giving a wrong result, and a just-typed change restarted Run test part-way', async () => {
+  await step('Reset, Next and a just-typed change around a running test (1.4.34): while a step\'s dots move in presentation mode, the bar\'s Reset is greyed out and neither it nor the R key replaces the test; "Try another order" is greyed out during a Step and does nothing; Present opened between the steps of Run test, then Next, leaves Run test to finish, and the bar\'s Reset and Back work afterwards; α or a correlation typed and Run test clicked straight away (no Enter) runs the test with the new value to the end; α typed as 1/40 during Run test (the same value) shows no message; up to 1.4.33 the first three replaced or cut short the test, giving a wrong result, and a just-typed change restarted Run test part-way. Also (1.4.36): α, a p-value or a correlation typed, then Run test clicked as a person does (press, a tenth of a second, release), and α typed, then Step through it, each do what the click asks; up to 1.4.35 the redraw after the typed value replaced the button while it was held, so the first click was lost', async () => {
     const ctx = await b.newContext({ viewport: { width: 1400, height: 900 } });
     ctx.setDefaultTimeout(8000);
     let out = '';
@@ -5332,6 +5332,57 @@ async function step(name, fn) {
       { const r = await p2.evaluate(() => ({ corr: Object.values(G.test.corr).sort().join(','), closed: !!(T && T.closed), current: !!CT && CT.sig === testSig(), table: !!document.querySelector('#tab-test #det-adj') }));
         if (!/^0\.3,/.test(r.corr) || !r.closed || !r.current || !r.table) out += `a correlation typed, then Run test straight away: ${JSON.stringify(r)}. `;
         errCheck('a correlation typed, then Run test'); }
+      /* the same, clicked as a person does: press, a tenth of a second, release (1.4.36). Playwright's own click presses
+         and releases at once, so it usually got in before the redraw after the typed value; a person's did not, and up to
+         1.4.35 that redraw replaced the button while it was held, so the release made no click */
+      const personClick = async sel => {
+        const el = p2.locator(sel).first(); await el.scrollIntoViewIfNeeded();
+        const bb = await el.boundingBox(), x = bb.x + bb.width / 2, y = bb.y + bb.height / 2;
+        if (!await p2.evaluate(([s, x, y]) => { const e = document.elementFromPoint(x, y); return !!e && !!e.closest(s); }, [sel, x, y])) return false;
+        await p2.mouse.move(x, y); await p2.mouse.down(); await p2.waitForTimeout(100); await p2.mouse.up();
+        return true;
+      };
+      const RUN = '#tab-test [data-action="run"]';
+      await fresh(); await p2.click('#tabbtn-test');
+      await p2.fill('#alphaInput', '0.05');
+      if (!await personClick(RUN)) out += 'α typed, then Run test as a person: Run test could not be clicked. ';
+      await settle();
+      { const st = await state(), a = await p2.evaluate(() => G.alpha);
+        if (a !== 0.05 || st.log !== wantA.log || !st.done) out += `α 0.05 typed, then Run test clicked as a person does: α ${a}, the test ended as ${JSON.stringify(st)}. `;
+        errCheck('α typed, then Run test clicked as a person does'); }
+      await fresh(); await p2.click('#tabbtn-test');
+      await p2.fill('#alphaInput', '0.05');
+      if (!await personClick('#tab-test [data-action="enter-test"]')) out += 'α typed, then Step through it as a person: the button could not be clicked. ';
+      await settle();
+      { const r = await p2.evaluate(() => ({ mode, alpha: G.alpha, step: T ? T.step : null }));
+        if (r.mode !== 'test' || r.alpha !== 0.05 || r.step !== 0) out += `α 0.05 typed, then Step through it clicked as a person does: ${JSON.stringify(r)}. `;
+        errCheck('α typed, then Step through it clicked as a person does'); }
+      /* H4's p-value 0.001: entered with Enter first, then typed and Run test clicked as a person does */
+      const h4p = async () => '#' + await p2.evaluate(() => document.querySelectorAll('#tab-test input[data-p]')[3].id);
+      await fresh(); await p2.click('#tabbtn-test');
+      { const box = await h4p(); await p2.fill(box, '0.001'); await p2.press(box, 'Enter'); await p2.waitForTimeout(150); }
+      await p2.locator(RUN).click(); await settle();
+      const wantP = await state();
+      if (!wantP.done || wantP.log === full.log) out += `H4's p 0.001 with Enter, then Run test: ${JSON.stringify(wantP)}. `;
+      await fresh(); await p2.click('#tabbtn-test');
+      await p2.fill(await h4p(), '0.001');
+      if (!await personClick(RUN)) out += 'a p-value typed, then Run test as a person: Run test could not be clicked. ';
+      await settle();
+      { const st = await state();
+        if (st.log !== wantP.log || !st.done) out += `H4's p 0.001 typed, then Run test clicked as a person does: the test ended as ${JSON.stringify(st)}. `;
+        errCheck('a p-value typed, then Run test clicked as a person does'); }
+      /* a correlation typed and Run test clicked as a person does (parametric) */
+      await fresh();
+      await p2.click('#tabbtn-test');
+      await p2.evaluate(() => { const t = document.getElementById('testType'); t.value = 'parametric'; t.dispatchEvent(new Event('change', { bubbles: true })); }); await p2.waitForTimeout(100);
+      await p2.evaluate(() => { document.getElementById('tcFill').value = '0.5'; document.querySelector('#tab-test [data-action="tc-fill"]').click(); }); await p2.waitForTimeout(100);
+      await p2.evaluate(() => { const d = document.getElementById('det-testtype'); if (d) d.open = true; }); await p2.waitForTimeout(50);
+      await p2.fill('#' + await p2.evaluate(() => document.querySelector('#tab-test [data-tcorr]').id), '0.3');
+      if (!await personClick(RUN)) out += 'a correlation typed, then Run test as a person: Run test could not be clicked. ';
+      await settle();
+      { const r = await p2.evaluate(() => ({ corr: Object.values(G.test.corr).sort().join(','), closed: !!(T && T.closed), current: !!CT && CT.sig === testSig(), table: !!document.querySelector('#tab-test #det-adj') }));
+        if (!/^0\.3,/.test(r.corr) || !r.closed || !r.current || !r.table) out += `a correlation typed, then Run test clicked as a person does: ${JSON.stringify(r)}. `;
+        errCheck('a correlation typed, then Run test clicked as a person does'); }
       /* α typed as 1/40 during Run test: the same value, so no message */
       await fresh();
       await p2.click('#tabbtn-test'); await p2.locator('#tab-test [data-action="run"]').first().click(); await p2.waitForTimeout(120);
@@ -5343,6 +5394,165 @@ async function step(name, fn) {
         if (await p2.evaluate(() => G.alpha) !== 0.025 || (await state()).log !== full.log) out += `α 1/40 during Run test: α ${await p2.evaluate(() => G.alpha)}, log ${JSON.stringify((await state()).log)}. `;
         errCheck('α 1/40 during Run test'); }
     } finally { await ctx.close(); }
+    if (out) return out;
+  });
+
+  await step('Very small p-values (1.4.36): p = 1e-20 typed for H1 in the Test tab is used as 1e-20, and Run test logs "Rejected H1: p = 1e-20"; up to 1.4.35 it was read as 0, and the log said "p = 0"', async () => {
+    const ctx = await b.newContext({ viewport: { width: 1400, height: 900 } });
+    ctx.setDefaultTimeout(8000);
+    let out = '';
+    const errs = [];
+    try {
+      const p2 = await ctx.newPage();
+      p2.on('pageerror', e => errs.push(e.message));
+      await p2.goto(FILE); await p2.waitForTimeout(500);
+      const h1 = await p2.evaluate(() => G.nodes[0].id);
+      await p2.click('#tabbtn-test');
+      await p2.fill('#tp-' + h1, '1e-20'); await p2.press('#tp-' + h1, 'Enter'); await p2.waitForTimeout(200);
+      const used = await p2.evaluate(id => parseP(nodeById(id).p), h1);
+      if (used !== 1e-20) out += `the p-value is used as ${used}. `;
+      await p2.locator('#tab-test [data-action="run"]').first().click();
+      for (let w = 0; w < 100 && await p2.evaluate(() => animating || !(T && T.done)); w++) await p2.waitForTimeout(100);
+      const first = await p2.evaluate(() => (T && T.log[0] ? T.log[0].text : ''));
+      if (!/^Rejected H1: p = 1e-20 /.test(first)) out += `the first log line reads ${JSON.stringify(first)}. `;
+      const rej = await p2.evaluate(() => (T ? T.order.map(id => (nodeById(id) || {}).label || '?').join(',') : ''));
+      if (rej !== 'H1,H2,H3') out += `Run test rejected ${JSON.stringify(rej)}. `;
+      if (errs.length) out += `page errors ${JSON.stringify([...new Set(errs)].slice(0, 2))}. `;
+    } finally { await ctx.close(); }
+    if (out) return out;
+  });
+
+  await step('A damaged kept graph (1.4.36): with a kept graph in browser storage that has no list of hypotheses, between two good ones, the Compare tab opens with no page error and lists the two good ones; up to 1.4.35 it threw "Cannot read properties of undefined (reading \'length\')" each time it opened', async () => {
+    const ctx = await b.newContext({ viewport: { width: 1400, height: 900 } });
+    ctx.setDefaultTimeout(8000);
+    let out = '';
+    const errs = [];
+    try {
+      const p2 = await ctx.newPage();
+      p2.on('pageerror', e => errs.push(e.message));
+      await p2.goto(FILE); await p2.waitForTimeout(500);
+      await p2.evaluate(() => { const g = serializeGraph(G); localStorage.setItem('mgs-kept', JSON.stringify([{ name: 'Good A', graph: g, when: '2026-12-07' }, { name: 'Damaged', graph: { alpha: 0.025 }, when: '2026-12-07' }, { name: 'Good B', graph: g, when: '2026-12-07' }])); });
+      await p2.reload(); await p2.waitForTimeout(500);
+      await p2.click('#tabbtn-compare'); await p2.waitForTimeout(300);
+      const listed = await p2.evaluate(() => [...document.querySelectorAll('#tab-compare option[value^="kept:"]')].map(o => o.textContent).join(' | '));
+      if (listed !== 'Good A (4) | Good B (4)') out += `the kept graphs listed: ${JSON.stringify(listed)}. `;
+      if (errs.length) out += `page errors ${JSON.stringify([...new Set(errs)].slice(0, 2))}. `;
+    } finally { await ctx.close(); }
+    if (out) return out;
+  });
+
+  await step('A click straight after a typed value, in the other tabs (1.4.36): the title, a hypothesis\'s note, the Optimise tab\'s number of threads, the Power tab\'s target power and the Compare tab\'s kept name, each typed and followed by a button clicked as a person does (press, a tenth of a second, release), with no Enter; the click reaches its button. Up to 1.4.35 the redraw after the typed value replaced the button while it was held, so the click was lost', async () => {
+    const ctx = await b.newContext({ viewport: { width: 1400, height: 900 } });
+    ctx.setDefaultTimeout(8000);
+    let out = '';
+    const errs = [];
+    try {
+      const p2 = await ctx.newPage();
+      p2.on('pageerror', e => errs.push(e.message));
+      /* every click that reaches a button with an action is written down */
+      const spy = () => p2.evaluate(() => { window.__hits = []; if (!window.__spy) { window.__spy = true; document.addEventListener('click', e => { const a = e.target.closest && e.target.closest('[data-action]'); if (a) window.__hits.push(a.dataset.action); }, true); } });
+      /* the first visible button in the tab that changes nothing for good */
+      const firstButton = tab => p2.evaluate(t => { const bs = [...document.querySelectorAll(`#tab-${t} button[data-action]`)].filter(x => x.offsetParent && !x.disabled && !/del|remove|clear|reset/i.test(x.dataset.action)); return bs.length ? bs[0].dataset.action : null; }, tab);
+      const personClick = async sel => {
+        const el = p2.locator(sel).first(); await el.scrollIntoViewIfNeeded();
+        const bb = await el.boundingBox(), x = bb.x + bb.width / 2, y = bb.y + bb.height / 2;
+        if (!await p2.evaluate(([s, x, y]) => { const e = document.elementFromPoint(x, y); return !!e && !!e.closest(s); }, [sel, x, y])) return false;
+        await p2.mouse.move(x, y); await p2.mouse.down(); await p2.waitForTimeout(100); await p2.mouse.up();
+        return true;
+      };
+      const cases = [
+        { what: 'the title', tab: 'graph', box: '#graph-title', value: 'A new title' },
+        { what: 'a hypothesis\'s note', tab: 'graph', box: '#node-desc', value: 'A note', before: async () => { await p2.evaluate(() => { setSel({ type: 'node', id: G.nodes[0].id }); document.querySelectorAll('#tab-graph details').forEach(d => { d.open = true; }); }); } },
+        { what: 'the number of threads', tab: 'optimise', box: '#opt-threads', value: '3', before: async () => { await p2.evaluate(() => document.querySelectorAll('#tab-optimise details').forEach(d => { d.open = true; })); } },
+        { what: 'the target power', tab: 'power', box: '#tab-power input[data-pw]', value: '85', button: 'sim-run' },
+        { what: 'the kept name', tab: 'compare', box: '#tab-compare input[data-cmp-name]', value: 'Renamed', button: 'cmp-keep', before: async () => { await p2.locator('#tab-compare [data-action="cmp-keep"]').first().click(); await p2.waitForTimeout(300); } },
+      ];
+      for (const c of cases) {
+        await p2.goto(FILE); await p2.waitForTimeout(500);
+        await p2.click('#tabbtn-' + c.tab); await p2.waitForTimeout(200);
+        if (c.before) { await c.before(); await p2.waitForTimeout(150); }
+        if (!await p2.locator(c.box).first().isVisible()) { out += `${c.what}: the box is not shown. `; continue; }
+        const btn = c.button || await firstButton(c.tab);
+        if (!btn) { out += `${c.what}: no button to click. `; continue; }
+        await p2.locator(c.box).first().fill(c.value);
+        await spy();
+        if (!await personClick(`#tab-${c.tab} [data-action="${btn}"]`)) { out += `${c.what}: the button ${btn} could not be clicked. `; continue; }
+        await p2.waitForTimeout(300);
+        const hits = await p2.evaluate(() => window.__hits);
+        if (!hits.includes(btn)) out += `${c.what} typed, then ${btn} clicked as a person does: the clicks that arrived were ${JSON.stringify(hits)}. `;
+      }
+      if (errs.length) out += `page errors ${JSON.stringify([...new Set(errs)].slice(0, 2))}. `;
+    } finally { await ctx.close(); }
+    if (out) return out;
+  });
+
+  await step('Visitor count (1.4.36): a local copy fetches no counter and sends nothing. At the live address (served here from this build), GoatCounter\'s count.v5.js is fetched with its integrity hash and sends one count, with the path "/" and the fixed title and nothing from the graph in the address; editing the graph sends nothing more. A changed script does not run, and a browser marked skipgc = t does not fetch it', async () => {
+    const fs = require('fs');
+    const root = path.dirname(FILE.replace('file://', ''));
+    const live = 'https://niamhfitzgerald.github.io/multiplicity-graph-sketchpad/';
+    /* tests/goatcounter-count.v5.js is GoatCounter's own count.v5.js (ISC licence); its hash must be the one the page asks for */
+    const gcFile = fs.readFileSync(path.join(__dirname, 'goatcounter-count.v5.js'));
+    const want = 'sha384-' + require('crypto').createHash('sha384').update(gcFile).digest('base64');
+    const html = fs.readFileSync(FILE.replace('file://', ''), 'utf8');
+    if (!html.includes(`s.integrity = '${want}'`)) return `the page does not ask for the hash of tests/goatcounter-count.v5.js (${want})`;
+    let out = '';
+    const errs = [];
+    /* a local copy: no counter script, no request beyond the page itself */
+    {
+      const ctx = await b.newContext({ viewport: { width: 1400, height: 900 } });
+      try {
+        const p2 = await ctx.newPage(); const reqs = [];
+        p2.on('pageerror', e => errs.push(e.message));
+        p2.on('request', q => { if (!q.url().startsWith('data:')) reqs.push(q.url()); });
+        await p2.goto(FILE); await p2.waitForTimeout(1500);
+        if (await p2.evaluate(() => !!document.querySelector('script[data-goatcounter]'))) out += 'a local copy added the counter script. ';
+        const other = reqs.filter(u => !u.startsWith('file:'));
+        if (other.length) out += `a local copy made requests: ${JSON.stringify(other)}. `;
+      } finally { await ctx.close(); }
+    }
+    /* the page as if on the live site: the page, its icons and the counter script are served here; counts are written down */
+    const visit = async (url, opts = {}) => {
+      const ctx = await b.newContext({ viewport: { width: 1400, height: 900 } });
+      const got = { scripts: 0, counts: [] };
+      try {
+        await ctx.route('https://niamhfitzgerald.github.io/**', r => {
+          const u = new URL(r.request().url());
+          const f = path.join(root, u.pathname.endsWith('/') ? path.basename(FILE) : u.pathname.split('/').pop());
+          return fs.existsSync(f) ? r.fulfill({ path: f }) : r.fulfill({ status: 404, body: '' });
+        });
+        await ctx.route('https://gc.zgo.at/**', r => {
+          got.scripts++;
+          const body = opts.changed ? Buffer.concat([gcFile, Buffer.from('\n// changed\n')]) : gcFile;
+          return r.fulfill({ status: 200, body, headers: { 'content-type': 'application/javascript', 'access-control-allow-origin': '*' } });
+        });
+        await ctx.route('https://mgsketchpad.goatcounter.com/**', r => { got.counts.push({ url: r.request().url(), body: r.request().postData() }); return r.fulfill({ status: 204, body: '' }); });
+        if (opts.skip) await ctx.addInitScript(() => { try { localStorage.setItem('skipgc', 't'); } catch (e) { /* none */ } });
+        const p2 = await ctx.newPage();
+        p2.on('pageerror', e => errs.push(e.message));
+        await p2.goto(url); await p2.waitForTimeout(2500);
+        if (opts.edit) { await p2.evaluate(() => { G.nodes[0].label = 'Edited'; renderAll(); scheduleHash(); }); await p2.waitForTimeout(1500); }
+        got.label = await p2.evaluate(() => G.nodes[0].label);
+      } finally { await ctx.close(); }
+      return got;
+    };
+    /* a graph in the address, with a label to look for */
+    const tok = await (async () => { const ctx = await b.newContext(); try { const p2 = await ctx.newPage(); await p2.goto(FILE); await p2.waitForTimeout(800); return await p2.evaluate(() => { G.nodes[0].label = 'LookForMe'; return encodeShare(G); }); } finally { await ctx.close(); } })();
+    const a = await visit(live + '#' + tok, { edit: true });
+    if (a.label !== 'Edited') out += `the graph in the address did not open (first label ${JSON.stringify(a.label)}). `;
+    if (a.scripts !== 1) out += `the counter script was fetched ${a.scripts} times. `;
+    if (a.counts.length !== 1) out += `${a.counts.length} counts were sent (one wanted). `;
+    for (const c of a.counts) {
+      const q = new URL(c.url).searchParams, keys = [...q.keys()];
+      if (q.get('p') !== '/') out += `the count's path was ${JSON.stringify(q.get('p'))}. `;
+      if (q.get('t') !== 'Multiplicity Graph Sketchpad') out += `the count's title was ${JSON.stringify(q.get('t'))}. `;
+      if (keys.some(k => !['p', 't', 's', 'b', 'rnd'].includes(k))) out += `the count carried ${JSON.stringify(keys)}. `;
+      if (/LookForMe|Edited/.test(decodeURIComponent(c.url)) || c.url.includes(tok.slice(0, 24)) || (c.body && c.body.length)) out += `the count carried something from the graph: ${c.url}. `;
+    }
+    const ch = await visit(live, { changed: true });
+    if (ch.counts.length) out += `a changed counter script still counted: ${JSON.stringify(ch.counts)}. `;
+    const sk = await visit(live, { skip: true });
+    if (sk.scripts || sk.counts.length) out += `with skipgc = t the script was fetched ${sk.scripts} times and ${sk.counts.length} counts were sent. `;
+    if (errs.length) out += `page errors ${JSON.stringify([...new Set(errs)].slice(0, 2))}. `;
     if (out) return out;
   });
 
