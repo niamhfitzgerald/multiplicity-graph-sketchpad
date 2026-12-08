@@ -2,7 +2,7 @@
 
 A single-page browser tool for drawing, testing and documenting graphical multiple comparison procedures (Bretz, Maurer, Brannath and Posch, 2009) and their closed-test extensions with weighted Simes and parametric tests (Bretz et al., 2011; Xi et al., 2017).
 
-Everything runs in the browser. Nothing you enter is sent anywhere. Visits to the live page are counted without cookies by [GoatCounter](https://www.goatcounter.com), which is sent only the page's fixed address ("/") and title, never the graph. A downloaded copy, or one on localhost, counts nothing. Apart from that and its tab icon, the page makes no network requests (the fonts are embedded).
+Everything runs in the browser. Nothing you enter is sent anywhere.
 
 **Use it online:** https://niamhfitzgerald.github.io/multiplicity-graph-sketchpad/
 
@@ -76,7 +76,7 @@ To release a new version: change `APP_VERSION` and `APP_DATE` in `src/core.js`, 
 
 ## Validation
 
-The built-in self-test (More menu, or the "Self-test" button in the footer) runs 163 checks. These include worked examples from Bretz et al. (2009, 2011), Bretz, Maurer and Hommel (2011), Wiens and Dmitrienko (2005), Hommel, Bretz and Maurer (2007), Hommel and Bretz (2008), Genz and Bretz (2009), and the gMCP and graphicalMCP vignettes. They also include more than 30 further papers checked in October 2026 (listed in `docs/CHANGELOG.md`). Results have been cross-checked against the graphicalMCP R package for Bonferroni, Simes and parametric tests (scripts in `R/`). The stress tests check the engine against independent implementations and the empirical familywise error rate under the global null.
+The built-in self-test (More menu, or the "Self-test" button in the footer) runs 179 checks. These include worked examples from Bretz et al. (2009, 2011), Bretz, Maurer and Hommel (2011), Wiens and Dmitrienko (2005), Hommel, Bretz and Maurer (2007), Hommel and Bretz (2008), Genz and Bretz (2009), and the gMCP and graphicalMCP vignettes. They also include more than 30 further papers checked in October 2026 (listed in `docs/CHANGELOG.md`). Results have been cross-checked against the graphicalMCP R package for Bonferroni, Simes and parametric tests (scripts in `R/`). The stress tests check the engine against independent implementations and the empirical familywise error rate under the global null.
 
 ## Limitations
 
@@ -85,6 +85,10 @@ The built-in self-test (More menu, or the "Self-test" button in the footer) runs
 - The Simes options need positively dependent one-sided statistics; the parametric option needs one-sided p-values.
 - Entangled graphs: gMCP tests them with Bonferroni only; the Simes and parametric closed tests on an entangled graph follow Maurer and Bretz (2013, p. 1746) and are checked by hand from the exported intersection weights.
 - Not covered: trimmed Simes tests, group sequential and adaptive designs, simultaneous confidence intervals, sample size, co-primary endpoints, evidence combined across trials.
+
+## Privacy
+
+Visits to the live page are counted without cookies by [GoatCounter](https://www.goatcounter.com). It never receives your graph. A downloaded copy counts nothing. Apart from this and the tab icon, the page makes no network requests (the fonts are embedded).
 
 ## Citation
 
