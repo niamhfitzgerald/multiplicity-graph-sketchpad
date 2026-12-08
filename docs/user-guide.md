@@ -1,8 +1,8 @@
 # Multiplicity Graph Sketchpad User Guide
 
-Niamh Fitzgerald · version 1.4.35
+Niamh Fitzgerald · version 1.4.36
 
-The Sketchpad draws, tests and explains graphical multiple testing procedures (Bretz et al., 2009) in the browser. Nothing you enter leaves your computer. This guide covers how to use the Sketchpad.
+The Sketchpad draws, tests and explains graphical multiple testing procedures (Bretz et al., 2009) in the browser. Nothing you enter leaves your computer. Visits to the live page are counted without cookies (GoatCounter). This guide covers how to use the Sketchpad.
 
 New to the Sketchpad? The one-page [quick start](quick-start.md) takes you from opening the page to a tested graph. The first line of Help (the **?** button) links to it too.
 

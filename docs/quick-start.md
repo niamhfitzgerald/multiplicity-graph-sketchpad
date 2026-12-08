@@ -1,6 +1,6 @@
 # Multiplicity Graph Sketchpad: Quick Start
 
-Niamh Fitzgerald · version 1.4.35
+Niamh Fitzgerald · version 1.4.36
 
 Six steps from opening the page to a tested graph. The [user guide](user-guide.md) has the details.
 
@@ -42,4 +42,4 @@ Tick **Plain language** at the foot of the side panel. The page then uses everyd
 
 Tap or double-tap where this page says click or double-click. On a phone held upright, **Download** is next to **More** at the top. The user guide's "On a Phone or Tablet" section has the rest.
 
-Everything runs in your browser. Nothing you enter is sent anywhere.
+Everything runs in your browser. Nothing you enter is sent anywhere. Visits to the live page are counted without cookies (GoatCounter).

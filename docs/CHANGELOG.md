@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.4.36 (2026-12-08)
+
+The four small faults left from the stress test of 3 December, a lost click after a typed value, one more citation in the SAP text, and a visitor count for the live page. No decision, weight or level the app shows has changed.
+
+- A value typed in a box and followed straight away by a click, with no Enter, no longer loses the click. This covers α, p-values and correlations in the Test tab, the title, notes, groups and p-values in the Graph tab, the Optimise tab's boxes, the Power tab's target power and correlations, and a kept graph's name in the Compare tab. Up to 1.4.35 the panel was redrawn while the mouse button was held, so the click did nothing and had to be made again. A finger tap was not affected.
+- Very small p-values keep their value. Up to 1.4.35 a p-value below about 1e-18 lost digits, so the test log said "p = 0" for p = 1e-20. Decisions and exports did not change.
+- Open a saved graph: a file whose list of arrows or diagonal entries is damaged (a number, a word or an object in place of a list) gets a readable message, such as "This file's list of arrows could not be read." Up to 1.4.35 the message was technical, such as "number -1 is not iterable".
+- Compare tab: a damaged kept graph in the browser's storage, with no hypotheses, is left out. Up to 1.4.35 the Compare tab showed an error each time it opened.
+- A long hypothesis note with no spaces is shortened quickly, at the same point as before. Up to 1.4.35 a note of 5,000 letters took about 1.5 seconds, 5,000 emoji about 8 seconds and 20,000 letters about 23 seconds; each now takes a few milliseconds.
+- SAP text: the sentence on one-sided Simes tests under negative correlation also cites Block, Savits and Wang (2008, Example 1), with the full reference.
+- Visitor count: the live page counts visits with GoatCounter, without cookies. It is sent only the address "/" and the page's fixed title, never the graph, and only the page load is counted. It runs only on niamhfitzgerald.github.io: a downloaded copy or one on localhost counts nothing. The script is fixed by its integrity hash, so a changed script would not run. The privacy line in the footer, About, the README, the quick start and the user guide says so.
+- Tests: browser checks 113 to 116 (very small p-values, a damaged kept graph, a click straight after a typed value in the other tabs, the visitor count); browser check 112 also clicks as a person does; engine checks 80 and 81 (damaged lists, long notes). Self-tests: 179.
+
 ## 1.4.35 (2026-12-07)
 
 Changes from a check of the literature on 4 December 2026: new templates, new self-tests, two more citations in the Simes help and a fuller reference list. No test result, weight or level the app shows has changed.
