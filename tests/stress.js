@@ -2599,6 +2599,52 @@ check('Long descriptions with no spaces (1.4.36): descCut() ends 5,000 random li
   return out || true;
 });
 
+/* 1.4.38, step B3 of the citing plan of 9 December: the program's name and version in the picture files */
+check('Name and version in the picture files (1.4.38): the TikZ code (one picture, side by side) and the beamer frame end with "% Written by Multiplicity Graph Sketchpad <version>", once, with the "% Needs" line still first; both SVG pictures hold it once, as <metadata> straight after the <svg> tag; the PNG chunk\'s CRC equals Node\'s zlib CRC; nothing from the graph goes with it', () => {
+  const zlib = require('zlib');
+  if (typeof zlib.crc32 !== 'function') return 'zlib.crc32 needs Node 22.2 or later';
+  const line = 'Written by Multiplicity Graph Sketchpad ' + C.citeParts().version;
+  const o = C.templateJSON('bretz'); o.nodes.forEach((n, i) => { n.p = `0.0${i + 1}17`; n.desc = `desc ${i}`; });
+  const G = toG(o), secret = ['Secret title', ...G.nodes.map(n => n.p), ...G.nodes.map(n => n.desc), ...G.nodes.map(n => n.label)];
+  if (secret.some(x => line.includes(x))) return 'the line holds something from the graph';
+  const vmOf = Gx => ({ nodes: Gx.nodes.map(n => Object.assign({ id: n.id, label: n.label, x: n.x, y: n.y }, C.nodeLook(n, Gx), { w: n.w, p: n.p, rejected: false, group: n.group || '', color: n.color || '' })), edges: Gx.edges.map(e => ({ from: e.from, to: e.to, g: e.g, bend: e.bend, text: Q.exact(e.g) })) });
+  const vmv = vmOf(G), lay = C.layoutEdges(vmv), fq = q => Q.fmt(q);
+  const panels = C.componentPanels(toG(C.entangledTemplateJSON('maurerFig2')), null, null, fq);
+  const tex = {
+    'TikZ': C.exportTikZ(vmv, lay, { title: 'Secret title' }),
+    'TikZ side by side': C.exportTikZPanels(panels, { title: 'Secret title' }).text,
+    'beamer': C.exportBeamer([{ vm: vmv, layout: lay, caption: 'start', alpha: 0.025 }, { vm: vmv, layout: lay, caption: 'after H1', alpha: 0.025 }], 'Secret title'),
+    'beamer side by side': C.exportBeamer([{ panels, caption: 'start', alpha: 0.025 }], 'Secret title')
+  };
+  for (const [k, t] of Object.entries(tex)) {
+    const L = t.replace(/\n$/, '').split('\n');
+    if (L[L.length - 1] !== '% ' + line) return `${k}: the last line is ${L[L.length - 1]}`;
+    if (t.split(line).length !== 2) return `${k}: the line is there ${t.split(line).length - 1} times`;
+    if (!/^% Needs/.test(L[0])) return `${k}: the first line is ${L[0]}`;
+  }
+  const svgs = { 'SVG': C.exportSVG(vmv, lay, fq, { title: 'Secret title' }), 'SVG side by side': C.exportSVGPanels(panels, fq, { title: 'Secret title' }) };
+  for (const [k, s] of Object.entries(svgs)) {
+    const L = s.split('\n');
+    if (!/^<svg [^>]*>$/.test(L[0]) || L[1] !== `<metadata>${line}</metadata>`) return `${k}: ${L.slice(0, 2).join(' | ').slice(0, 300)}`;
+    if (s.split('<metadata>').length !== 2) return `${k}: more than one metadata element`;
+  }
+  /* CRC-32 against zlib on random data, then the chunk added to a 1 x 1 PNG */
+  let seed = 9;
+  const rnd = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
+  for (let k = 0; k < 300; k++) {
+    const a = Uint8Array.from({ length: Math.floor(rnd() * 5000) }, () => Math.floor(rnd() * 256));
+    if (C.crc32(a) !== zlib.crc32(Buffer.from(a))) return `CRC differs from zlib on ${a.length} bytes`;
+  }
+  const png = Uint8Array.from(Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64'));
+  const out = Buffer.from(C.pngAddText(png, 'Software', 'Multiplicity Graph Sketchpad ' + C.citeParts().version));
+  const n = out.readUInt32BE(33);
+  if (out.toString('latin1', 37, 41) !== 'tEXt') return 'no tEXt chunk after IHDR';
+  if (out.readUInt32BE(41 + n) !== zlib.crc32(out.subarray(37, 41 + n))) return 'the tEXt chunk\'s CRC differs from zlib';
+  const text = out.toString('latin1', 41, 41 + n);
+  if (text !== 'Software\u0000Multiplicity Graph Sketchpad ' + C.citeParts().version || secret.some(x => text.includes(x))) return 'chunk text: ' + JSON.stringify(text);
+  return true;
+});
+
 /* ---------- report ---------- */
 Promise.all(results.map(r => r)).then(async () => {
   // resolve promise-returning checks

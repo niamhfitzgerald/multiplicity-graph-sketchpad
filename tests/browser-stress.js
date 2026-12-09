@@ -1139,7 +1139,8 @@ async function step(name, fn) {
     if (!/Download multiplicity-graph-components\.png/.test(await page.locator('#exportOut').innerText()) && (await ev(() => canDownload('x.png')))) return 'download name';
     await page.check('#plainToggle'); await sleep(150); await page.evaluate(() => setTab('export')); await sleep(80);
     const shown = await page.locator('#tab-export [data-export]').evaluateAll(es => es.filter(e => e.getClientRects().length).map(e => e.dataset.export).sort().join());
-    if (shown !== 'json,link,load,png,sbs') return 'clinician view exports: ' + shown;
+    /* 1.4.38: How to cite (cite) shows in both views (citing plan of 9 December) */
+    if (shown !== 'cite,json,link,load,png,sbs') return 'clinician view exports: ' + shown;
     if (await vis('#sbsRow')) return 'tick box shown in the clinician view';
     await page.click('[data-export="sbs"]'); await sleep(900);
     if (!(await page.locator('#pngPreview').count())) return 'no preview in the clinician view';
@@ -1375,12 +1376,13 @@ async function step(name, fn) {
        1.4.18 Title box. */
     const planned = ['menu: only with 1.3.0 Advanced off: importBtn; only with Plain language on: downloadMenuBtn',
       'menu: only with Plain language off: downloadMenuBtn',
-      'entangledDesign.export: only with Plain language on: #fileName, #sbsNote, export:sbs',
-      'entangledDesign.export: only with Plain language off: #fileName, #greenRow, #greenToggle, #sbsNote, #sbsRow, #sbsToggle, export:sbs',
-      ...['design', 'stepStart'].flatMap(v => [`${v}.export: only with Plain language on: #fileName, export:steps`, `${v}.export: only with Plain language off: #fileName, #greenRow, #greenToggle, #stepsRow, #stepsToggle, export:steps`]),
+      'entangledDesign.export: only with Plain language on: #fileName, #sbsNote, export:cite, export:sbs',
+      'entangledDesign.export: only with Plain language off: #fileName, #greenRow, #greenToggle, #sbsNote, #sbsRow, #sbsToggle, export:cite, export:sbs',
+      ...['design', 'stepStart'].flatMap(v => [`${v}.export: only with Plain language on: #fileName, export:cite, export:steps`, `${v}.export: only with Plain language off: #fileName, #greenRow, #greenToggle, #stepsRow, #stepsToggle, export:cite, export:steps`]),
       ...['design', 'stepStart', 'entangledDesign'].flatMap(v => [`${v}.graph: only with Plain language on: #descRow, #descToggle, #graph-title, #shapeRow, action:shape`, `${v}.graph: only with Plain language off: #descRow, #descToggle, #graph-title, #shapeRow, action:shape`]),
       /* 1.4.35: templates from the literature check of 4 December 2026, in picker order, in both views; Procedure B2
-         (dmitrienkoB2) with Plain language off only */
+         (dmitrienkoB2) with Plain language off only. 1.4.38: the Export tab's "How to cite" button (export:cite), in both
+         views (Niamh's approval of the citing plan, 9 December); it shares the export lines above, so they are listed whole. */
       'templates: only with Plain language on: xiBrockmannFig1, huqueAloshBhoreFig3, cavenderFig2, maherSuppFig1b',
       'templates: only with Plain language off: xiBrockmannFig1, huqueAloshBhoreFig3, cavenderFig2, maherSuppFig1b, dmitrienkoB2'];
     let out = '';
@@ -5967,6 +5969,142 @@ async function step(name, fn) {
       await p2.waitForTimeout(200);
       t = await note();
       if (t !== '1 open') out += `unticked, finished: "${t}". `;
+    } finally { await ctx.close(); }
+    if (errs.length) out += `page errors ${JSON.stringify([...new Set(errs)].slice(0, 2))}. `;
+    if (out) return out;
+  });
+
+  /* 1.4.38, step B1 of the citing plan of 9 December: the citation is written in one place (citeText in core.js) */
+  await step('The citation in About (1.4.38): with Plain language ticked and unticked, "How to cite" reads as in 1.4.37 with this version and the year of its release date, plus the DOI once APP_DOI is set', async () => {
+    let out = '';
+    const errs = [];
+    const ctx = await b.newContext({ viewport: { width: 1400, height: 900 } });
+    ctx.setDefaultTimeout(8000);
+    try {
+      const p2 = await ctx.newPage();
+      p2.on('pageerror', e => errs.push(e.message));
+      await p2.goto(FILE); await p2.waitForTimeout(500);
+      const k = await p2.evaluate(() => ({ v: APP_VERSION, y: APP_DATE.slice(0, 4), doi: APP_DOI }));
+      const want = `How to cite\nFitzgerald N (${k.y}). Multiplicity Graph Sketchpad, version ${k.v}. Newcastle University and GSK. https://github.com/niamhfitzgerald/multiplicity-graph-sketchpad${k.doi ? '. doi:' + k.doi : ''}`;
+      for (const plainOn of [true, false]) {
+        await p2.evaluate(on => setPlain(on), plainOn);
+        await p2.evaluate(() => document.getElementById('aboutBtn').click()); await p2.waitForTimeout(150);
+        const t = await p2.evaluate(() => { const q = [...document.querySelectorAll('#modalBody p')].find(x => x.textContent.startsWith('How to cite')); return q ? q.innerText.trim() : '(none)'; });
+        if (t !== want) out += `${plainOn ? 'ticked' : 'unticked'}: "${t}". `;
+        await p2.keyboard.press('Escape'); await p2.waitForTimeout(150);
+      }
+    } finally { await ctx.close(); }
+    if (errs.length) out += `page errors ${JSON.stringify([...new Set(errs)].slice(0, 2))}. `;
+    if (out) return out;
+  });
+
+  /* 1.4.38, step B2 of the citing plan of 9 December: How to cite in the Export tab */
+  await step('How to cite (1.4.38): in both views the Export tab\'s How to cite shows the citation, the BibTeX entry, a sentence with its references (following the test type) and three ways to keep the graph; each Copy button copies its own text; the three buttons open Save as a file, the graphicalMCP code (Plain language unticked only) and the share link; About says where to find it', async () => {
+    let out = '';
+    const errs = [];
+    const ctx = await b.newContext({ viewport: { width: 1400, height: 900 } });
+    ctx.setDefaultTimeout(8000);
+    try {
+      const p2 = await ctx.newPage();
+      p2.on('pageerror', e => errs.push(e.message));
+      await p2.goto(FILE); await p2.waitForTimeout(500);
+      /* what each Copy button sends, recorded in place of the clipboard */
+      await p2.evaluate(() => { window.__copied = []; Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: t => { window.__copied.push(t); return Promise.resolve(); } } }); });
+      const vis = sel => p2.evaluate(s => { const e = document.querySelector(s); return !!e && e.getClientRects().length > 0; }, sel);
+      const text = sel => p2.evaluate(s => { const e = document.querySelector(s); return e ? e.innerText.trim() : '(none)'; }, sel);
+      const openCite = async () => { await p2.locator('#tab-export > .export-grid [data-export="cite"]').click(); await p2.waitForTimeout(150); };
+      for (const plainOn of [true, false]) {
+        const v = plainOn ? 'ticked' : 'unticked';
+        await p2.evaluate(on => { setPlain(on); loadGraph(templateJSON('bretz')); renderAll(); setTab('export'); }, plainOn);
+        await p2.waitForTimeout(200);
+        if (!(await vis('#tab-export > .export-grid [data-export="cite"]'))) { out += `${v}: no How to cite button. `; continue; }
+        await openCite();
+        const want = await p2.evaluate(() => ({ text: citeText(), bib: citeBibTeX(), s: citeSentence(G), doi: APP_DOI }));
+        if (await text('#citeText') !== want.text) out += `${v}: citation "${await text('#citeText')}". `;
+        if (await text('#citeBib') !== want.bib) out += `${v}: BibTeX. `;
+        if (await text('#citeSentence') !== want.s.text || !want.s.text.includes('(Bretz et al., 2009).')) out += `${v}: sentence "${await text('#citeSentence')}". `;
+        /* innerText puts a blank line between the paragraphs of the .sap box */
+        if ((await text('#citeRefs')).split('\n').filter(Boolean).join('\n') !== ['References', ...want.s.refs].join('\n')) out += `${v}: references "${await text('#citeRefs')}". `;
+        if (await vis('#exportOut .muted .adv') === plainOn) out += `${v}: the SAP sentence is ${plainOn ? 'shown' : 'hidden'}. `;
+        if (await vis('#exportOut .cite-keep [data-export="graphicalmcp"]') === plainOn) out += `${v}: the R code button is ${plainOn ? 'shown' : 'hidden'}. `;
+        if (!(await vis('#exportOut .cite-keep [data-export="json"]')) || !(await vis('#exportOut .cite-keep [data-export="link"]'))) out += `${v}: Save as a file or Share link missing. `;
+        if (((await text('#exportOut')).includes('Zenodo')) !== !!want.doi) out += `${v}: the Zenodo line ${want.doi ? 'is missing' : 'shows without a DOI'}. `;
+        /* each Copy button */
+        for (const [what, exp] of [['text', want.text], ['bib', want.bib], ['sentence', want.s.text], ['refs', want.s.refs.join('\n')]]) {
+          await p2.locator(`#exportOut [data-action="copy-cite"][data-what="${what}"]`).click(); await p2.waitForTimeout(100);
+          const got = await p2.evaluate(() => window.__copied[window.__copied.length - 1]);
+          if (got !== exp) out += `${v}: Copy (${what}) gave "${String(got).slice(0, 80)}". `;
+        }
+        /* the sentence follows the test type: Simes, set in the Test tab, then back to Export */
+        await p2.evaluate(() => { setTab('test'); G.test = { type: 'simes', upscale: false, corr: {} }; renderAll(); setTab('export'); });
+        await p2.waitForTimeout(200);
+        if (!(await text('#citeSentence')).includes('(Bretz et al., 2009, 2011).')) out += `${v}: after Simes, "${await text('#citeSentence')}". `;
+        /* the three buttons open the exports */
+        for (const [k, h] of [['json', ['Graph file (JSON)']], ['link', ['Share link', 'Share code']], ...(plainOn ? [] : [['graphicalmcp', ['R code for graphicalMCP']]])]) {
+          await openCite();
+          await p2.locator(`#exportOut .cite-keep [data-export="${k}"]`).click(); await p2.waitForTimeout(200);
+          const h3 = await p2.evaluate(() => { const e = document.querySelector('#exportOut h3'); return e ? e.textContent : '(none)'; });
+          if (!h.includes(h3) || await p2.evaluate(() => exportView) !== k) out += `${v}: ${k} opened "${h3}". `;
+        }
+        await p2.evaluate(() => document.getElementById('aboutBtn').click()); await p2.waitForTimeout(150);
+        if (!(await text('#modalBody')).includes('For BibTeX and a sentence for a paper, open the Export tab and press How to cite.')) out += `${v}: About line. `;
+        await p2.keyboard.press('Escape'); await p2.waitForTimeout(150);
+      }
+    } finally { await ctx.close(); }
+    if (errs.length) out += `page errors ${JSON.stringify([...new Set(errs)].slice(0, 2))}. `;
+    if (out) return out;
+  });
+
+  /* 1.4.38, step B3 of the citing plan of 9 December: the program's name and version inside the picture files */
+  await step('Name and version in the downloaded pictures (1.4.38): the PNG from the Download button, from the Export tab\'s Download and in its preview each hold one text chunk, "Software", with this version and nothing from the graph, straight after IHDR; the SVG export holds the line once as <metadata>; the TikZ and beamer exports end with it', async () => {
+    let out = '';
+    const errs = [];
+    const ctx = await b.newContext({ viewport: { width: 1400, height: 900 }, acceptDownloads: true });
+    ctx.setDefaultTimeout(8000);
+    try {
+      const p2 = await ctx.newPage();
+      p2.on('pageerror', e => errs.push(e.message));
+      await p2.goto(FILE); await p2.waitForTimeout(500);
+      const k = await p2.evaluate(() => { setPlain(false, true); loadGraph(templateJSON('bretz')); G.title = 'Secret title'; ['0.0117', '0.0217', '0.0317', '0.0417'].forEach((v, i) => { G.nodes[i].p = v; }); renderAll(); return { v: APP_VERSION }; });
+      const line = 'Written by Multiplicity Graph Sketchpad ' + k.v, secret = ['Secret title', '0.0117', '0.0217', 'H1', 'H2'];
+      /* the text chunks of a PNG: [type, text] for tEXt, zTXt and iTXt, and whether tEXt follows IHDR */
+      const textChunks = buf => {
+        const found = []; let i = 8, firstAfterIhdr = '';
+        while (i + 8 <= buf.length) {
+          const n = buf.readUInt32BE(i), type = buf.toString('latin1', i + 4, i + 8);
+          if (i === 33) firstAfterIhdr = type;
+          if (['tEXt', 'zTXt', 'iTXt'].includes(type)) found.push([type, buf.toString('latin1', i + 8, i + 8 + n)]);
+          i += 12 + n;
+        }
+        return { found, firstAfterIhdr };
+      };
+      const checkPng = (buf, where) => {
+        if (!buf || buf.toString('latin1', 1, 4) !== 'PNG') { out += `${where}: not a PNG. `; return; }
+        const t = textChunks(buf), want = 'Software\u0000Multiplicity Graph Sketchpad ' + k.v;
+        if (t.found.length !== 1 || t.found[0][0] !== 'tEXt' || t.found[0][1] !== want) out += `${where}: text chunks ${JSON.stringify(t.found)}. `;
+        if (t.firstAfterIhdr !== 'tEXt') out += `${where}: after IHDR comes ${t.firstAfterIhdr}. `;
+        if (t.found.some(f => secret.some(x => f[1].includes(x)))) out += `${where}: the chunk holds something from the graph. `;
+      };
+      const readDl = async dl => require('fs').readFileSync(await dl.path());
+      /* the Download button beside Fit */
+      const [d1] = await Promise.all([p2.waitForEvent('download', { timeout: 8000 }), p2.click('#downloadBtn')]);
+      checkPng(await readDl(d1), 'Download button');
+      /* the Export tab: its preview, then its Download */
+      await p2.evaluate(() => setTab('export'));
+      await p2.click('#tab-export [data-export="png"]'); await p2.waitForSelector('#pngPreview');
+      const src = await p2.getAttribute('#pngPreview', 'src');
+      checkPng(Buffer.from(src.replace(/^data:image\/png;base64,/, ''), 'base64'), 'Export preview');
+      /* the browser still reads the picture with the chunk in it */
+      const nat = await p2.evaluate(async () => { const im = document.getElementById('pngPreview'); if (!im.complete) await new Promise(r => { im.onload = r; im.onerror = r; }); return [im.naturalWidth, im.naturalHeight]; });
+      if (!(nat[0] > 100 && nat[1] > 100)) out += `Export preview: drawn ${nat.join(' x ')}. `;
+      const [d2] = await Promise.all([p2.waitForEvent('download', { timeout: 8000 }), p2.click('#exportOut [data-action="download-png"]')]);
+      checkPng(await readDl(d2), 'Export Download');
+      /* SVG, TikZ, beamer as shown in the Export tab */
+      for (const [kind, test] of [['svg', t => t.split(`<metadata>${line}</metadata>`).length === 2 && t.split('\n')[1] === `<metadata>${line}</metadata>`], ['tikz', t => t.trimEnd().split('\n').pop() === '% ' + line], ['beamer', t => t.trimEnd().split('\n').pop() === '% ' + line]]) {
+        await p2.click(`#tab-export [data-export="${kind}"]`); await p2.waitForTimeout(200);
+        const t = await p2.evaluate(() => document.getElementById('exportCode').textContent);
+        if (!test(t)) out += `${kind}: ${JSON.stringify(t.slice(0, 160))} … ${JSON.stringify(t.slice(-120))}. `;
+      }
     } finally { await ctx.close(); }
     if (errs.length) out += `page errors ${JSON.stringify([...new Set(errs)].slice(0, 2))}. `;
     if (out) return out;
