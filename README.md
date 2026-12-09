@@ -34,7 +34,7 @@ Created by Niamh Fitzgerald.
 | `src/core.js` | Engine: exact rational arithmetic, graph update, closed tests, parsers, exporters, self-tests. No DOM access. |
 | `src/ui.js` | Canvas, panels, events. |
 | `src/build.py` | Joins the three sources into `src/multiplicity-graph-sketchpad.html`. Copy that file to `index.html` after building. |
-| `tests/runtests.js` | Runs the 180 built-in self-tests in Node. |
+| `tests/runtests.js` | Runs the 184 built-in self-tests in Node. |
 | `tests/stress.js` | Engine stress test: random graphs, all test types, independent reference implementations, empirical familywise error. A few minutes. |
 | `tests/browser-stress.js` | Playwright test that drives every control of the built page. |
 | `tests/goatcounter-count.v5.js` | GoatCounter's own count.v5.js (ISC licence), unchanged. The browser test serves it in place of the real one, so the visitor count is checked offline. |
@@ -76,7 +76,7 @@ To release a new version: change `APP_VERSION` and `APP_DATE` in `src/core.js`, 
 
 ## Validation
 
-The built-in self-test (More menu, or the "Self-test" button in the footer) runs 180 checks. These include worked examples from Bretz et al. (2009, 2011), Bretz, Maurer and Hommel (2011), Wiens and Dmitrienko (2005), Hommel, Bretz and Maurer (2007), Hommel and Bretz (2008), Genz and Bretz (2009), and the gMCP and graphicalMCP vignettes. They also include more than 30 further papers checked in October 2026 (listed in `docs/CHANGELOG.md`). Results have been cross-checked against the graphicalMCP R package for Bonferroni, Simes and parametric tests (scripts in `R/`). The stress tests check the engine against independent implementations and the empirical familywise error rate under the global null.
+The built-in self-test (More menu, or the "Self-test" button in the footer) runs 184 checks. These include worked examples from Bretz et al. (2009, 2011), Bretz, Maurer and Hommel (2011), Wiens and Dmitrienko (2005), Hommel, Bretz and Maurer (2007), Hommel and Bretz (2008), Genz and Bretz (2009), and the gMCP and graphicalMCP vignettes. They also include more than 30 further papers checked in October 2026 (listed in `docs/CHANGELOG.md`). Results have been cross-checked against the graphicalMCP R package for Bonferroni, Simes and parametric tests (scripts in `R/`). The stress tests check the engine against independent implementations and the empirical familywise error rate under the global null.
 
 ## Limitations
 
@@ -92,7 +92,24 @@ Visits to the live page are counted without cookies by [GoatCounter](https://www
 
 ## Citation
 
-Fitzgerald N (2026). Multiplicity Graph Sketchpad, version 1.4.37. Newcastle University and GSK. https://github.com/niamhfitzgerald/multiplicity-graph-sketchpad. See `CITATION.cff`.
+Fitzgerald N (2026). Multiplicity Graph Sketchpad, version 1.4.38. Newcastle University and GSK. https://github.com/niamhfitzgerald/multiplicity-graph-sketchpad. doi:10.5281/zenodo.25021294
+
+The DOI stands for every version and leads to the newest. Each version from 1.4.37 on is archived on [Zenodo](https://doi.org/10.5281/zenodo.25021294) with its own DOI, and the archive holds a copy of `index.html` that runs offline. See also `CITATION.cff`, or "Cite this repository" on GitHub.
+
+BibTeX:
+
+```bibtex
+@misc{fitzgerald2026sketchpad,
+  author = {Fitzgerald, Niamh},
+  title  = {{Multiplicity Graph Sketchpad}},
+  year   = {2026},
+  note   = {Version 1.4.38. Newcastle University and GSK},
+  url    = {https://github.com/niamhfitzgerald/multiplicity-graph-sketchpad},
+  doi    = {10.5281/zenodo.25021294}
+}
+```
+
+To cite a graph you drew, open the Export tab and press **How to cite**. It gives a sentence for the paper with its references, and the files to put in the supplementary material.
 
 ## Licence
 
