@@ -2575,6 +2575,7 @@ function initExportPanel() {
     <button class="btn" data-export="link">Share link</button>
     <button class="btn" data-export="json">Save as a file</button>
     <button class="btn" data-export="load">Open a saved graph</button>
+    <button class="btn" data-export="cite">How to cite</button>
   </div>
   <p class="small muted" id="stepsNote" hidden>Steps side by side is for the Bonferroni step-through. A closed test has no steps to draw. In the Test tab, What if draws the hypotheses you reject by hand.</p>
   <label class="chk" id="ptitleRow" hidden><input type="checkbox" id="ptitleToggle" checked> Put the title on the pictures (PNG, SVG and TikZ)</label>
@@ -2694,7 +2695,8 @@ function svgToPng(svgStr, maxPx) {
       const ctx = c.getContext('2d');
       ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, c.width, c.height);
       ctx.drawImage(img, 0, 0, c.width, c.height);
-      res(c.toDataURL('image/png'));
+      /* with the program's name and version in a Software text chunk (1.4.38) */
+      res(pngWithSoftware(c.toDataURL('image/png')));
     };
     img.onerror = () => rej(new Error('Could not draw the image.'));
     img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svgStr);
@@ -2827,6 +2829,32 @@ async function showExport(kind) {
       <div class="sap" id="sapRefs">${sapRefsHTML(sap)}</div>
       <div class="row-actions"><button class="btn" data-action="copy-sap-tables">Copy tables</button><button class="btn" data-action="copy-sap-all">Copy everything</button></div>
       <p class="small muted">Copied tables paste into Word as real tables, and into Pages, Excel or a text editor as tab-separated text.</p>`;
+  } else if (kind === 'cite') {
+    /* How to cite (1.4.38; plan of 9 December): the Sketchpad's citation and BibTeX, a sentence for the paper with its
+       references, and what to keep with the paper. The three buttons at the end open the exports above as they are. */
+    const cs = citeSentence(G);
+    exportPayload = citeText();
+    out.innerHTML = `<h3>How to cite</h3>
+      <p class="small muted">For a paper, a poster or a report. Copy what you need.</p>
+      <p class="small"><b>The Sketchpad</b></p>
+      <div class="sap" id="citeText"><p>${esc(citeText())}</p></div>
+      <div class="row-actions"><button class="btn primary" data-action="copy-cite" data-what="text" aria-label="Copy the citation">Copy</button></div>
+      <pre class="code" id="citeBib" tabindex="0">${esc(citeBibTeX())}</pre>
+      <div class="row-actions"><button class="btn" data-action="copy-cite" data-what="bib" aria-label="Copy the BibTeX entry">Copy</button></div>
+      <p class="small"><b>A sentence for the paper</b></p>
+      <div class="sap" id="citeSentence"><p>${esc(cs.text)}</p></div>
+      <div class="row-actions"><button class="btn" data-action="copy-cite" data-what="sentence" aria-label="Copy the sentence">Copy</button></div>
+      <p class="small muted">Edit it to suit the paper.<span class="adv"> The SAP / protocol text describes the procedure in full.</span></p>
+      <div class="sap" id="citeRefs"><p><b>References</b></p>${cs.refs.map(r => `<p class="small">${esc(r)}</p>`).join('')}</div>
+      <div class="row-actions"><button class="btn" data-action="copy-cite" data-what="refs" aria-label="Copy the references">Copy</button></div>
+      <p class="small"><b>Keep the graph with the paper</b></p>
+      <p class="small muted">A share link is too long to print, and it always opens in the newest version of the Sketchpad. For the supplementary material, use one of these:</p>
+      <ul class="cite-keep">
+        <li><button class="btn small" data-export="json">Save as a file</button> The whole graph, with its note and the version that made it. Anyone can open it in the Sketchpad.</li>
+        <li class="adv"><button class="btn small" data-export="graphicalmcp">R code for graphicalMCP</button> Rebuilds the graph in R without the Sketchpad.</li>
+        <li><button class="btn small" data-export="link">Share link</button> For the online version of the paper, as a hyperlink.</li>
+      </ul>${APP_DOI ? `
+      <p class="small muted">Every version of the Sketchpad from 1.4.37 on is kept on Zenodo (<a class="ext" href="https://doi.org/${esc(APP_DOI)}" target="_blank" rel="noopener">doi:${esc(APP_DOI)}</a>). To open the graph in the version you used (${esc(APP_VERSION)}), download that version there and open index.html.</p>` : ''}`;
   } else if (kind === 'load') {
     out.innerHTML = `<h3>Open a saved graph</h3>
       <label for="loadFile" class="small"><b>From a JSON file</b><br><input type="file" id="loadFile" accept=".json,application/json"></label>
@@ -4061,6 +4089,10 @@ $('tab-export').addEventListener('click', e => {
   if (!b) return;
   const act = b.dataset.action;
   if (act === 'copy') copyText(exportPayload, b);
+  else if (act === 'copy-cite') {
+    const cs = citeSentence(G), what = { text: [citeText(), 'citeText'], bib: [citeBibTeX(), 'citeBib'], sentence: [cs.text, 'citeSentence'], refs: [cs.refs.join('\n'), 'citeRefs'] }[b.dataset.what];
+    if (what) copyText(what[0], b, what[1]);
+  }
   else if (act === 'copy-sap-text') { const sp = sapText(G); copyRich(sapPlainText(sp) + '\n\n' + sapRefsText(sp), sapParasHTML(sp) + sapRefsHTML(sp), b, 'sapText'); }
   else if (act === 'copy-sap-tables') copyRich(sapText(G).tables.map(tableToTSV).join('\n\n'), sapText(G).tables.map(tableToHTML).join(''), b, 'sapTable0');
   else if (act === 'copy-sap-all') copyRich(exportPayload, sapHTML, b, 'sapText');
@@ -4479,7 +4511,8 @@ function aboutHTML() {
   const refsAlso = REFERENCES_ALSO.map(r => `<li id="ref-${r[0]}">${esc(r[1])}</li>`).join('');
   return `<p><b>Multiplicity Graph Sketchpad</b> version ${esc(APP_VERSION)} (${esc(APP_DATE)}). A single-page tool for drawing, testing and documenting graphical multiple comparison procedures. It runs entirely in your browser. Nothing you enter is sent anywhere. Visits to the live page are counted without cookies, by GoatCounter: it is sent only the page's fixed address and title, never your graph. A downloaded copy counts nothing.</p>
   <p><b>Author</b><br>Niamh Fitzgerald${AUTHOR_URL ? ` (<a class="ext" href="${esc(AUTHOR_URL)}" target="_blank" rel="noopener">LinkedIn</a>)` : ''}${AUTHOR_ORCID ? `<br>ORCID: <a class="ext" href="${esc(AUTHOR_ORCID)}" target="_blank" rel="noopener">${esc(AUTHOR_ORCID.replace('https://orcid.org/', ''))}</a>` : ''}</p>
-  <p><b>How to cite</b><br>Fitzgerald N (2026). Multiplicity Graph Sketchpad, version ${esc(APP_VERSION)}. Newcastle University and GSK.${REPO_URL ? ' ' + esc(REPO_URL) : ''}</p>
+  <p><b>How to cite</b><br>${esc(citeText())}</p>
+  <p class="small muted">For BibTeX and a sentence for a paper, open the Export tab and press How to cite.</p>
   <p><b>Licence</b><br>MIT Licence. Copyright (c) 2026 Niamh Fitzgerald. Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions: the above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software. The software is provided "as is", without warranty of any kind, express or implied, including but not limited to the warranties of merchantability, fitness for a particular purpose and noninfringement. In no event shall the authors or copyright holders be liable for any claim, damages or other liability, whether in an action of contract, tort or otherwise, arising from, out of or in connection with the software or the use or other dealings in the software.</p>
   <p class="small muted">Fonts: Atkinson Hyperlegible (Braille Institute of America) and JetBrains Mono (JetBrains), both under the SIL Open Font License 1.1, embedded in this file.</p>
   <p><b>Please check before relying on a result</b></p>

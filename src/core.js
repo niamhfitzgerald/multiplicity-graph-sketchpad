@@ -1,6 +1,6 @@
 'use strict';
 /* Version shown in About, the footer and the exports. Bump on every published change. */
-const APP_VERSION = '1.4.37';
+const APP_VERSION = '1.4.38';
 const APP_DATE = '2026-12-09';
 /* Public home of the source; shown in About when set. Repository name: multiplicity-graph-sketchpad. */
 const REPO_URL = 'https://github.com/niamhfitzgerald/multiplicity-graph-sketchpad';
@@ -10,6 +10,74 @@ const AUTHOR_URL = 'https://www.linkedin.com/in/niamh-fitzgerald-59481422a';
 const AUTHOR_ORCID = 'https://orcid.org/0009-0006-2866-2892';
 /* The one-page quick start (docs/quick-start.md) as GitHub Pages shows it; the Help dialog links to it. */
 const QUICK_START_URL = 'https://niamhfitzgerald.github.io/multiplicity-graph-sketchpad/docs/quick-start.html';
+/* The concept DOI on Zenodo, which stands for every version and leads to the newest (1.4.38). Zenodo archived v1.4.37, the
+   first GitHub release after Niamh switched it on (9 December 2026), as 10.5281/zenodo.25021295; this DOI leads there. When
+   it is empty the citation has no DOI. Written without "https://doi.org/", for example 10.5281/zenodo.1234567. */
+const APP_DOI = '10.5281/zenodo.25021294';
+/* The citation (1.4.38), in one place for About and the Export tab. The year is the year of this version's release date
+   (APP_DATE), so a version released in 2027 is cited as 2027 (Niamh's choice, 9 December 2026). o.version, o.date and
+   o.doi stand in for APP_VERSION, APP_DATE and APP_DOI in the self-tests. */
+function citeParts(o = {}) {
+  const version = o.version != null ? o.version : APP_VERSION, date = o.date != null ? o.date : APP_DATE;
+  return { version, year: String(date).slice(0, 4), doi: o.doi != null ? o.doi : APP_DOI };
+}
+function citeText(o) {
+  const c = citeParts(o);
+  return `Fitzgerald N (${c.year}). Multiplicity Graph Sketchpad, version ${c.version}. Newcastle University and GSK.${REPO_URL ? ' ' + REPO_URL : ''}${c.doi ? (REPO_URL ? '.' : '') + ' doi:' + c.doi : ''}`;
+}
+/* BibTeX: @misc, which every BibTeX style knows (@software is biblatex only). The title has a second pair of braces so
+   that styles which lower-case titles keep the name as it is written. */
+function citeBibTeX(o) {
+  const c = citeParts(o);
+  const f = [['author', 'Fitzgerald, Niamh'], ['title', '{Multiplicity Graph Sketchpad}'], ['year', c.year], ['note', `Version ${c.version}. Newcastle University and GSK`]];
+  if (REPO_URL) f.push(['url', REPO_URL]);
+  if (c.doi) f.push(['doi', c.doi]);
+  return `@misc{fitzgerald${c.year}sketchpad,\n${f.map(([k, v]) => `  ${k.padEnd(6)} = {${v}}`).join(',\n')}\n}`;
+}
+/* Which program wrote a picture file (1.4.38, step B3 of the citing plan): the words that start the R code, in the TikZ,
+   beamer and SVG exports. Nothing from the graph goes with it (no title, labels or p-values). */
+const writtenBy = () => `Written by Multiplicity Graph Sketchpad ${APP_VERSION}`;
+/* The PNG pictures (1.4.38, step B3) carry the program's name and version in a "Software" text chunk, a keyword the PNG
+   specification defines for the program that made the image (W3C PNG, 3rd edition: keywords in section 11.3.3.1, the tEXt
+   chunk in 11.3.3.2, chunk layout in 5.3, the CRC in 5.5, and in 5.6, Table 7, tEXt has no ordering constraint). Some
+   journal systems and image editors drop such chunks. */
+let CRC32_TABLE = null;
+function crc32(bytes) {
+  if (!CRC32_TABLE) {
+    CRC32_TABLE = new Uint32Array(256);
+    for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; CRC32_TABLE[n] = c >>> 0; }
+  }
+  let c = 0xFFFFFFFF;
+  for (let i = 0; i < bytes.length; i++) c = CRC32_TABLE[(c ^ bytes[i]) & 0xFF] ^ (c >>> 8);
+  return (c ^ 0xFFFFFFFF) >>> 0;
+}
+/* bytes with a tEXt chunk (keyword, a zero byte, text; both plain ASCII here) straight after the IHDR chunk. Anything that
+   is not a PNG with an IHDR chunk first comes back unchanged. */
+function pngAddText(bytes, keyword, text) {
+  const SIG = [137, 80, 78, 71, 13, 10, 26, 10];
+  /* ArrayBuffer.isView, not instanceof, so that bytes made in another realm (a test runner) are read too */
+  if (!ArrayBuffer.isView(bytes) || bytes.length < 33 || SIG.some((v, i) => bytes[i] !== v)) return bytes;
+  if (String.fromCharCode(...bytes.slice(12, 16)) !== 'IHDR') return bytes;
+  const ihdrEnd = 8 + 12 + ((bytes[8] << 24 | bytes[9] << 16 | bytes[10] << 8 | bytes[11]) >>> 0);
+  if (ihdrEnd > bytes.length) return bytes;
+  const body = Uint8Array.from(`tEXt${keyword}\u0000${text}`, ch => ch.charCodeAt(0) & 0xFF), n = body.length - 4;
+  const crc = crc32(body), chunk = new Uint8Array(body.length + 8);
+  chunk.set([n >>> 24 & 255, n >>> 16 & 255, n >>> 8 & 255, n & 255], 0); chunk.set(body, 4); chunk.set([crc >>> 24 & 255, crc >>> 16 & 255, crc >>> 8 & 255, crc & 255], 4 + body.length);
+  const out = new Uint8Array(bytes.length + chunk.length);
+  out.set(bytes.subarray(0, ihdrEnd), 0); out.set(chunk, ihdrEnd); out.set(bytes.subarray(ihdrEnd), ihdrEnd + chunk.length);
+  return out;
+}
+/* A PNG data address with the Software chunk added; any other address comes back unchanged */
+function pngWithSoftware(url) {
+  const m = /^data:image\/png;base64,/.exec(url || '');
+  if (!m) return url;
+  let bin;
+  try { bin = atob(url.slice(m[0].length)); } catch (e) { return url; }
+  const out = pngAddText(Uint8Array.from(bin, ch => ch.charCodeAt(0)), 'Software', 'Multiplicity Graph Sketchpad ' + APP_VERSION);
+  let s = '';
+  for (let i = 0; i < out.length; i += 0x8000) s += String.fromCharCode.apply(null, out.subarray(i, i + 0x8000));
+  return m[0] + btoa(s);
+}
 /* =====================================================================
    CORE: exact rational arithmetic, graph model, the sequentially
    rejective update (Bretz et al., 2009), parsers, exporters, self-test.
@@ -1880,6 +1948,8 @@ function exportTikZ(vm, layout, opts = {}) {
   if (!opts.inner) L[0] = needsLineAmssymb(L);
   /* characters pdflatex cannot print: a note under the "% Needs" line (1.4.28) */
   if (!opts.inner) L.splice(1, 0, ...texCharsNote(L));
+  /* the last line, so the "% Needs" line stays first (1.4.38) */
+  if (!opts.inner) L.push('% ' + writtenBy());
   return L.join('\n') + '\n';
 }
 /* The component graphs side by side (Fig. 2, p. 1746): one tikzpicture, one scope per panel with a name prefix so
@@ -1924,6 +1994,7 @@ function exportTikZPanels(panels, opts = {}) {
   L.push('\\end{tikzpicture}');
   if (!opts.inner) L[0] = needsLineAmssymb(L);
   if (!opts.inner) L.splice(1, 0, ...texCharsNote(L));
+  if (!opts.inner) L.push('% ' + writtenBy());
   const rows = Math.ceil(panels.length / cols);
   return { text: L.join('\n') + '\n', widthCm: cols * bw + (cols - 1) * gap, heightCm: rows * (bh + labelCm + 0.45) + (rows - 1) * gap, box };
 }
@@ -2012,6 +2083,7 @@ function exportBeamer(frames, title) {
   L.push('\\end{frame}');
   /* characters pdflatex cannot print: a note under the "% Needs" line (1.4.28) */
   L.splice(1, 0, ...texCharsNote(L));
+  L.push('% ' + writtenBy());
   return L.join('\n') + '\n';
 }
 const xmlEsc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -2246,6 +2318,7 @@ function exportSVG(vm, layout, fmt, opts = {}) {
   const H = b.maxY + pad - minY;
   const o = [];
   o.push(`<svg xmlns="http://www.w3.org/2000/svg" width="${Math.ceil(W)}" height="${Math.ceil(H)}" viewBox="${minX.toFixed(1)} ${minY.toFixed(1)} ${W.toFixed(1)} ${H.toFixed(1)}" font-family="${SVG_FONT}">`);
+  o.push(`<metadata>${writtenBy()}</metadata>`);
   o.push(svgArrowDef());
   o.push(`<rect x="${minX.toFixed(1)}" y="${minY.toFixed(1)}" width="${W.toFixed(1)}" height="${H.toFixed(1)}" fill="#ffffff"/>`);
   o.push(...svgBody(vm, layout, fmt, b.key));
@@ -2310,6 +2383,7 @@ function exportSVGPanels(panels, fmt, opts = {}) {
   const W = P.W + 2 * ox, H = P.H + top;
   const o = [];
   o.push(`<svg xmlns="http://www.w3.org/2000/svg" width="${Math.ceil(W)}" height="${Math.ceil(H)}" viewBox="0 0 ${W.toFixed(1)} ${H.toFixed(1)}" font-family="${SVG_FONT}">`);
+  o.push(`<metadata>${writtenBy()}</metadata>`);
   o.push(svgArrowDef());
   o.push(`<rect x="0" y="0" width="${W.toFixed(1)}" height="${H.toFixed(1)}" fill="#ffffff"/>`);
   if (lines.length) { o.push(svgTitle(lines, W / 2, 8)); o.push(`<g transform="translate(${ox.toFixed(1)}, ${top.toFixed(1)})">`); }
@@ -3592,6 +3666,88 @@ function runAllSelfTests() {
     for (const [k, v] of Object.entries(want)) if (exprTeX(k) !== v) return `${k} gave ${exprTeX(k)}, not ${v}`;
     return true;
   });
+  /* The citation (1.4.38): without a DOI, About's wording is that of 1.4.37 word for word */
+  check('Citation (1.4.38): the 1.4.37 wording without a DOI; the year follows the release date; the DOI is added when set', () => {
+    const old = 'Fitzgerald N (2026). Multiplicity Graph Sketchpad, version 1.4.37. Newcastle University and GSK. https://github.com/niamhfitzgerald/multiplicity-graph-sketchpad';
+    if (citeText({ version: '1.4.37', date: '2026-12-09', doi: '' }) !== old) return 'without a DOI: ' + citeText({ version: '1.4.37', date: '2026-12-09', doi: '' });
+    if (citeText() !== citeText({ version: APP_VERSION, date: APP_DATE, doi: APP_DOI })) return 'the defaults are not APP_VERSION, APP_DATE and APP_DOI';
+    if (!citeText().startsWith(`Fitzgerald N (${APP_DATE.slice(0, 4)}). Multiplicity Graph Sketchpad, version ${APP_VERSION}.`)) return 'this version: ' + citeText();
+    const y = citeText({ date: '2027-01-15', doi: '' });
+    if (!y.startsWith('Fitzgerald N (2027).') || y.includes('2026')) return 'a 2027 release: ' + y;
+    const d = citeText({ version: '1.4.37', date: '2026-12-09', doi: '10.5281/zenodo.1234567' });
+    if (d !== old + '. doi:10.5281/zenodo.1234567') return 'with a DOI: ' + d;
+    return true;
+  });
+  check('Citation as BibTeX (1.4.38): an @misc entry whose braces balance; year, key and version follow the release; doi only when set', () => {
+    const balanced = s => { let k = 0; for (const ch of s) { if (ch === '{') k++; else if (ch === '}' && --k < 0) return false; } return k === 0; };
+    const b = citeBibTeX({ version: '1.4.37', date: '2026-12-09', doi: '' });
+    const want = '@misc{fitzgerald2026sketchpad,\n  author = {Fitzgerald, Niamh},\n  title  = {{Multiplicity Graph Sketchpad}},\n  year   = {2026},\n  note   = {Version 1.4.37. Newcastle University and GSK},\n  url    = {https://github.com/niamhfitzgerald/multiplicity-graph-sketchpad}\n}';
+    if (b !== want) return 'without a DOI:\n' + b;
+    const d = citeBibTeX({ version: '1.4.37', date: '2026-12-09', doi: '10.5281/zenodo.1234567' });
+    if (d !== want.replace(/\n}$/, ',\n  doi    = {10.5281/zenodo.1234567}\n}')) return 'with a DOI:\n' + d;
+    const y = citeBibTeX({ version: '1.5.0', date: '2027-03-01', doi: '' });
+    if (!y.startsWith('@misc{fitzgerald2027sketchpad,') || !y.includes('year   = {2027}') || !y.includes('Version 1.5.0.')) return 'a 2027 release:\n' + y;
+    for (const s of [b, d, y, citeBibTeX()]) if (!balanced(s)) return 'braces do not balance:\n' + s;
+    return true;
+  });
+  check('Sentence for a paper (1.4.38): the method papers by test type, for an entangled graph and for a graph from multigrain; each is one the SAP text cites for that graph', () => {
+    const tail = ' It was drawn with the Multiplicity Graph Sketchpad, version 1.5.0 (Fitzgerald, 2027). The graph file is in the supplementary material.';
+    const o = { version: '1.5.0', date: '2027-01-02', doi: '' };
+    const ord = () => deserializeGraph(templateJSON('bretz'), false, 1).G, ent = () => deserializeGraph(entangledTemplateJSON('maurerFig2'), false, 1).G;
+    const cases = [
+      ['bonferroni', ord, '(Bretz et al., 2009).', ['bretz2009']],
+      ['simes', ord, '(Bretz et al., 2009, 2011).', ['bretz2009', 'bretz2011']],
+      ['simes-groups', ord, '(Bretz et al., 2009, 2011).', ['bretz2009', 'bretz2011']],
+      ['parametric', ord, '(Bretz et al., 2009, 2011; Xi et al., 2017).', ['bretz2009', 'bretz2011', 'xi2017']],
+      ['bonferroni', ent, '(Bretz et al., 2009; Maurer and Bretz, 2013).', ['bretz2009', 'maurerbretz2013a']],
+      ['simes', ent, '(Bretz et al., 2009, 2011; Maurer and Bretz, 2013).', ['bretz2009', 'bretz2011', 'maurerbretz2013a']]
+    ];
+    for (const [type, make, cites, keys] of cases) {
+      const G = make(); G.test = { type, upscale: false, corr: {} };
+      const s = citeSentence(G, o), want = `Figure [X] shows the graph of the multiple testing procedure ${cites}` + tail;
+      if (s.text !== want) return `${type}${isEntangled(G) ? ', entangled' : ''}: ${s.text}`;
+      const refs = [...keys.map(k => SAP_REF[k]), citeText(o)].sort((x, y) => x.localeCompare(y));
+      if (JSON.stringify(s.refs) !== JSON.stringify(refs)) return `${type}: references ${JSON.stringify(s.refs)}`;
+      const sap = sapText(G).refs;
+      for (const k of keys) if (!sap.includes(SAP_REF[k])) return `${type}: the SAP text does not cite ${k}`;
+    }
+    const G = ord(); G.opt = { graphKey: graphKey(G) };
+    let s = citeSentence(G, o);
+    if (!s.text.includes('procedure (Bretz et al., 2009). The graph was chosen by gain-function optimisation (Spiers et al., 2026). It was drawn') || !s.refs.includes(SAP_REF.spiers2026)) return 'multigrain graph: ' + s.text;
+    G.opt.graphKey = 'edited';
+    s = citeSentence(G, o);
+    if (!s.text.includes('The graph was derived from one chosen by gain-function optimisation (Spiers et al., 2026) and then edited by hand. It was drawn')) return 'edited multigrain graph: ' + s.text;
+    const E = ent(); E.opt = { graphKey: graphKey(E) };
+    if (citeSentence(E, o).text.includes('Spiers')) return 'an entangled graph cites Spiers et al.';
+    if (!citeSentence(ord()).text.includes(`version ${APP_VERSION} (Fitzgerald, ${APP_DATE.slice(0, 4)})`)) return 'this version: ' + citeSentence(ord()).text;
+    return true;
+  });
+  /* 1.4.38, step B3: the Software chunk in the PNG pictures */
+  check('PNG Software chunk (1.4.38): CRC-32 gives the known values; one tEXt chunk "Software", this version and nothing else, goes straight after IHDR with a correct CRC; taking it out gives the picture back byte for byte; other addresses are left alone', () => {
+    const bytesOf = s => Uint8Array.from(s, ch => ch.charCodeAt(0));
+    if (crc32(bytesOf('123456789')) !== 0xCBF43926) return 'CRC of 123456789: ' + crc32(bytesOf('123456789')).toString(16);
+    if (crc32(bytesOf('IEND')) !== 0xAE426082) return 'CRC of IEND: ' + crc32(bytesOf('IEND')).toString(16);
+    /* a 1 x 1 PNG: IHDR, IDAT, IEND */
+    const b64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
+    const png = bytesOf(atob(b64)), url = pngWithSoftware('data:image/png;base64,' + b64);
+    if (!url.startsWith('data:image/png;base64,')) return 'not a PNG address: ' + url.slice(0, 40);
+    const out = bytesOf(atob(url.slice(22)));
+    const chunks = [];
+    for (let i = 8; i < out.length;) {
+      const n = (out[i] << 24 | out[i + 1] << 16 | out[i + 2] << 8 | out[i + 3]) >>> 0, type = String.fromCharCode(...out.slice(i + 4, i + 8));
+      const crc = (out[i + 8 + n] << 24 | out[i + 9 + n] << 16 | out[i + 10 + n] << 8 | out[i + 11 + n]) >>> 0;
+      chunks.push({ type, at: i, len: 12 + n, data: String.fromCharCode(...out.slice(i + 8, i + 8 + n)), ok: crc === crc32(out.slice(i + 4, i + 8 + n)) });
+      i += 12 + n;
+    }
+    if (chunks.map(c => c.type).join() !== 'IHDR,tEXt,IDAT,IEND') return 'chunks: ' + chunks.map(c => c.type).join();
+    const t = chunks[1];
+    if (t.data !== 'Software\u0000Multiplicity Graph Sketchpad ' + APP_VERSION) return 'tEXt: ' + JSON.stringify(t.data);
+    if (chunks.some(c => !c.ok)) return 'bad CRC in ' + chunks.filter(c => !c.ok).map(c => c.type).join();
+    const back = new Uint8Array(out.length - t.len); back.set(out.subarray(0, t.at)); back.set(out.subarray(t.at + t.len), t.at);
+    if (back.length !== png.length || back.some((v, i) => v !== png[i])) return 'the picture changed';
+    for (const u of ['data:image/svg+xml;charset=utf-8,%3Csvg%3E', 'data:image/png;base64,AAAA', '']) if (pngWithSoftware(u) !== u) return 'changed ' + JSON.stringify(u);
+    return true;
+  });
   return res;
 }
 
@@ -3809,6 +3965,50 @@ function plainStepText(st, alpha) {
    starts with it, so plain copies read naturally); refs is the reference list, kept separate from the text.
    Facts the graph cannot hold (success criterion, justifications, software) are left as [square-bracket
    placeholders] for the statistician to complete. */
+/* The references of the SAP text (from 1.4.38 outside sapText(), so that the Export tab's How to cite uses the same
+   strings). The multigrain entry depends on the graph, so it is added in sapText(). */
+const SAP_REF = {
+  bretz2009: 'Bretz F, Maurer W, Brannath W, Posch M (2009). A graphical approach to sequentially rejective multiple test procedures. Statistics in Medicine 28(4):586–604.',
+  bretz2011: 'Bretz F, Posch M, Glimm E, Klinglmueller F, Maurer W, Rohmeyer K (2011). Graphical approaches for multiple comparison procedures using weighted Bonferroni, Simes, or parametric tests. Biometrical Journal 53(6):894–913.',
+  marcus1976: 'Marcus R, Peritz E, Gabriel KR (1976). On closed testing procedures with special reference to ordered analysis of variance. Biometrika 63(3):655–660.',
+  bh1997: 'Benjamini Y, Hochberg Y (1997). Multiple hypotheses testing with weights. Scandinavian Journal of Statistics 24(3):407–418.',
+  by2001: 'Benjamini Y, Yekutieli D (2001). The control of the false discovery rate in multiple testing under dependency. Annals of Statistics 29(4):1165–1188.',
+  bheller2007: 'Benjamini Y, Heller R (2007). False discovery rates for spatial signals. Journal of the American Statistical Association 102(480):1272–1281.',
+  samuelcahn1996: 'Samuel-Cahn E (1996). Is the Simes improved Bonferroni procedure conservative? Biometrika 83(4):928–933.',
+  block2008: 'Block HW, Savits TH, Wang J (2008). Negative dependence and the Simes inequality. Journal of Statistical Planning and Inference 138:4107–4110. doi:10.1016/j.jspi.2008.03.026',
+  lu2016: 'Lu K (2016). Graphical approaches using a Bonferroni mixture of weighted Simes tests. Statistics in Medicine 35(22):4041–4055.',
+  xi2017: 'Xi D, Glimm E, Maurer W, Bretz F (2017). A unified framework for weighted parametric multiple test procedures. Biometrical Journal 59(5):918–931.',
+  genz2004: 'Genz A (2004). Numerical computation of rectangular bivariate and trivariate normal and t probabilities. Statistics and Computing 14:251-260.',
+  genz2009: 'Genz A, Bretz F (2009). Computation of Multivariate Normal and t Probabilities. Lecture Notes in Statistics 195. Springer.',
+  gmcp: 'Rohmeyer K, Klinglmueller F (2024). gMCP: Graph Based Multiple Comparison Procedures. R package version 0.8-17.',
+  sarkar1998: 'Sarkar SK (1998). Some probability inequalities for ordered MTP2 random variables: a proof of the Simes conjecture. Annals of Statistics 26(2):494–504.',
+  maurerbretz2013a: 'Maurer W, Bretz F (2013). Memory and other properties of multiple test procedures generated by entangled graphs. Statistics in Medicine 32(10):1739–1753.',
+  maurerbretz2013b: 'Maurer W, Bretz F (2013). Multiple testing in group sequential trials using graphical approaches. Statistics in Biopharmaceutical Research 5(4):311–320.',
+  glimm2010: 'Glimm E, Maurer W, Bretz F (2010). Hierarchical testing of multiple endpoints in group-sequential trials. Statistics in Medicine 29(2):219–228. doi:10.1002/sim.3748',
+  maurer2011: 'Maurer W, Glimm E, Bretz F (2011). Multiple and repeated testing of primary, coprimary, and secondary hypotheses. Statistics in Biopharmaceutical Research 3(2):336–352.',
+  spiers2026: 'Spiers ADV, Grayling MJ, Wheeler GM, Mander AP (2026). Gain-function optimisation of graphical multiple testing procedures for confirmatory clinical trials. arXiv:2609.19994.'
+};
+/* The sentence for a paper in the Export tab's How to cite (1.4.38; plan of 9 December, Niamh's choice "Sketchpad and
+   methods"). It cites the method papers the plan lists from the SAP text's "Error rate and procedure" section: Bretz et al.
+   (2009); for a closed test Bretz et al. (2011) too, and Xi et al. (2017) for the parametric test; Maurer and Bretz (2013) for
+   an entangled graph; and Spiers et al. (2026) for a graph from multigrain, worded as in the SAP text's "Choice of the graph"
+   (chosen, or derived and then edited by hand). Returns the text and its references, with the Sketchpad's own, sorted as the
+   SAP text sorts them. o is passed to citeParts() for the self-tests. */
+function citeSentence(G, o) {
+  const c = citeParts(o);
+  const tt = (G.test || defaultTest()).type, closed = tt !== 'bonferroni', ent = isEntangled(G);
+  const inText = ['Bretz et al., 2009' + (closed ? ', 2011' : '')], keys = closed ? ['bretz2009', 'bretz2011'] : ['bretz2009'];
+  if (ent) { inText.push('Maurer and Bretz, 2013'); keys.push('maurerbretz2013a'); }
+  if (tt === 'parametric') { inText.push('Xi et al., 2017'); keys.push('xi2017'); }
+  let text = `Figure [X] shows the graph of the multiple testing procedure (${inText.join('; ')}).`;
+  if (!ent && G.opt) {
+    const same = !G.opt.graphKey || G.opt.graphKey === graphKey(G);
+    text += same ? ' The graph was chosen by gain-function optimisation (Spiers et al., 2026).' : ' The graph was derived from one chosen by gain-function optimisation (Spiers et al., 2026) and then edited by hand.';
+    keys.push('spiers2026');
+  }
+  text += ` It was drawn with the Multiplicity Graph Sketchpad, version ${c.version} (Fitzgerald, ${c.year}). The graph file is in the supplementary material.`;
+  return { text, refs: [...keys.map(k => SAP_REF[k]), citeText(o)].sort((x, y) => x.localeCompare(y)) };
+}
 function sapText(G, opts = {}) {
   const fmtW = q => (Q.isExactShort(q) ? Q.exact(q) : Q.dec(q));
   const nm = n => (n.desc ? `${n.label} (${n.desc})` : n.label);
@@ -3822,28 +4022,9 @@ function sapText(G, opts = {}) {
   const groups = [...new Set(G.nodes.map(n => n.group).filter(Boolean))];
   const NUMW = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve'];
   const count = k => (k < NUMW.length ? NUMW[k] : String(k));
-  const REF = {
-    bretz2009: 'Bretz F, Maurer W, Brannath W, Posch M (2009). A graphical approach to sequentially rejective multiple test procedures. Statistics in Medicine 28(4):586–604.',
-    bretz2011: 'Bretz F, Posch M, Glimm E, Klinglmueller F, Maurer W, Rohmeyer K (2011). Graphical approaches for multiple comparison procedures using weighted Bonferroni, Simes, or parametric tests. Biometrical Journal 53(6):894–913.',
-    marcus1976: 'Marcus R, Peritz E, Gabriel KR (1976). On closed testing procedures with special reference to ordered analysis of variance. Biometrika 63(3):655–660.',
-    bh1997: 'Benjamini Y, Hochberg Y (1997). Multiple hypotheses testing with weights. Scandinavian Journal of Statistics 24(3):407–418.',
-    by2001: 'Benjamini Y, Yekutieli D (2001). The control of the false discovery rate in multiple testing under dependency. Annals of Statistics 29(4):1165–1188.',
-    bheller2007: 'Benjamini Y, Heller R (2007). False discovery rates for spatial signals. Journal of the American Statistical Association 102(480):1272–1281.',
-    samuelcahn1996: 'Samuel-Cahn E (1996). Is the Simes improved Bonferroni procedure conservative? Biometrika 83(4):928–933.',
-    block2008: 'Block HW, Savits TH, Wang J (2008). Negative dependence and the Simes inequality. Journal of Statistical Planning and Inference 138:4107–4110. doi:10.1016/j.jspi.2008.03.026',
-    lu2016: 'Lu K (2016). Graphical approaches using a Bonferroni mixture of weighted Simes tests. Statistics in Medicine 35(22):4041–4055.',
-    xi2017: 'Xi D, Glimm E, Maurer W, Bretz F (2017). A unified framework for weighted parametric multiple test procedures. Biometrical Journal 59(5):918–931.',
-    genz2004: 'Genz A (2004). Numerical computation of rectangular bivariate and trivariate normal and t probabilities. Statistics and Computing 14:251-260.',
-    genz2009: 'Genz A, Bretz F (2009). Computation of Multivariate Normal and t Probabilities. Lecture Notes in Statistics 195. Springer.',
-    gmcp: 'Rohmeyer K, Klinglmueller F (2024). gMCP: Graph Based Multiple Comparison Procedures. R package version 0.8-17.',
-    sarkar1998: 'Sarkar SK (1998). Some probability inequalities for ordered MTP2 random variables: a proof of the Simes conjecture. Annals of Statistics 26(2):494–504.',
-    maurerbretz2013a: 'Maurer W, Bretz F (2013). Memory and other properties of multiple test procedures generated by entangled graphs. Statistics in Medicine 32(10):1739–1753.',
-    maurerbretz2013b: 'Maurer W, Bretz F (2013). Multiple testing in group sequential trials using graphical approaches. Statistics in Biopharmaceutical Research 5(4):311–320.',
-    glimm2010: 'Glimm E, Maurer W, Bretz F (2010). Hierarchical testing of multiple endpoints in group-sequential trials. Statistics in Medicine 29(2):219–228. doi:10.1002/sim.3748',
-    maurer2011: 'Maurer W, Glimm E, Bretz F (2011). Multiple and repeated testing of primary, coprimary, and secondary hypotheses. Statistics in Biopharmaceutical Research 3(2):336–352.',
-    spiers2026: 'Spiers ADV, Grayling MJ, Wheeler GM, Mander AP (2026). Gain-function optimisation of graphical multiple testing procedures for confirmatory clinical trials. arXiv:2609.19994.',
+  const REF = Object.assign({}, SAP_REF, {
     multigrain: `Spiers A, Moldovan-Grünfeld D (2026). multigrain: Optimise Graphical Approaches to Multiple Testing Procedures. R package${G.opt && /^multigrain \S/.test(G.opt.package || '') ? ' version ' + G.opt.package.replace(/^multigrain\s+/, '') : ''}. https://CRAN.R-project.org/package=multigrain`
-  };
+  });
   const refs = [];
   const cite = (...keys) => { for (const k of keys) if (!refs.includes(REF[k])) refs.push(REF[k]); };
   const P = [], H = [];
