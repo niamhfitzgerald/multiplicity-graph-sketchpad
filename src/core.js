@@ -1,7 +1,7 @@
 'use strict';
 /* Version shown in About, the footer and the exports. Bump on every published change. */
-const APP_VERSION = '1.4.36';
-const APP_DATE = '2026-12-08';
+const APP_VERSION = '1.4.37';
+const APP_DATE = '2026-12-09';
 /* Public home of the source; shown in About when set. Repository name: multiplicity-graph-sketchpad. */
 const REPO_URL = 'https://github.com/niamhfitzgerald/multiplicity-graph-sketchpad';
 /* The author's LinkedIn profile; the header byline and About link to it. */
@@ -3541,6 +3541,36 @@ function runAllSelfTests() {
     if (Math.abs(r1.now.level) > 0) return 'level now should be 0';
     return true;
   });
+  check('Clinician step text for the test pack\'s Task 2 (1.4.37): with p = 0.004, 0.009, 0.011, 0.03, H2\'s arrows become one third to H3 and two thirds to H4 once H1 is claimed (Bretz et al., 2009, Algorithm 1 step 3, p. 591); the H2 and H3 steps say the arrows had been redrawn, the H1 step does not; What if says "supposed"; the redrawn sentence follows the starting rules for Bonferroni only', () => {
+    const G = bretz(), ids = G.nodes.map(n => n.id), lab = id => G.nodes[ids.indexOf(id)].label, start = stateFromGraph(G);
+    const texts = manual => {
+      let st = stateFromGraph(G); const order = [], out = [];
+      for (const id of ids.slice(0, 3)) {
+        const wj = st.w.get(id) || Q.ZERO, after = rejectNode(st, id);
+        const gave = st.ids.filter(l => l !== id).map(l => [lab(l), Q.mul(wj, getg(st, id, l))]).filter(([, q]) => !Q.isZero(q));
+        const data = { label: lab(id), p: [0.004, 0.009, 0.011, 0.03][ids.indexOf(id)], level: Q.toNum(wj) * 0.025, manual, wj, gave, now: after.ids.map(l => [lab(l), Q.toNum(after.w.get(l)) * 0.025]) };
+        if (order.length && arrowsRedrawn(start, st, id)) data.redrawn = order.map(lab);
+        out.push(plainStepText(data, 0.025)); order.push(id);
+        if (id === ids[0] && (Q.exact(getg(after, ids[1], ids[2])) !== '1/3' || Q.exact(getg(after, ids[1], ids[3])) !== '2/3')) out.push('BAD: after H1, H2 hands ' + Q.exact(getg(after, ids[1], ids[2])) + ' to H3 and ' + Q.exact(getg(after, ids[1], ids[3])) + ' to H4');
+        st = after;
+      }
+      return out;
+    };
+    const t = texts(false), w = texts(true);
+    if (t.some(x => x.startsWith('BAD'))) return t.find(x => x.startsWith('BAD'));
+    if (/redrawn/.test(t[0])) return 'H1 step mentions redrawn arrows: ' + t[0];
+    if (!t[1].includes('Its share was handed on: H3 gained 0.625% and H4 gained 1.25%. H1 had already been claimed, so the arrows had been redrawn. Shares now: H3 1.25% and H4 1.25%.')) return 'H2 step: ' + t[1];
+    if (!t[2].includes('H1 and H2 had already been claimed, so the arrows had been redrawn.')) return 'H3 step: ' + t[2];
+    if (!w[1].startsWith('Suppose H2 succeeds.') || !w[1].includes('H1 was supposed to succeed first, so the arrows had been redrawn.')) return 'What if H2 step: ' + w[1];
+    if (!w[2].includes('H1 and H2 were supposed to succeed first, so the arrows had been redrawn.')) return 'What if H3 step: ' + w[2];
+    /* no redrawn note when nothing was handed on and the question held no share */
+    if (/redrawn/.test(plainStepText({ label: 'H4', p: 0, level: 0, manual: true, wj: Q.ZERO, gave: [], now: [], redrawn: ['H1'] }, 0.025))) return 'redrawn note without any handing on';
+    const pg = plainGraphText(G, id => lab(id)), k = pg.findIndex(x => x.startsWith('Once a question is claimed, it leaves the plan and the arrows are redrawn.'));
+    if (k < 0 || !pg[k - 1].startsWith('When H4 succeeds')) return 'redrawn sentence missing or not after the starting rules: ' + JSON.stringify(pg);
+    const Gs = bretz(); Gs.test = { type: 'simes' };
+    if (plainGraphText(Gs, id => lab(id)).some(x => /redrawn/.test(x))) return 'the redrawn sentence appears for a Simes closed test';
+    return true;
+  });
   check('Fix "rescale weights" makes the weights sum to exactly 1', () => {
     const G = { nodes: [{ id: 'a', w: Q.parse('1/2') }, { id: 'b', w: Q.parse('3/4') }], edges: [], diag: {} };
     applyFix(G, { act: 'normW' });
@@ -3674,6 +3704,25 @@ function joinWords(arr) { return arr.length <= 1 ? arr.join('') : arr.slice(0, -
 function oneInWords(x) { const k = 1 / x, r = Math.round(k); return r >= 2 && Math.abs(k - r) < 1e-9 ? ` (1 in ${r})` : ''; }
 /* Sentences describing the graph as a whole. nameOf(id, full) gives "H1" or "H1 (dose 1, primary endpoint)".
    For the closed tests (Simes, parametric) the claim rule and the order sentence do not apply, so the text says so. */
+/* Where a share goes once a question has been claimed (1.4.37, C4). Algorithm 1, step 3, of Bretz et al. (2009,
+   p. 591) redraws every arrow g_lk as (g_lk + g_lj g_jk) / (1 - g_lj g_jl) when H_j is rejected: the part of H_l's
+   share that went to H_j goes on along H_j's arrows (the numerator), and the part that would come straight back to
+   H_l is shared out over H_l's other arrows in proportion (the denominator; the "loose" arrows of p. 592, rescaled
+   to meet the conditions of eq. (1), p. 590). For the step-by-step test only: a closed test redraws no arrows. */
+const REDRAWN_WORDS = where => `Once a question is claimed, it leaves the plan and the arrows${where} are redrawn. A share that would have gone to it goes on along its arrows instead. If part of that would come straight back, it is shared out over the other arrows, in proportion to what they already carry.`;
+function graphHasArrows(G) {
+  if (isEntangled(G)) return G.ent.comps.some((_, k) => entViewGraph(G, k).edges.some(e => !Q.isZero(e.g)));
+  return G.edges.some(e => !Q.isZero(e.g));
+}
+/* Does H_id hand its share on differently from the starting rules? True when its arrows in state st differ from
+   those in the starting state, counting only the graphs in which it holds a share (one graph, or each component
+   of an entangled graph with c_h w_h,id > 0). An arrow to a question already claimed counts as a difference. */
+function arrowsRedrawn(start, st, id) {
+  const row = g => { const r = new Map(); for (const [k, v] of g) { const i = k.indexOf('>'); if (k.slice(0, i) === id && !Q.isZero(v)) r.set(k.slice(i + 1), v); } return r; };
+  const differs = (g0, g1) => { const a = row(g0), b = row(g1); if (a.size !== b.size) return true; for (const [k, v] of a) if (!b.has(k) || !Q.eq(b.get(k), v)) return true; return false; };
+  if (st.ent && start.ent) return st.ent.comps.some((cs, h) => !Q.isZero(Q.mul(st.ent.c[h], cs.w.get(id) || Q.ZERO)) && differs(start.ent.comps[h].g, cs.g));
+  return differs(start.g, st.g);
+}
 function plainGraphText(G, nameOf) {
   const out = [];
   const m = G.nodes.length;
@@ -3684,11 +3733,17 @@ function plainGraphText(G, nameOf) {
   const allowed = G.sided === 'two'
     ? `It is allowed a ${pctWords(G.alpha)}${oneInWords(G.alpha)} chance of wrongly finding at least one effect, in either direction, across all of them, whichever of the questions truly have no effect. A claimed question counts as a success only if its effect favours the treatment.`
     : `It is allowed a ${pctWords(G.alpha)}${oneInWords(G.alpha)} chance of wrongly claiming at least one success across all of them, whichever of the questions truly have no effect.`;
+  /* 1.4.37 (C5): why 2.5%, as its own paragraph after the opening one, so the opening's "That allowance" still
+     means the trial's allowance. ICH E9 (1998), section 5.5, p. 24: a one-sided test at half the conventional
+     two-sided type I error is "preferable in regulatory settings", consistent with two-sided confidence intervals.
+     The line claims no more than that; the figures follow the allowance set. One direction only, below 50%. */
+  const why = G.sided !== 'two' && G.alpha < 0.5 ? `For p-values in one direction, regulators prefer half the allowance usually used for both directions. Here, ${pctWords(G.alpha)} in one direction matches ${pctWords(2 * G.alpha)} shared equally between both directions.` : '';
   if (isEntangled(G)) {
     /* Entangled graph (Maurer and Bretz, 2013): the allowance is split across linked graphs; a question's share is
        the sum of its shares in all of them, and each graph hands its part on in its own way */
     const n = G.ent.comps.length;
     out.push(`The trial asks ${m} question${m > 1 ? 's' : ''} (${joinWords(G.nodes.map(nd => nameOf(nd.id, true)))}). ${allowed} That allowance is split between ${n} linked graphs (${joinWords(G.ent.comps.map((_, k) => `graph ${k + 1} holds ${pctWords(Q.toNum(G.ent.c[k]) * G.alpha)}`))}). A question's share at any time is the sum of its shares in all the graphs${closed ? '.' : ', and it can only be claimed as a success if its p-value is no bigger than that sum.'} When a question succeeds, each graph hands its part of the share on in its own way, so a share remembers which graph it came from.`);
+    if (why) out.push(why);
     G.ent.comps.forEach((cs, k) => {
       const v = entViewGraph(G, k), ck = Q.toNum(G.ent.c[k]) * G.alpha;
       const withW = v.nodes.filter(nd => !Q.isZero(nd.w));
@@ -3701,12 +3756,14 @@ function plainGraphText(G, nameOf) {
       }).filter(Boolean);
       out.push(t + (passes.length ? ' ' + passes.join(' ') : ''));
     });
+    if (!closed && graphHasArrows(G)) out.push(REDRAWN_WORDS(' in each graph'));
     if (!closed) out.push('Handing allowance on is what lets a question with a very small p-value be claimed later, even though it started with no share. The order in which successes are found makes no difference to the final answer.');
     else if (tt === 'parametric') out.push('These shares are not compared with the p-values one question at a time. Instead every combination of questions is checked together, using how strongly the test results are correlated to make the shares go further, and a question is claimed only when every combination that includes it passes the check. This needs the stated correlations to be right and the p-values to be one-sided.');
     else out.push('These shares are not compared with the p-values one question at a time. Instead every combination of questions is checked together with a Simes test, which can confirm a combination when all of its p-values are fairly small even if none is below its own share, and a question is claimed only when every combination that includes it passes the check. This relies on the test results not being negatively related to one another.');
     return out;
   }
   out.push(`The trial asks ${m} question${m > 1 ? 's' : ''} (${joinWords(G.nodes.map(n => nameOf(n.id, true)))}). ${allowed} That allowance is shared out${closed ? ' as described below.' : ', and a question can only be claimed as a success if its p-value is no bigger than its share at the time.'}`);
+  if (why) out.push(why);
   const withW = G.nodes.filter(n => !Q.isZero(n.w)), noW = G.nodes.filter(n => Q.isZero(n.w));
   const starts = withW.map(n => `${nameOf(n.id)} starts with ${pctWords(Q.toNum(n.w) * G.alpha)}`);
   let s = `At the start, ${joinWords(starts) || 'no question has a share'}.`;
@@ -3719,16 +3776,25 @@ function plainGraphText(G, nameOf) {
     return `When ${nameOf(n.id)} succeeds, it hands ${joinWords(outs.map(e => `${shareWords(e.g)} of its share to ${nameOf(e.to)}`))}.`;
   });
   out.push(...passes);
+  if (!closed && graphHasArrows(G)) out.push(REDRAWN_WORDS(''));
   if (!closed) out.push('Handing allowance on is what lets a question with a very small p-value be claimed later, even though it started with no share. The order in which successes are found makes no difference to the final answer.');
   else if (tt === 'parametric') out.push('These shares are not compared with the p-values one question at a time. Instead every combination of questions is checked together, using how strongly the test results are correlated to make the shares go further, and a question is claimed only when every combination that includes it passes the check. This needs the stated correlations to be right and the p-values to be one-sided.');
   else out.push('These shares are not compared with the p-values one question at a time. Instead every combination of questions is checked together with a Simes test, which can confirm a combination when all of its p-values are fairly small even if none is below its own share, and a question is claimed only when every combination that includes it passes the check. This relies on the test results not being negatively related to one another.');
   return out;
 }
-/* One sentence per rejection. step: {label, p, level, manual, gave: [[toLabel, amountQ]], now: [[label, levelNumber]]} */
+/* One sentence per rejection. step: {label, p, level, manual, gave: [[toLabel, amountQ]], now: [[label, levelNumber]], redrawn?: [label]} */
 function plainStepText(st, alpha) {
   let s = st.manual ? `Suppose ${st.label} succeeds.` : `${st.label} succeeded: its p-value ${fmtNum(st.p)} is within its share of ${pctWords(st.level)}.`;
+  let handed = true;
   if (st.gave.length) s += ` Its share was handed on: ${joinWords(st.gave.map(([to, q]) => `${to} gained ${pctWords(Q.toNum(q) * alpha)}`))}.`;
   else if (st.wj !== undefined && !Q.isZero(st.wj)) s += ' Nothing was handed on.';
+  else handed = false;
+  /* 1.4.37 (C4): say why the split differs from the starting rules. redrawn: labels of the questions claimed
+     (or supposed) before this one, set only when this question's arrows had been redrawn (arrowsRedrawn) */
+  if (handed && st.redrawn && st.redrawn.length) {
+    const many = st.redrawn.length > 1;
+    s += st.manual ? ` ${joinWords(st.redrawn)} ${many ? 'were' : 'was'} supposed to succeed first, so the arrows had been redrawn.` : ` ${joinWords(st.redrawn)} had already been claimed, so the arrows had been redrawn.`;
+  }
   if (st.now.length) s += ` Shares now: ${joinWords(st.now.map(([l, lv]) => `${l} ${pctWords(lv)}`))}.`;
   return s;
 }
