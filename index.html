@@ -706,8 +706,8 @@ table.t td:first-child { white-space: nowrap; }
 <script>
 'use strict';
 /* Version shown in About, the footer and the exports. Bump on every published change. */
-const APP_VERSION = '1.4.36';
-const APP_DATE = '2026-12-08';
+const APP_VERSION = '1.4.37';
+const APP_DATE = '2026-12-09';
 /* Public home of the source; shown in About when set. Repository name: multiplicity-graph-sketchpad. */
 const REPO_URL = 'https://github.com/niamhfitzgerald/multiplicity-graph-sketchpad';
 /* The author's LinkedIn profile; the header byline and About link to it. */
@@ -4247,6 +4247,36 @@ function runAllSelfTests() {
     if (Math.abs(r1.now.level) > 0) return 'level now should be 0';
     return true;
   });
+  check('Clinician step text for the test pack\'s Task 2 (1.4.37): with p = 0.004, 0.009, 0.011, 0.03, H2\'s arrows become one third to H3 and two thirds to H4 once H1 is claimed (Bretz et al., 2009, Algorithm 1 step 3, p. 591); the H2 and H3 steps say the arrows had been redrawn, the H1 step does not; What if says "supposed"; the redrawn sentence follows the starting rules for Bonferroni only', () => {
+    const G = bretz(), ids = G.nodes.map(n => n.id), lab = id => G.nodes[ids.indexOf(id)].label, start = stateFromGraph(G);
+    const texts = manual => {
+      let st = stateFromGraph(G); const order = [], out = [];
+      for (const id of ids.slice(0, 3)) {
+        const wj = st.w.get(id) || Q.ZERO, after = rejectNode(st, id);
+        const gave = st.ids.filter(l => l !== id).map(l => [lab(l), Q.mul(wj, getg(st, id, l))]).filter(([, q]) => !Q.isZero(q));
+        const data = { label: lab(id), p: [0.004, 0.009, 0.011, 0.03][ids.indexOf(id)], level: Q.toNum(wj) * 0.025, manual, wj, gave, now: after.ids.map(l => [lab(l), Q.toNum(after.w.get(l)) * 0.025]) };
+        if (order.length && arrowsRedrawn(start, st, id)) data.redrawn = order.map(lab);
+        out.push(plainStepText(data, 0.025)); order.push(id);
+        if (id === ids[0] && (Q.exact(getg(after, ids[1], ids[2])) !== '1/3' || Q.exact(getg(after, ids[1], ids[3])) !== '2/3')) out.push('BAD: after H1, H2 hands ' + Q.exact(getg(after, ids[1], ids[2])) + ' to H3 and ' + Q.exact(getg(after, ids[1], ids[3])) + ' to H4');
+        st = after;
+      }
+      return out;
+    };
+    const t = texts(false), w = texts(true);
+    if (t.some(x => x.startsWith('BAD'))) return t.find(x => x.startsWith('BAD'));
+    if (/redrawn/.test(t[0])) return 'H1 step mentions redrawn arrows: ' + t[0];
+    if (!t[1].includes('Its share was handed on: H3 gained 0.625% and H4 gained 1.25%. H1 had already been claimed, so the arrows had been redrawn. Shares now: H3 1.25% and H4 1.25%.')) return 'H2 step: ' + t[1];
+    if (!t[2].includes('H1 and H2 had already been claimed, so the arrows had been redrawn.')) return 'H3 step: ' + t[2];
+    if (!w[1].startsWith('Suppose H2 succeeds.') || !w[1].includes('H1 was supposed to succeed first, so the arrows had been redrawn.')) return 'What if H2 step: ' + w[1];
+    if (!w[2].includes('H1 and H2 were supposed to succeed first, so the arrows had been redrawn.')) return 'What if H3 step: ' + w[2];
+    /* no redrawn note when nothing was handed on and the question held no share */
+    if (/redrawn/.test(plainStepText({ label: 'H4', p: 0, level: 0, manual: true, wj: Q.ZERO, gave: [], now: [], redrawn: ['H1'] }, 0.025))) return 'redrawn note without any handing on';
+    const pg = plainGraphText(G, id => lab(id)), k = pg.findIndex(x => x.startsWith('Once a question is claimed, it leaves the plan and the arrows are redrawn.'));
+    if (k < 0 || !pg[k - 1].startsWith('When H4 succeeds')) return 'redrawn sentence missing or not after the starting rules: ' + JSON.stringify(pg);
+    const Gs = bretz(); Gs.test = { type: 'simes' };
+    if (plainGraphText(Gs, id => lab(id)).some(x => /redrawn/.test(x))) return 'the redrawn sentence appears for a Simes closed test';
+    return true;
+  });
   check('Fix "rescale weights" makes the weights sum to exactly 1', () => {
     const G = { nodes: [{ id: 'a', w: Q.parse('1/2') }, { id: 'b', w: Q.parse('3/4') }], edges: [], diag: {} };
     applyFix(G, { act: 'normW' });
@@ -4380,6 +4410,25 @@ function joinWords(arr) { return arr.length <= 1 ? arr.join('') : arr.slice(0, -
 function oneInWords(x) { const k = 1 / x, r = Math.round(k); return r >= 2 && Math.abs(k - r) < 1e-9 ? ` (1 in ${r})` : ''; }
 /* Sentences describing the graph as a whole. nameOf(id, full) gives "H1" or "H1 (dose 1, primary endpoint)".
    For the closed tests (Simes, parametric) the claim rule and the order sentence do not apply, so the text says so. */
+/* Where a share goes once a question has been claimed (1.4.37, C4). Algorithm 1, step 3, of Bretz et al. (2009,
+   p. 591) redraws every arrow g_lk as (g_lk + g_lj g_jk) / (1 - g_lj g_jl) when H_j is rejected: the part of H_l's
+   share that went to H_j goes on along H_j's arrows (the numerator), and the part that would come straight back to
+   H_l is shared out over H_l's other arrows in proportion (the denominator; the "loose" arrows of p. 592, rescaled
+   to meet the conditions of eq. (1), p. 590). For the step-by-step test only: a closed test redraws no arrows. */
+const REDRAWN_WORDS = where => `Once a question is claimed, it leaves the plan and the arrows${where} are redrawn. A share that would have gone to it goes on along its arrows instead. If part of that would come straight back, it is shared out over the other arrows, in proportion to what they already carry.`;
+function graphHasArrows(G) {
+  if (isEntangled(G)) return G.ent.comps.some((_, k) => entViewGraph(G, k).edges.some(e => !Q.isZero(e.g)));
+  return G.edges.some(e => !Q.isZero(e.g));
+}
+/* Does H_id hand its share on differently from the starting rules? True when its arrows in state st differ from
+   those in the starting state, counting only the graphs in which it holds a share (one graph, or each component
+   of an entangled graph with c_h w_h,id > 0). An arrow to a question already claimed counts as a difference. */
+function arrowsRedrawn(start, st, id) {
+  const row = g => { const r = new Map(); for (const [k, v] of g) { const i = k.indexOf('>'); if (k.slice(0, i) === id && !Q.isZero(v)) r.set(k.slice(i + 1), v); } return r; };
+  const differs = (g0, g1) => { const a = row(g0), b = row(g1); if (a.size !== b.size) return true; for (const [k, v] of a) if (!b.has(k) || !Q.eq(b.get(k), v)) return true; return false; };
+  if (st.ent && start.ent) return st.ent.comps.some((cs, h) => !Q.isZero(Q.mul(st.ent.c[h], cs.w.get(id) || Q.ZERO)) && differs(start.ent.comps[h].g, cs.g));
+  return differs(start.g, st.g);
+}
 function plainGraphText(G, nameOf) {
   const out = [];
   const m = G.nodes.length;
@@ -4390,11 +4439,17 @@ function plainGraphText(G, nameOf) {
   const allowed = G.sided === 'two'
     ? `It is allowed a ${pctWords(G.alpha)}${oneInWords(G.alpha)} chance of wrongly finding at least one effect, in either direction, across all of them, whichever of the questions truly have no effect. A claimed question counts as a success only if its effect favours the treatment.`
     : `It is allowed a ${pctWords(G.alpha)}${oneInWords(G.alpha)} chance of wrongly claiming at least one success across all of them, whichever of the questions truly have no effect.`;
+  /* 1.4.37 (C5): why 2.5%, as its own paragraph after the opening one, so the opening's "That allowance" still
+     means the trial's allowance. ICH E9 (1998), section 5.5, p. 24: a one-sided test at half the conventional
+     two-sided type I error is "preferable in regulatory settings", consistent with two-sided confidence intervals.
+     The line claims no more than that; the figures follow the allowance set. One direction only, below 50%. */
+  const why = G.sided !== 'two' && G.alpha < 0.5 ? `For p-values in one direction, regulators prefer half the allowance usually used for both directions. Here, ${pctWords(G.alpha)} in one direction matches ${pctWords(2 * G.alpha)} shared equally between both directions.` : '';
   if (isEntangled(G)) {
     /* Entangled graph (Maurer and Bretz, 2013): the allowance is split across linked graphs; a question's share is
        the sum of its shares in all of them, and each graph hands its part on in its own way */
     const n = G.ent.comps.length;
     out.push(`The trial asks ${m} question${m > 1 ? 's' : ''} (${joinWords(G.nodes.map(nd => nameOf(nd.id, true)))}). ${allowed} That allowance is split between ${n} linked graphs (${joinWords(G.ent.comps.map((_, k) => `graph ${k + 1} holds ${pctWords(Q.toNum(G.ent.c[k]) * G.alpha)}`))}). A question's share at any time is the sum of its shares in all the graphs${closed ? '.' : ', and it can only be claimed as a success if its p-value is no bigger than that sum.'} When a question succeeds, each graph hands its part of the share on in its own way, so a share remembers which graph it came from.`);
+    if (why) out.push(why);
     G.ent.comps.forEach((cs, k) => {
       const v = entViewGraph(G, k), ck = Q.toNum(G.ent.c[k]) * G.alpha;
       const withW = v.nodes.filter(nd => !Q.isZero(nd.w));
@@ -4407,12 +4462,14 @@ function plainGraphText(G, nameOf) {
       }).filter(Boolean);
       out.push(t + (passes.length ? ' ' + passes.join(' ') : ''));
     });
+    if (!closed && graphHasArrows(G)) out.push(REDRAWN_WORDS(' in each graph'));
     if (!closed) out.push('Handing allowance on is what lets a question with a very small p-value be claimed later, even though it started with no share. The order in which successes are found makes no difference to the final answer.');
     else if (tt === 'parametric') out.push('These shares are not compared with the p-values one question at a time. Instead every combination of questions is checked together, using how strongly the test results are correlated to make the shares go further, and a question is claimed only when every combination that includes it passes the check. This needs the stated correlations to be right and the p-values to be one-sided.');
     else out.push('These shares are not compared with the p-values one question at a time. Instead every combination of questions is checked together with a Simes test, which can confirm a combination when all of its p-values are fairly small even if none is below its own share, and a question is claimed only when every combination that includes it passes the check. This relies on the test results not being negatively related to one another.');
     return out;
   }
   out.push(`The trial asks ${m} question${m > 1 ? 's' : ''} (${joinWords(G.nodes.map(n => nameOf(n.id, true)))}). ${allowed} That allowance is shared out${closed ? ' as described below.' : ', and a question can only be claimed as a success if its p-value is no bigger than its share at the time.'}`);
+  if (why) out.push(why);
   const withW = G.nodes.filter(n => !Q.isZero(n.w)), noW = G.nodes.filter(n => Q.isZero(n.w));
   const starts = withW.map(n => `${nameOf(n.id)} starts with ${pctWords(Q.toNum(n.w) * G.alpha)}`);
   let s = `At the start, ${joinWords(starts) || 'no question has a share'}.`;
@@ -4425,16 +4482,25 @@ function plainGraphText(G, nameOf) {
     return `When ${nameOf(n.id)} succeeds, it hands ${joinWords(outs.map(e => `${shareWords(e.g)} of its share to ${nameOf(e.to)}`))}.`;
   });
   out.push(...passes);
+  if (!closed && graphHasArrows(G)) out.push(REDRAWN_WORDS(''));
   if (!closed) out.push('Handing allowance on is what lets a question with a very small p-value be claimed later, even though it started with no share. The order in which successes are found makes no difference to the final answer.');
   else if (tt === 'parametric') out.push('These shares are not compared with the p-values one question at a time. Instead every combination of questions is checked together, using how strongly the test results are correlated to make the shares go further, and a question is claimed only when every combination that includes it passes the check. This needs the stated correlations to be right and the p-values to be one-sided.');
   else out.push('These shares are not compared with the p-values one question at a time. Instead every combination of questions is checked together with a Simes test, which can confirm a combination when all of its p-values are fairly small even if none is below its own share, and a question is claimed only when every combination that includes it passes the check. This relies on the test results not being negatively related to one another.');
   return out;
 }
-/* One sentence per rejection. step: {label, p, level, manual, gave: [[toLabel, amountQ]], now: [[label, levelNumber]]} */
+/* One sentence per rejection. step: {label, p, level, manual, gave: [[toLabel, amountQ]], now: [[label, levelNumber]], redrawn?: [label]} */
 function plainStepText(st, alpha) {
   let s = st.manual ? `Suppose ${st.label} succeeds.` : `${st.label} succeeded: its p-value ${fmtNum(st.p)} is within its share of ${pctWords(st.level)}.`;
+  let handed = true;
   if (st.gave.length) s += ` Its share was handed on: ${joinWords(st.gave.map(([to, q]) => `${to} gained ${pctWords(Q.toNum(q) * alpha)}`))}.`;
   else if (st.wj !== undefined && !Q.isZero(st.wj)) s += ' Nothing was handed on.';
+  else handed = false;
+  /* 1.4.37 (C4): say why the split differs from the starting rules. redrawn: labels of the questions claimed
+     (or supposed) before this one, set only when this question's arrows had been redrawn (arrowsRedrawn) */
+  if (handed && st.redrawn && st.redrawn.length) {
+    const many = st.redrawn.length > 1;
+    s += st.manual ? ` ${joinWords(st.redrawn)} ${many ? 'were' : 'was'} supposed to succeed first, so the arrows had been redrawn.` : ` ${joinWords(st.redrawn)} had already been claimed, so the arrows had been redrawn.`;
+  }
   if (st.now.length) s += ` Shares now: ${joinWords(st.now.map(([l, lv]) => `${l} ${pctWords(lv)}`))}.`;
   return s;
 }
@@ -7390,7 +7456,7 @@ const PALETTE = [['Blue', '#cfe3f5'], ['Green', '#d3ecd4'], ['Yellow', '#fbe7a1'
 const SHAPES = [['circle', 'Circle'], ['tworows', 'Two rows'], ['line', 'Line'], ['grid', 'Grid'], ['layers', 'Order of testing'], ['column', 'Column']];
 let dlCap; // undefined until resolved; null when this view cannot save files
 const openDetails = new Set(['det-steps', 'det-order', 'det-wit']);
-let wit = null;      // {target, set, step, sig}: a 'what would it take' set shown on the canvas
+let wit = null;      // {target, set, level, step, sig, test}: a 'what would it take' set shown on the canvas
 let witForce = false; // user asked to enumerate a large graph anyway
 let plain = false;    // the clinician view: everyday words (plainWords), and the statistician's tabs, templates and sections hidden (body.clinician)
 let presenting = false;
@@ -7824,7 +7890,8 @@ function renderCanvas() {
     const pl = plainWords();
     /* screen readers: the share at the start as a percentage in the clinician view (1.3.5) */
     let aria = n.wvec ? `${n.label}, weights by component ${wt}` : plain && mode !== 'test' ? `${n.label}, share at the start ${pctWords(Q.toNum(n.w) * G.alpha)}` : pl ? n.label : `${n.label}, weight ${wt}`;
-    if (n.rejected) aria += pl ? ', claimed' : ', rejected';
+    /* What if (1.4.37, C6): a success that is only supposed is "supposed", not "claimed", in the clinician view */
+    if (n.rejected) aria += pl ? (manual ? ', supposed' : ', claimed') : ', rejected';
     /* the description, when the graph shows descriptions (1.4.21): in the screen-reader label, in full on hover, and in up to
        two lines under the circle; the test captions go below it */
     const fullDesc = n.desc && n.desc.length ? ((nodeById(n.id) || {}).desc || '').trim() : '';
@@ -7843,7 +7910,7 @@ function renderCanvas() {
       /* a box's ring has a flat bottom, so its caption goes 4 px lower to keep clear of it (1.4.21) */
       const y1 = n.ry + 17 + dh + (n.shape === 'box' ? 4 : 0);
       const rc = n.claimed ? 'ncap rej ok' : 'ncap rej';
-      if (n.rejected && !n.pending) extra += pl ? `<text class="${rc}" y="${y1}">\u2713 Claimed (step ${n.step})</text>` : `<text class="${rc}" y="${y1}">\u2713 Rejected${T.closed ? '' : ` (step ${n.step})`}</text>`;
+      if (n.rejected && !n.pending) extra += pl ? `<text class="${rc}" y="${y1}">\u2713 ${manual ? 'Supposed' : 'Claimed'} (step ${n.step})</text>` : `<text class="${rc}" y="${y1}">\u2713 Rejected${T.closed ? '' : ` (step ${n.step})`}</text>`;
       else if (T.closed) { const p = parseP(n.p); extra += `<text class="ncap" y="${y1}">${ctRunning ? 'testing\u2026' : '\u2715 not rejected'}</text><text class="ncap" y="${y1 + 16}">p = ${fmtNum(p)}</text>`; }
       else if (!n.pending) {
         const p = parseP(n.p);
@@ -7855,7 +7922,9 @@ function renderCanvas() {
         if (!manual) {
           if (p == null || Number.isNaN(p)) extra += `<text class="ncap" y="${y1 + 16}">no p-value</text>`;
           else if (can) extra += `<text class="ncap ok" y="${y1 + 16}">p = ${fmtNum(p)} \u2713 ${pl ? 'can claim' : 'can reject'}</text>`;
-          else extra += `<text class="ncap" y="${y1 + 16}">p = ${fmtNum(p)}, ${pl ? 'above its share' : 'above level'}</text>`;
+          /* a question with no share (1.4.37): "no share yet" while the test runs, "no share" once it has finished; up to
+             1.4.36 it read "above its share" */
+          else extra += `<text class="ncap" y="${y1 + 16}">p = ${fmtNum(p)}, ${pl ? (lvl === 0 ? (T.done ? 'no share' : 'no share yet') : 'above its share') : 'above level'}</text>`;
         }
       }
     }
@@ -8073,15 +8142,24 @@ function entangledSection() {
     <p class="small muted">Join and extract subgraph work on ordinary graphs only.</p>` : ''}`, `${n} components, c = ${G.ent.c.map(v => fmt(v)).join(', ')}`);
 }
 
+/* 1.4.37 (C4): in the clinician view, once the step-by-step test has claimed (or supposed) a question and another is
+   still open, a line under the drawing says the arrows show the plan now, not the starting plan */
+function arrowsNowLine() {
+  if (!plain || mode !== 'test' || !T || T.closed || !isBonf() || !T.order.length || !T.st.ids.length || !graphHasArrows(G)) return '';
+  const labs = T.order.map(id => { const n = nodeById(id); return n ? n.label : '?'; }), many = labs.length > 1;
+  const t = manual ? `The arrows show the plan now, supposing ${joinWords(labs)} ${many ? 'succeed' : 'succeeds'}.` : `The arrows show the plan now, after ${joinWords(labs)} ${many ? 'were' : 'was'} claimed.`;
+  return `<div class="msg" data-note="arrows-now"><span class="ic" aria-hidden="true"></span><span class="txt-part">${esc(t)}</span></div>`;
+}
 function renderStatus() {
   const el = $('statusBar');
   statusFixes = [];
   if (!G.nodes.length) { el.innerHTML = '<div class="msg"><span class="muted">No hypotheses yet.</span></div>'; return; }
+  const nowLine = arrowsNowLine();
   const ordered = V.filter(m => m.level === 'error').concat(V.filter(m => m.level === 'warn'));
   if (!ordered.length) {
     const ex = isAlphaExhaustive(G);
     /* the clinician view (1.3.5): the same three cases in everyday words; the errors and warnings below keep theirs */
-    if (plain) { el.innerHTML = `<div class="msg ok"><span class="ic" aria-hidden="true">✓</span><span class="txt-part"><b>The drawing is complete.</b> ${ex === true ? `The whole ${pctWords(G.alpha)} allowance is in play, and every share is handed on when a question succeeds.` : ex === false ? 'Part of the allowance can be lost: some questions hand their shares only to each other, so what they hold is lost once they have all succeeded.' : 'The shares add up to the whole allowance.'}</span></div>`; return; }
+    if (plain) { el.innerHTML = `<div class="msg ok"><span class="ic" aria-hidden="true">✓</span><span class="txt-part"><b>The drawing is complete.</b> ${ex === true ? `The whole ${pctWords(G.alpha)} allowance is in play, and every share is handed on when a question succeeds.` : ex === false ? 'Part of the allowance can be lost: some questions hand their shares only to each other, so what they hold is lost once they have all succeeded.' : 'The shares add up to the whole allowance.'}</span></div>` + nowLine; return; }
     el.innerHTML = `<div class="msg ok"><span class="ic" aria-hidden="true">✓</span><span class="txt-part"><b>Valid graph.</b> ${ex === true ? 'Every intersection hypothesis has weights summing to 1, so the procedure is alpha-exhaustive.' : ex === false ? 'The initial weights and rows of G sum to 1, but some intersection hypotheses have weights summing to less than 1, so the procedure is not alpha-exhaustive. This happens when some hypotheses pass level only among themselves: once all of that group is removed, the level it received cannot return to the other hypotheses. Examples are the secondary pair in truncated Holm, which pass their whole level to each other, and a secondary family that passes level only within itself.' : 'The weights and every row of G sum to 1, which makes the procedure alpha-exhaustive unless some hypotheses pass level only among themselves (such as two that exchange their whole level).'}</span></div>`;
     return;
   }
@@ -8089,7 +8167,7 @@ function renderStatus() {
     let fix = '';
     if (m.fix && mode === 'design') { statusFixes.push(m.fix); fix = `<button class="btn small fix" data-fix="${statusFixes.length - 1}">${esc(m.fix.label)}</button>`; }
     return `<div class="msg ${m.level}"><span class="ic" aria-hidden="true">${m.level === 'error' ? '✕' : '!'}</span><span class="txt-part"><b>${m.level === 'error' ? 'Error' : 'Warning'}:</b> ${esc(m.text)}</span>${fix}</div>`;
-  }).join('');
+  }).join('') + nowLine;
 }
 
 /* ---------- panels ---------- */
@@ -8682,8 +8760,12 @@ async function doReject(id, info, fast, fromRedo) {
     text = `Rejected ${n.label}${info.how === 'click' ? ' (your choice)' : ''}: p = ${fmtNum(info.p)} ≤ ${fmt(wj)} × ${fmtNum(G.alpha)} = ${fmtNum(info.level)}.`;
   }
   const now = after.ids.length ? 'Weights now: ' + after.ids.map(l => `${nodeById(l).label} ${fmt(after.w.get(l))} (level ${fmtNum(Q.toNum(after.w.get(l)) * G.alpha)})`).join(', ') + '.' : '';
+  /* 1.4.37 (C4): the questions claimed before this one, when they had redrawn its arrows (Bretz et al., 2009,
+     Algorithm 1 step 3, p. 591), for the clinician view's step text */
+  const earlier = T.order.slice(0, -1);
+  const redrawn = earlier.length && arrowsRedrawn(stateFromGraph(G), before, id) ? earlier.map(x => nodeById(x).label) : null;
   T.log.push({ text, gave: gave.length ? 'Passed on: ' + gave.join(', ') + '.' : (Q.isZero(wj) ? '' : 'No outgoing arrows, so its weight is not passed on.'), now,
-    data: { label: n.label, p: info.p, level: lvl, manual: !!info.manual, wj, gave: flows.map(f => [nodeById(f.to).label, f.total]), now: after.ids.map(l => [nodeById(l).label, Q.toNum(after.w.get(l)) * G.alpha]) } });
+    data: { label: n.label, p: info.p, level: lvl, manual: !!info.manual, wj, gave: flows.map(f => [nodeById(f.to).label, f.total]), now: after.ids.map(l => [nodeById(l).label, Q.toNum(after.w.get(l)) * G.alpha]), ...(redrawn ? { redrawn } : {}) } });
   if (!T.st.ids.length) { T.done = true; T.log.push({ stop: true, text: 'Stopped: every hypothesis is rejected.' }); recordOrderRun(); }
   else if (!manual && !rejectableIds(T.st, pOf, G.alpha).length) { T.done = true; T.log.push({ stop: true, text: stopText() }); recordOrderRun(); }
   animating = false;
@@ -8901,6 +8983,18 @@ function plainSection() {
         if (manual) return `${n.label} has a share of ${pctWords(lvl)}.`;
         if (p == null || Number.isNaN(p)) return `${n.label} has a share of ${pctWords(lvl)}; no p-value has been entered for it.`;
         if (isRejectable(T.st, id, pOf, G.alpha)) return `${n.label} can be claimed now: its p-value ${fmtNum(p)} is within its share of ${pctWords(lvl)}.`;
+        /* once the test has finished, say what happened, in the past (1.4.37); up to 1.4.36 it still said "cannot be
+           claimed yet" and "It could be claimed if" */
+        if (T.done) {
+          let t = lvl === 0 ? `${n.label} is not claimed: it had no share, so no p-value could be enough.` : `${n.label} is not claimed: its p-value ${fmtNum(p)} is bigger than its share of ${pctWords(lvl)}.`;
+          if (open.length <= 11) {
+            const r = whatWouldItTake(T.st, id, pOf, G.alpha, 10);
+            const who = r.minimal && r.minimal.length ? joinWords(r.minimal[0].set.map(j => nodeById(j).label)) : '';
+            if (!r.tooMany && who) t += lvl === 0 ? ` It would have needed ${who} to succeed first.` : ` It would have needed ${who} to succeed first, which would have raised its share to ${pctWords(r.minimal[0].level)}.`;
+            else if (!r.tooMany && r.minimal && (lvl === 0 || r.best.set.length)) t += ' No other successes could have raised its share enough.';
+          }
+          return t;
+        }
         let t = lvl === 0 ? `${n.label} has no share yet, so it cannot be claimed whatever its p-value (${fmtNum(p)}).` : `${n.label} cannot be claimed yet: its p-value ${fmtNum(p)} is bigger than its share of ${pctWords(lvl)}.`;
         if (open.length <= 11) {
           const r = whatWouldItTake(T.st, id, pOf, G.alpha, 10);
@@ -8919,7 +9013,10 @@ function plainSection() {
   }
   return `<div class="plain">${body}</div>`;
 }
-function witActive() { return !!wit && wit.sig === testSig() && wit.step === (T ? T.step : -1); }
+/* The highlight belongs to the test it was shown in (1.4.37). What if, Use p-values, Reset, Run again and an edited
+   p-value each start a new test, so an old highlight never comes back when a new test reaches the same step. Up to
+   1.4.36 only the step number and the signature were compared, so it came back with a level that no longer applied. */
+function witActive() { return !!wit && wit.test === T && wit.sig === testSig() && wit.step === (T ? T.step : -1); }
 function witSection() {
   const st = (mode === 'test' && T) ? T.st : stateFromGraph(G);
   if (!st.ids.length || hasErrors()) return '';
@@ -8939,6 +9036,10 @@ function witSection() {
     : `<p class="small">With ${m} hypotheses still open there are too many combinations to check (more than 8,000 per hypothesis). This view works for up to 14 open hypotheses.</p>`));
   if (m - 1 > 10 && !witForce) return det('det-wit', 'What would it take?', intro + `<p class="small">With ${m} ${pl ? 'questions' : 'hypotheses'} still open there are ${(2 ** (m - 1)).toLocaleString('en-GB')} sets to check for each one, which may take a few seconds.</p><div class="row-actions"><button class="btn small" data-action="wit-force">Work it out anyway</button></div>`);
   const final = manual ? null : new Set(runProcedure(st, pOf, G.alpha).order);
+  /* the test has finished (1.4.37): the clinician view's cards say "Not claimed" and "could have been", not "yet" */
+  const fin = !manual && mode === 'test' && !!T && T.done;
+  /* the count beside the heading (1.4.37, C9): "3 not claimed yet", or "3 not claimed" once the test has finished, in the
+     clinician view; "3 open" in the other */
   const succeed = set => (set.length > 1 ? 'succeed' : 'succeeds');
   const cards = st.ids.map(id => {
     const r = whatWouldItTake(st, id, whatIf ? () => null : pOf, G.alpha, 13);
@@ -8965,13 +9066,18 @@ function witSection() {
       const items = shown.map(x => {
         const blocked = final ? x.set.filter(j => !final.has(j)) : [];
         let note = '';
-        if (final) note = pl ? (blocked.length ? `<span class="muted">but ${list(blocked)} ${blocked.length > 1 ? 'do' : 'does'} not succeed with these p-values</span>` : '<span class="ok-text">✓ This happens with these p-values</span>')
-          : blocked.length ? `<span class="muted">but ${list(blocked)} ${blocked.length > 1 ? 'are' : 'is'} not rejected with these p-values</span>` : '<span class="ok-text">✓ possible with these p-values</span>';
+        /* the note is a sentence of its own (1.4.37); up to 1.4.36 it ran on from "which is enough." as "but H1 does not
+           succeed with these p-values" */
+        if (final) note = pl ? (blocked.length ? `<span class="muted">With these p-values ${list(blocked)} ${blocked.length > 1 ? 'do' : 'does'} not succeed.</span>` : '<span class="ok-text">✓ This happens with these p-values</span>')
+          : blocked.length ? `<span class="muted">With these p-values ${list(blocked)} ${blocked.length > 1 ? 'are' : 'is'} not rejected.</span>` : '<span class="ok-text">✓ possible with these p-values</span>';
         return pl ? `<li>${list(x.set)} ${succeed(x.set)} first. Its share then becomes <b>${pc(x.level)}</b>, which is enough. ${note} ${showBtn(x.set, 'Show', x.level)}</li>`
           : `<li>If ${list(x.set)} ${x.set.length > 1 ? 'are' : 'is'} rejected, its level becomes <b>${fmtNum(x.level)}</b>, so p = ${fmtNum(p)} is enough. ${note} ${showBtn(x.set, 'Show', x.level)}</li>`;
       }).join('');
       const more = r.minimal.length - 6;
-      body = pl ? `<p class="small">Cannot be claimed yet: its p-value ${fmtNum(p)} is bigger than its share of ${pc(r.now.level)}. It could be claimed if:</p><ul class="tips">${items}</ul>${more > 0 ? `<p class="small muted">and ${more} more way${more > 1 ? 's' : ''}.</p>` : ''}`
+      const head = !fin ? `Cannot be claimed yet: its p-value ${fmtNum(p)} is bigger than its share of ${pc(r.now.level)}. It could be claimed if:`
+        : r.now.level === 0 ? 'Not claimed: it had no share, so no p-value could be enough. It could have been claimed if:'
+        : `Not claimed: its p-value ${fmtNum(p)} is bigger than its share of ${pc(r.now.level)}. It could have been claimed if:`;
+      body = pl ? `<p class="small">${head}</p><ul class="tips">${items}</ul>${more > 0 ? `<p class="small muted">and ${more} more way${more > 1 ? 's' : ''}.</p>` : ''}`
         : `<p class="small">Not rejectable yet: p = ${fmtNum(p)} is above its level ${fmtNum(r.now.level)}. It becomes rejectable if:</p><ul class="tips">${items}</ul>${r.minimal.length > 6 ? `<p class="small muted">and ${r.minimal.length - 6} more set${r.minimal.length - 6 > 1 ? 's' : ''}.</p>` : ''}`;
       if (final) body += pl ? (final.has(id) ? `<p class="small ok-text">✓ With these p-values this does happen: ${lab(id)} is claimed.</p>` : `<p class="small err-text">✕ With these p-values none of these happens, so ${lab(id)} is not claimed.</p>`)
         : final.has(id) ? `<p class="small ok-text">✓ With these p-values this does happen: ${lab(id)} ends up rejected.</p>` : `<p class="small err-text">✕ With these p-values none of these sets is fully rejected, so ${lab(id)} stays unrejected.</p>`;
@@ -8983,7 +9089,7 @@ function witSection() {
     return `<div class="wit-card"><p><b>${lab(id)}</b> <span class="small muted">${nowTxt}</span></p>${body}${hasP && !isRejectable(st, id, pOf, G.alpha) && r.minimal.length && r.best.set.length ? `<p class="small muted">${bestTxt}</p>` : ''}</div>`;
   }).join('');
   const hide = witActive() ? '<div class="row-actions"><button class="btn small" data-action="wit-hide">Clear highlight</button></div>' : '';
-  return det('det-wit', 'What would it take?', intro + hide + cards + (mode !== 'test' ? (pl ? '<p class="small muted">Shown for the start of the trial. Once testing starts, it follows each step.</p>' : '<p class="small muted">Shown for the initial graph. In Test mode it follows the current step.</p>') : ''), `${m} open`);
+  return det('det-wit', 'What would it take?', intro + hide + cards + (mode !== 'test' ? (pl ? '<p class="small muted">Shown for the start of the trial. Once testing starts, it follows each step.</p>' : '<p class="small muted">Shown for the initial graph. In Test mode it follows the current step.</p>') : ''), pl ? `${m} not claimed${fin ? '' : ' yet'}` : `${m} open`);
 }
 function renderTestPanel() {
   const el = $('tab-test');
@@ -8994,7 +9100,8 @@ function renderTestPanel() {
     const pl = plainWords();
     let h = `<div class="row-actions" style="justify-content:space-between;align-items:center"><h2>Test the graph</h2></div>`;
     if (plain) h += plainSection();
-    if (!inTest) h += pl ? `<p class="small muted">Enter a p-value for each question, then press Run test, or step through it yourself. The trial's allowance is ${pctWords(G.alpha)}.</p>`
+    /* 1.4.37 (C7): name the kind of p-value, as the toolbar's drop-down sets it */
+    if (!inTest) h += pl ? `<p class="small muted" data-note="which-p">Enter ${G.sided === 'two' ? 'both-direction' : 'one-direction'} p-values for each question, as set at the top, then press Run test, or step through it yourself. The trial's allowance is ${pctWords(G.alpha)}.</p>`
       : `<p class="small muted">Enter a p-value for each hypothesis, then run the test at &alpha; = ${fmtNum(G.alpha)}${isBonf() ? ', or step through it yourself' : ''}.</p>`;
     if (!isBonf() && plain) h += `<p class="small muted">Test: ${TEST_TYPES[testType()]}. Untick Plain language to change it.</p>`;
     if (!isBonf() && !(inTest && manual)) h += closedWarnings();
@@ -9012,7 +9119,7 @@ function renderTestPanel() {
       let w = n.w, status = '';
       if (inTest) {
         const r = T.rejected.get(n.id);
-        if (r) { w = r.w; status = pl ? `<span class="status-cell rej">✓ Claimed (step ${r.step})</span>` : `<span class="status-cell rej">✓ Rejected${T.closed ? '' : ` (${r.step})`}</span>`; }
+        if (r) { w = r.w; status = pl ? `<span class="status-cell rej">✓ ${manual ? 'Supposed' : 'Claimed'} (step ${r.step})</span>` : `<span class="status-cell rej">✓ Rejected${T.closed ? '' : ` (${r.step})`}</span>`; }
         else if (T.closed) { status = ctRunning ? '<span class="muted">…</span>' : '<span class="status-cell">✕ Not rejected</span>'; }
         else {
           w = T.st.w.get(n.id) || Q.ZERO;
@@ -9057,7 +9164,7 @@ function renderTestPanel() {
         const rej = G.nodes.filter(n => T.rejected.has(n.id)), not = G.nodes.filter(n => !T.rejected.has(n.id));
         h += pl ? `<div class="result-card" role="status"><b>Result (allowance ${pctWords(G.alpha)})</b>
           <span class="r-ok">✓ Claimed as successes: ${rej.length ? rej.map(n => esc(n.label)).join(', ') : 'none'}</span>
-          <span class="r-no">✕ Not claimed: ${not.length ? not.map(n => esc(n.label)).join(', ') : 'none'}</span></div>`
+          <span class="r-no">✕ Not claimed: ${not.length ? not.map(n => esc(n.label)).join(', ') : 'none'}</span></div>${not.length ? '<p class="small muted" data-note="not-claimed">Not claimed means this plan cannot count it as a success with these results. It does not show that the treatment has no effect.</p>' : ''}`
           : `<div class="result-card" role="status"><b>Result at &alpha; = ${fmtNum(G.alpha)}</b>
           <span class="r-ok">✓ Rejected: ${rej.length ? rej.map(n => esc(n.label)).join(', ') : 'none'}</span>
           <span class="r-no">✕ Not rejected: ${not.length ? not.map(n => esc(n.label)).join(', ') : 'none'}</span></div>`;
@@ -10426,6 +10533,8 @@ function updateToolbar() {
   /* the percentage after the box, from 1440 pixels wide (CSS); hidden with Plain language off (1.3.5) */
   $('alphaPct').textContent = pl ? `= ${pctWords(G.alpha)}` : ''; $('alphaPct').hidden = !pl;
   a.setAttribute('aria-label', pl ? "The trial's allowance, as a decimal" : 'Significance level alpha');
+  /* 1.4.37 (C8): the spoken name follows the words on the drop-down's options */
+  if (sd) sd.setAttribute('aria-label', pl ? 'Are the p-values for one direction or both directions?' : 'Are the p-values one-sided or two-sided');
   if (sd) { sd.options[0].textContent = pl ? 'one direction' : 'one-sided p'; sd.options[1].textContent = pl ? 'both directions' : 'two-sided p'; sd.title = pl ? 'Whether the p-values you enter test for an effect in one direction (one-sided) or in both directions (two-sided).' : 'Whether the p-values you enter are one-sided or two-sided. The parametric test needs one-sided p-values; the SAP text says which you chose.'; }
 }
 /* Template picker entries marked data-adv are for the statistician. They are taken out of the select in the clinician view
@@ -11212,7 +11321,7 @@ $('tab-test').addEventListener('click', e => {
   else if (act === 'mode-p') setWhatIf(false);
   else if (act === 'mode-whatif') setWhatIf(true);
   else if (act === 'reset') { T = newTest(); renderAll(); }
-  else if (act === 'wit-show') { wit = { target: b.dataset.target, set: b.dataset.set ? b.dataset.set.split(',') : [], level: +b.dataset.level, step: T ? T.step : -1, sig: testSig() }; renderCanvas(); renderTestPanel(); }
+  else if (act === 'wit-show') { wit = { target: b.dataset.target, set: b.dataset.set ? b.dataset.set.split(',') : [], level: +b.dataset.level, step: T ? T.step : -1, sig: testSig(), test: T }; renderCanvas(); renderTestPanel(); }
   else if (act === 'wit-hide') { wit = null; renderCanvas(); renderTestPanel(); }
   else if (act === 'wit-force') { witForce = true; renderTestPanel(); }
   else if (act === 'show-sums') { const d = $('det-sums'); if (d) { d.open = true; openDetails.add('det-sums'); d.scrollIntoView({ block: 'nearest', behavior: reduced() ? 'auto' : 'smooth' }); } }
