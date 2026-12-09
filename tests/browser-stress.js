@@ -5556,6 +5556,422 @@ async function step(name, fn) {
     if (out) return out;
   });
 
+  await step('A "What would it take?" highlight stays with its own test (1.4.37): with H1 0.03, H2 0.009, H3 0.004 and H4 0.02, Run test and "Show" under H3 put the highlight on the drawing. After What if and "If it succeeds" on H1, after Reset and Run test, and after a p-value edited and put back and Run test, the old highlight does not come back, with Plain language ticked and unticked; up to 1.4.36 it came back with a level that no longer applied', async () => {
+    let out = '';
+    const errs = [];
+    for (const plain of [true, false]) {
+      const ctx = await b.newContext({ viewport: { width: 1400, height: 900 } });
+      ctx.setDefaultTimeout(8000);
+      try {
+        const p2 = await ctx.newPage();
+        p2.on('pageerror', e => errs.push(e.message));
+        await p2.goto(FILE); await p2.waitForTimeout(500);
+        if (plain) { await p2.check('#plainToggle'); await p2.waitForTimeout(200); }
+        const tag = plain ? 'Plain language ticked: ' : 'Plain language unticked: ';
+        const ids = await p2.evaluate(() => G.nodes.map(n => n.id));
+        await p2.click('#tabbtn-test'); await p2.waitForTimeout(150);
+        for (const [i, v] of [[0, '0.03'], [1, '0.009'], [2, '0.004'], [3, '0.02']]) { await p2.fill('#tp-' + ids[i], v); await p2.press('#tp-' + ids[i], 'Enter'); await p2.waitForTimeout(120); }
+        const settle = async done => { for (let w = 0; w < 150 && await p2.evaluate(d => animating || !!(T && T.running) || (d && !(T && T.done)), done); w++) await p2.waitForTimeout(100); await p2.waitForTimeout(150); };
+        const runTest = async () => { await p2.locator('#tab-test [data-action="run"]').first().click(); await settle(true); };
+        /* the highlight: the dotted ring on H3 and the "share would be" or "level would be" line under it */
+        const shown = () => p2.evaluate(id => ({ ring: !!document.querySelector(`#world [data-node="${id}"].wit-target`), label: /would be/.test(document.getElementById('world').textContent) }), ids[2]);
+        const show = async () => {
+          const d = p2.locator('#det-wit'); if (!(await d.evaluate(x => x.open))) { await d.locator('summary').click(); await p2.waitForTimeout(150); }
+          await p2.locator(`#det-wit [data-action="wit-show"][data-target="${ids[2]}"]`).first().click(); await p2.waitForTimeout(200);
+        };
+        await runTest(); await show();
+        const s0 = await shown();
+        if (!s0.ring || !s0.label) out += `${tag}"Show" under H3 did not put the highlight on the drawing (${JSON.stringify(s0)}). `;
+        /* What if, then "If it succeeds" on H1 (the new test reaches step 1, the step the highlight was shown at) */
+        await p2.click('[data-action="mode-whatif"]'); await p2.waitForTimeout(200);
+        await p2.click(`#tab-test [data-action="reject"][data-id="${ids[0]}"]`); await settle(false);
+        const s1 = await shown();
+        if (s1.ring || s1.label) out += `${tag}after What if and "If it succeeds" on H1 the old highlight came back (${JSON.stringify(s1)}). `;
+        /* Use p-values, Run test and Show again, then Reset and Run test */
+        await p2.click('[data-action="mode-p"]'); await p2.waitForTimeout(200);
+        await runTest(); await show();
+        if (!(await shown()).label) out += `${tag}the second "Show" put nothing on the drawing. `;
+        await p2.click('#tab-test [data-action="reset"]'); await p2.waitForTimeout(200);
+        await runTest();
+        const s2 = await shown();
+        if (s2.ring || s2.label) out += `${tag}after Reset and Run test the old highlight came back (${JSON.stringify(s2)}). `;
+        /* Show again, then a p-value edited and put back, and Run test */
+        await show();
+        if (!(await shown()).label) out += `${tag}the third "Show" put nothing on the drawing. `;
+        await p2.fill('#tp-' + ids[3], '0.021'); await p2.press('#tp-' + ids[3], 'Enter'); await p2.waitForTimeout(200);
+        await p2.fill('#tp-' + ids[3], '0.02'); await p2.press('#tp-' + ids[3], 'Enter'); await p2.waitForTimeout(200);
+        await runTest();
+        const s3 = await shown();
+        if (s3.ring || s3.label) out += `${tag}after a p-value was edited and put back, and Run test, the old highlight came back (${JSON.stringify(s3)}). `;
+      } finally { await ctx.close(); }
+    }
+    if (errs.length) out += `page errors ${JSON.stringify([...new Set(errs)].slice(0, 2))}. `;
+    if (out) return out;
+  });
+
+  await step('Once the test has finished, the clinician view says "not claimed" (1.4.37): with Plain language ticked, "Where things stand" and "What would it take?" no longer say "cannot be claimed yet" or "It could be claimed if" after Run test (Task 2 and Task 3 values), and a question with no share reads "no share yet" under its circle while the test runs and "no share" once it has finished. While the test runs the panel words are as before, and with Plain language unticked nothing changes', async () => {
+    let out = '';
+    const errs = [];
+    const run = async (plain, pv) => {
+      const ctx = await b.newContext({ viewport: { width: 1400, height: 900 } });
+      ctx.setDefaultTimeout(8000);
+      try {
+        const p2 = await ctx.newPage();
+        p2.on('pageerror', e => errs.push(e.message));
+        await p2.goto(FILE); await p2.waitForTimeout(500);
+        if (plain) { await p2.check('#plainToggle'); await p2.waitForTimeout(200); }
+        const ids = await p2.evaluate(() => G.nodes.map(n => n.id));
+        await p2.click('#tabbtn-test'); await p2.waitForTimeout(150);
+        for (let i = 0; i < 4; i++) { await p2.fill('#tp-' + ids[i], pv[i]); await p2.press('#tp-' + ids[i], 'Enter'); await p2.waitForTimeout(100); }
+        const grab = () => p2.evaluate(() => ({
+          stand: [...document.querySelectorAll('#tab-test .plain ul.tips li')].map(l => l.textContent),
+          heads: [...document.querySelectorAll('#det-wit .wit-card')].map(c => { const q = c.querySelectorAll('p')[1]; return q ? q.textContent : ''; }),
+          caps: G.nodes.map(n => [...document.querySelectorAll(`#world [data-node="${n.id}"] .ncap`)].map(t => t.textContent).join(' | ')),
+          text: document.getElementById('tab-test').innerText
+        }));
+        await p2.locator('#tab-test [data-action="enter-test"]').first().click(); await p2.waitForTimeout(300);
+        const running = await grab();
+        await p2.locator('#tab-test [data-action="run"]').first().click();
+        for (let w = 0; w < 150 && await p2.evaluate(() => animating || !(T && T.done)); w++) await p2.waitForTimeout(100);
+        await p2.waitForTimeout(200);
+        return { running, done: await grab() };
+      } finally { await ctx.close(); }
+    };
+    /* Task 2, Plain language ticked */
+    const a = await run(true, ['0.004', '0.009', '0.011', '0.03']);
+    if (a.running.caps[2] !== 'share 0% | p = 0.011, no share yet') out += `Task 2 while running: under H3 ${JSON.stringify(a.running.caps[2])}. `;
+    if (!a.running.stand.some(l => l.startsWith('H3 has no share yet, so it cannot be claimed whatever its p-value (0.011).'))) out += `Task 2 while running: "Where things stand" changed: ${JSON.stringify(a.running.stand)}. `;
+    if (JSON.stringify(a.done.stand) !== JSON.stringify(['H4 is not claimed: its p-value 0.03 is bigger than its share of 2.5%.'])) out += `Task 2 finished: "Where things stand" reads ${JSON.stringify(a.done.stand)}. `;
+    if (a.done.caps[3] !== 'share 2.5% | p = 0.03, above its share') out += `Task 2 finished: under H4 ${JSON.stringify(a.done.caps[3])}. `;
+    /* Task 3, Plain language ticked */
+    const c = await run(true, ['0.03', '0.009', '0.004', '0.02']);
+    const want3 = ['H1 is not claimed: its p-value 0.03 is bigger than its share of 1.875%. No other successes could have raised its share enough.',
+      'H3 is not claimed: it had no share, so no p-value could be enough. It would have needed H1 to succeed first.',
+      'H4 is not claimed: its p-value 0.02 is bigger than its share of 0.625%. It would have needed H1 and H3 to succeed first, which would have raised its share to 2.5%.'];
+    if (JSON.stringify(c.done.stand) !== JSON.stringify(want3)) out += `Task 3 finished: "Where things stand" reads ${JSON.stringify(c.done.stand)}. `;
+    if (!c.done.heads.includes('Not claimed: it had no share, so no p-value could be enough. It could have been claimed if:')) out += `Task 3 finished: no "Not claimed" card for H3 in "What would it take?" (${JSON.stringify(c.done.heads)}). `;
+    if (!c.done.heads.includes('Not claimed: its p-value 0.02 is bigger than its share of 0.625%. It could have been claimed if:')) out += `Task 3 finished: no "Not claimed" card for H4. `;
+    if (/cannot be claimed yet|It could be claimed if/i.test(c.done.text)) out += 'Task 3 finished: the Test tab still says "cannot be claimed yet" or "It could be claimed if". ';
+    if (c.done.caps[2] !== 'share 0% | p = 0.004, no share') out += `Task 3 finished: under H3 ${JSON.stringify(c.done.caps[2])}. `;
+    if (!c.running.heads.some(h => h.startsWith('Cannot be claimed yet: its p-value 0.004'))) out += `Task 3 while running: the H3 card changed (${JSON.stringify(c.running.heads)}). `;
+    /* Task 3, Plain language unticked: as before */
+    const d = await run(false, ['0.03', '0.009', '0.004', '0.02']);
+    if (d.done.caps[2] !== 'level 0 | p = 0.004, above level') out += `Plain language unticked: under H3 ${JSON.stringify(d.done.caps[2])}. `;
+    if (!d.done.heads.some(h => h.startsWith('Not rejectable yet: p = 0.004 is above its level 0. It becomes rejectable if:'))) out += `Plain language unticked: the H3 card changed (${JSON.stringify(d.done.heads)}). `;
+    if (errs.length) out += `page errors ${JSON.stringify([...new Set(errs)].slice(0, 2))}. `;
+    if (out) return out;
+  });
+
+  await step('"Not claimed" explained, and the "but" note as a sentence (1.4.37): with Plain language ticked and Task 3 values, a line under the Result says that Not claimed does not show the treatment has no effect, and each way in "What would it take?" ends "which is enough. With these p-values H1 does not succeed."; with Plain language unticked it ends "so p = 0.004 is enough. With these p-values H1 is not rejected." and there is no such line; with every question claimed the line is not shown', async () => {
+    let out = '';
+    const errs = [];
+    const run = async (plain, pv) => {
+      const ctx = await b.newContext({ viewport: { width: 1400, height: 900 } });
+      ctx.setDefaultTimeout(8000);
+      try {
+        const p2 = await ctx.newPage();
+        p2.on('pageerror', e => errs.push(e.message));
+        await p2.goto(FILE); await p2.waitForTimeout(500);
+        if (plain) { await p2.check('#plainToggle'); await p2.waitForTimeout(200); }
+        const ids = await p2.evaluate(() => G.nodes.map(n => n.id));
+        await p2.click('#tabbtn-test'); await p2.waitForTimeout(150);
+        for (let i = 0; i < 4; i++) { await p2.fill('#tp-' + ids[i], pv[i]); await p2.press('#tp-' + ids[i], 'Enter'); await p2.waitForTimeout(100); }
+        await p2.locator('#tab-test [data-action="run"]').first().click();
+        for (let w = 0; w < 150 && await p2.evaluate(() => animating || !(T && T.done)); w++) await p2.waitForTimeout(100);
+        await p2.waitForTimeout(200);
+        return await p2.evaluate(() => {
+          const card = document.querySelector('#tab-test .result-card'), next = card && card.nextElementSibling;
+          return { items: [...document.querySelectorAll('#det-wit .wit-card li')].map(l => l.textContent.replace(/\s+/g, ' ').trim()),
+            note: next && next.dataset.note === 'not-claimed' ? next.textContent : null, notes: document.querySelectorAll('#tab-test [data-note="not-claimed"]').length };
+        });
+      } finally { await ctx.close(); }
+    };
+    const a = await run(true, ['0.03', '0.009', '0.004', '0.02']);
+    if (a.note !== 'Not claimed means this plan cannot count it as a success with these results. It does not show that the treatment has no effect.') out += `Plain language ticked: the line under the Result is ${JSON.stringify(a.note)}. `;
+    if (!a.items.includes('H1 succeeds first. Its share then becomes 1.25%, which is enough. With these p-values H1 does not succeed. Show')) out += `Plain language ticked: the ways in "What would it take?" read ${JSON.stringify(a.items)}. `;
+    if (a.items.some(t => /\bbut\b/.test(t))) out += 'Plain language ticked: a way still has "but". ';
+    const c = await run(false, ['0.03', '0.009', '0.004', '0.02']);
+    if (!c.items.includes('If H1 is rejected, its level becomes 0.0125, so p = 0.004 is enough. With these p-values H1 is not rejected. Show')) out += `Plain language unticked: the ways read ${JSON.stringify(c.items)}. `;
+    if (c.items.some(t => /\bbut\b/.test(t))) out += 'Plain language unticked: a way still has "but". ';
+    if (c.notes) out += 'Plain language unticked: the line about Not claimed is shown. ';
+    const d = await run(true, ['0.001', '0.001', '0.001', '0.001']);
+    if (d.notes) out += 'Every question claimed: the line about Not claimed is shown. ';
+    if (errs.length) out += `page errors ${JSON.stringify([...new Set(errs)].slice(0, 2))}. `;
+    if (out) return out;
+  });
+
+  await step('Where a share goes once a question has been claimed (1.4.37): with Plain language ticked and Task 2 values (0.004, 0.009, 0.011, 0.03), the plain-language text says the arrows are redrawn once a question is claimed, after the starting rules; after Run test the H2 and H3 steps say the arrows had been redrawn and the H1 step does not; the bar under the drawing says the arrows show the plan now, after H1, H2 and H3 were claimed. In What if, the step text and that line say "supposed" and "supposing". With Plain language unticked, or with a Simes closed test, none of this appears', async () => {
+    let out = '';
+    const errs = [];
+    const run = async (plain, opts) => {
+      const ctx = await b.newContext({ viewport: { width: 1400, height: 900 } });
+      ctx.setDefaultTimeout(8000);
+      try {
+        const p2 = await ctx.newPage();
+        p2.on('pageerror', e => errs.push(e.message));
+        await p2.goto(FILE); await p2.waitForTimeout(500);
+        if (plain) { await p2.check('#plainToggle'); await p2.waitForTimeout(200); }
+        const ids = await p2.evaluate(() => G.nodes.map(n => n.id));
+        await p2.click('#tabbtn-test'); await p2.waitForTimeout(150);
+        /* the test type control sits in a panel the clinician view folds away: set it as its change handler does */
+        if (opts.simes) { await p2.evaluate(() => { checkpoint(); G.test.type = 'simes'; CT = null; afterChange(); }); await p2.waitForTimeout(200); }
+        const pv = ['0.004', '0.009', '0.011', '0.03'];
+        for (let i = 0; i < 4; i++) { await p2.fill('#tp-' + ids[i], pv[i]); await p2.press('#tp-' + ids[i], 'Enter'); await p2.waitForTimeout(100); }
+        const grab = () => p2.evaluate(() => ({
+          paras: [...document.querySelectorAll('#tab-test .plain > p')].map(x => x.textContent),
+          steps: [...document.querySelectorAll('#tab-test .plain ol.log li')].map(l => l.textContent),
+          now: [...document.querySelectorAll('#statusBar [data-note="arrows-now"]')].map(x => x.textContent),
+          text: document.getElementById('tab-test').innerText + '\n' + document.getElementById('statusBar').innerText
+        }));
+        await p2.locator('#tab-test [data-action="enter-test"]').first().click().catch(() => {}); await p2.waitForTimeout(300);
+        const before = await grab();
+        if (opts.whatIf) {
+          await p2.locator('[data-action="mode-whatif"]').first().click(); await p2.waitForTimeout(300);
+          for (const k of [0, 1]) { await p2.locator(`#world [data-node="${ids[k]}"]`).first().click(); for (let w = 0; w < 100 && await p2.evaluate(() => animating); w++) await p2.waitForTimeout(100); await p2.waitForTimeout(150); }
+        } else {
+          await p2.locator('#tab-test [data-action="run"]').first().click();
+          for (let w = 0; w < 300 && await p2.evaluate(() => animating || !(T && T.done)); w++) await p2.waitForTimeout(100);
+          await p2.waitForTimeout(200);
+        }
+        return { before, after: await grab() };
+      } finally { await ctx.close(); }
+    };
+    const SENT = 'Once a question is claimed, it leaves the plan and the arrows are redrawn. A share that would have gone to it goes on along its arrows instead. If part of that would come straight back, it is shared out over the other arrows, in proportion to what they already carry.';
+    /* Use p-values, Plain language ticked */
+    const a = await run(true, {});
+    const k = a.before.paras.indexOf(SENT);
+    if (k < 1 || !a.before.paras[k - 1].startsWith('When H4 succeeds')) out += `Plain language ticked: the redrawn sentence is missing or not after the starting rules (${JSON.stringify(a.before.paras.slice(0, 8))}). `;
+    if (a.before.now.length) out += `Before any claim: a line under the drawing (${JSON.stringify(a.before.now)}). `;
+    if (a.after.steps.length !== 3) out += `Task 2: ${a.after.steps.length} steps. `;
+    else {
+      if (/redrawn/.test(a.after.steps[0])) out += `H1 step mentions redrawn arrows: ${JSON.stringify(a.after.steps[0])}. `;
+      if (!a.after.steps[1].includes('Its share was handed on: H3 gained 0.625% and H4 gained 1.25%. H1 had already been claimed, so the arrows had been redrawn.')) out += `H2 step: ${JSON.stringify(a.after.steps[1])}. `;
+      if (!a.after.steps[2].includes('H1 and H2 had already been claimed, so the arrows had been redrawn.')) out += `H3 step: ${JSON.stringify(a.after.steps[2])}. `;
+    }
+    if (JSON.stringify(a.after.now) !== JSON.stringify(['The arrows show the plan now, after H1, H2 and H3 were claimed.'])) out += `Task 2 finished: the line under the drawing reads ${JSON.stringify(a.after.now)}. `;
+    /* What if, Plain language ticked: suppose H1, then H2 */
+    const c = await run(true, { whatIf: true });
+    if (c.after.steps.length !== 2 || !c.after.steps[1].includes('H1 was supposed to succeed first, so the arrows had been redrawn.')) out += `What if: steps ${JSON.stringify(c.after.steps)}. `;
+    if (JSON.stringify(c.after.now) !== JSON.stringify(['The arrows show the plan now, supposing H1 and H2 succeed.'])) out += `What if: the line under the drawing reads ${JSON.stringify(c.after.now)}. `;
+    /* Plain language unticked: none of it */
+    const d = await run(false, {});
+    if (/redrawn|show the plan now/.test(d.before.text + d.after.text)) out += 'Plain language unticked: the new wording appears. ';
+    /* Simes closed test, Plain language ticked: none of it */
+    const e = await run(true, { simes: true });
+    if (/redrawn|show the plan now/.test(e.before.text + e.after.text)) out += 'Simes closed test: the new wording appears. ';
+    if (errs.length) out += `page errors ${JSON.stringify([...new Set(errs)].slice(0, 2))}. `;
+    if (out) return out;
+  });
+
+  await step('Why the allowance is 2.5% (1.4.37): with Plain language ticked and "one direction" set, the Graph tab and the Test tab say, in a paragraph straight after the opening one, that regulators prefer half the allowance used for both directions, and that 2.5% in one direction matches 5% shared equally between both directions; at 0.05 the figures are 5% and 10%. With "both directions" set, or Plain language unticked, the line is not shown', async () => {
+    let out = '';
+    const errs = [];
+    const ctx = await b.newContext({ viewport: { width: 1400, height: 900 } });
+    ctx.setDefaultTimeout(8000);
+    try {
+      const p2 = await ctx.newPage();
+      p2.on('pageerror', e => errs.push(e.message));
+      await p2.goto(FILE); await p2.waitForTimeout(500);
+      const WHY = 'For p-values in one direction, regulators prefer half the allowance usually used for both directions.';
+      const openings = async () => {
+        const o = {};
+        /* the opening paragraph and the one after it */
+        const two = async sel => { const ps = await p2.locator(sel).allInnerTexts(); const k = ps.findIndex(t => t.startsWith('The trial asks')); return k < 0 ? ['', ''] : [ps[k], ps[k + 1] || '']; };
+        await p2.click('#tabbtn-graph'); await p2.waitForTimeout(150);
+        [o.graph, o.graphNext] = await two('#tab-graph .plain p');
+        await p2.click('#tabbtn-test'); await p2.waitForTimeout(150);
+        [o.test, o.testNext] = await two('#tab-test .plain p');
+        o.all = await p2.evaluate(() => document.body.innerText);
+        return o;
+      };
+      const setAlpha = async v => { await p2.fill('#alphaInput', v); await p2.press('#alphaInput', 'Tab'); await p2.waitForTimeout(200); };
+      await p2.check('#plainToggle'); await p2.waitForTimeout(200);
+      /* one direction, 2.5% */
+      let o = await openings();
+      for (const k of ['graph', 'test']) {
+        if (o[k + 'Next'] !== `${WHY} Here, 2.5% in one direction matches 5% shared equally between both directions.`) out += `${k} tab at 0.025, one direction: the paragraph after the opening reads "${o[k + 'Next']}". `;
+        if (/regulators prefer/.test(o[k]) || !/That allowance is (shared out|split)/.test(o[k])) out += `${k} tab at 0.025: the opening paragraph changed ("${o[k]}"). `;
+      }
+      /* one direction, 5% */
+      await setAlpha('0.05');
+      o = await openings();
+      for (const k of ['graph', 'test']) if (o[k + 'Next'] !== `${WHY} Here, 5% in one direction matches 10% shared equally between both directions.`) out += `${k} tab at 0.05, one direction: the paragraph after the opening reads "${o[k + 'Next']}". `;
+      /* both directions, 5% */
+      await p2.selectOption('#sidedSelect', 'two'); await p2.waitForTimeout(200);
+      o = await openings();
+      if (!/either direction/.test(o.test)) out += `0.05, both directions: the opening is not the both-directions sentence ("${o.test}"). `;
+      if (/regulators prefer|shared equally between both directions/.test(o.all)) out += '0.05, both directions: the line is shown. ';
+      /* one direction again, Plain language unticked */
+      await p2.selectOption('#sidedSelect', 'one'); await p2.waitForTimeout(200);
+      await p2.uncheck('#plainToggle'); await p2.waitForTimeout(200);
+      o = await openings();
+      if (/regulators prefer|shared equally between both directions/.test(o.all)) out += 'Plain language unticked: the line is shown. ';
+    } finally { await ctx.close(); }
+    if (errs.length) out += `page errors ${JSON.stringify([...new Set(errs)].slice(0, 2))}. `;
+    if (out) return out;
+  });
+
+  await step('Supposed successes in What if (1.4.37): with Plain language ticked and Task 2 values, What if "If it succeeds" on H1 shows "✓ Supposed (step 1)" under the circle and in the table, still green, and the circle\'s spoken name says "supposed"; Use p-values and Run test still show "✓ Claimed (step 1)"; with Plain language unticked What if still shows "✓ Rejected (step 1)"', async () => {
+    let out = '';
+    const errs = [];
+    const ctx = await b.newContext({ viewport: { width: 1400, height: 900 } });
+    ctx.setDefaultTimeout(8000);
+    try {
+      const p2 = await ctx.newPage();
+      p2.on('pageerror', e => errs.push(e.message));
+      await p2.goto(FILE); await p2.waitForTimeout(500);
+      let h1 = '';
+      const look = () => p2.evaluate(id => {
+        const g = document.querySelector(`#world [data-node="${id}"]`);
+        const row = [...document.querySelectorAll('#tab-test table tr')].find(tr => (tr.querySelector('th') || {}).textContent === G.nodes.find(n => n.id === id).label);
+        return { cap: g ? (g.querySelector('.ncap.rej') || {}).textContent || '' : '', capClass: g ? (g.querySelector('.ncap.rej') || {}).className && g.querySelector('.ncap.rej').className.baseVal : '', green: g ? g.classList.contains('claimed') : false,
+          aria: g ? g.getAttribute('aria-label') : '', cell: row ? (row.querySelector('.status-cell.rej') || {}).textContent || '' : '', page: document.getElementById('tab-test').innerText + ' ' + document.getElementById('world').textContent };
+      }, h1);
+      const setup = async (plainOn, whatIf) => {
+        /* back to Design first: loading a graph keeps Test mode and What if */
+        if (await p2.locator('[data-action="exit-test"]').count()) { await p2.locator('[data-action="exit-test"]').first().click(); await p2.waitForTimeout(200); }
+        await p2.evaluate(on => { setPlain(on); loadGraph(templateJSON('bretz')); ['0.004', '0.009', '0.011', '0.03'].forEach((v, i) => { G.nodes[i].p = v; }); renderAll(); setTab('test'); }, plainOn);
+        await p2.waitForTimeout(150);
+        await p2.click('[data-action="enter-test"]'); await p2.waitForTimeout(200);
+        /* What if stays on after Back to Design, so choose the mode each time */
+        await p2.click(whatIf ? '[data-action="mode-whatif"]' : '[data-action="mode-p"]'); await p2.waitForTimeout(200);
+        h1 = await p2.evaluate(() => G.nodes[0].id);
+      };
+      const waitIdle = async () => { for (let w = 0; w < 100 && await p2.evaluate(() => animating || (T && T.running)); w++) await p2.waitForTimeout(100); await p2.waitForTimeout(150); };
+      /* What if, Plain language ticked: suppose H1 with "If it succeeds" */
+      await setup(true, true);
+      await p2.locator(`#tab-test [data-action="reject"][data-id="${h1}"]`).first().click(); await waitIdle();
+      let o = await look();
+      if (o.cap !== '✓ Supposed (step 1)') out += `What if: the caption under H1 reads "${o.cap}". `;
+      if (o.cell !== '✓ Supposed (step 1)') out += `What if: the table reads "${o.cell}". `;
+      if (!o.green || !/\bok\b/.test(o.capClass || '')) out += `What if: H1 is not drawn green (claimed class ${o.green}, caption class "${o.capClass}"). `;
+      if (!/, supposed\b/.test(o.aria) || /, claimed\b/.test(o.aria)) out += `What if: the spoken name is "${o.aria}". `;
+      if (/Claimed \(step/.test(o.page)) out += 'What if: "Claimed (step" still on the page. ';
+      /* Use p-values, Plain language ticked: Run test */
+      await setup(true, false);
+      await p2.locator('#tab-test [data-action="run"]').first().click();
+      for (let w = 0; w < 300 && await p2.evaluate(() => animating || !(T && T.done)); w++) await p2.waitForTimeout(100);
+      await p2.waitForTimeout(200);
+      o = await look();
+      if (o.cap !== '✓ Claimed (step 1)' || o.cell !== '✓ Claimed (step 1)') out += `Use p-values: caption "${o.cap}", table "${o.cell}". `;
+      if (!/, claimed\b/.test(o.aria) || /supposed/i.test(o.page + o.aria)) out += `Use p-values: spoken name "${o.aria}", or "supposed" on the page. `;
+      /* What if, Plain language unticked */
+      await setup(false, true);
+      await p2.evaluate(id => tryReject(id), h1); await waitIdle();
+      o = await look();
+      if (o.cap !== '✓ Rejected (step 1)' || !/, rejected\b/.test(o.aria) || /Supposed|supposed\b/.test(o.page + o.aria)) out += `Plain language unticked, What if: caption "${o.cap}", spoken name "${o.aria}". `;
+    } finally { await ctx.close(); }
+    if (errs.length) out += `page errors ${JSON.stringify([...new Set(errs)].slice(0, 2))}. `;
+    if (out) return out;
+  });
+
+  await step('Which p-values to enter (1.4.37): with Plain language ticked, the Test tab says "Enter one-direction p-values for each question, as set at the top, then press Run test", and "both-direction" once "both directions" is chosen at the top; with Plain language unticked the line is as before', async () => {
+    let out = '';
+    const errs = [];
+    const ctx = await b.newContext({ viewport: { width: 1400, height: 900 } });
+    ctx.setDefaultTimeout(8000);
+    try {
+      const p2 = await ctx.newPage();
+      p2.on('pageerror', e => errs.push(e.message));
+      await p2.goto(FILE); await p2.waitForTimeout(500);
+      const line = async () => { await p2.click('#tabbtn-test'); await p2.waitForTimeout(150); return (await p2.locator('#tab-test p').allInnerTexts()).find(t => /^Enter /.test(t)) || ''; };
+      await p2.check('#plainToggle'); await p2.waitForTimeout(200);
+      let t = await line();
+      if (t !== "Enter one-direction p-values for each question, as set at the top, then press Run test, or step through it yourself. The trial's allowance is 2.5%.") out += `one direction: "${t}". `;
+      await p2.selectOption('#sidedSelect', 'two'); await p2.waitForTimeout(200);
+      t = await line();
+      if (!t.startsWith('Enter both-direction p-values for each question, as set at the top, then press Run test, or step through it yourself.')) out += `both directions: "${t}". `;
+      await p2.selectOption('#sidedSelect', 'one'); await p2.waitForTimeout(200);
+      t = await line();
+      if (!t.startsWith('Enter one-direction p-values')) out += `back to one direction: "${t}". `;
+      await p2.uncheck('#plainToggle'); await p2.waitForTimeout(200);
+      t = await line();
+      if (t !== 'Enter a p-value for each hypothesis, then run the test at α = 0.025, or step through it yourself.') out += `Plain language unticked: "${t}". `;
+    } finally { await ctx.close(); }
+    if (errs.length) out += `page errors ${JSON.stringify([...new Set(errs)].slice(0, 2))}. `;
+    if (out) return out;
+  });
+
+  await step('The drop-down\'s spoken name (1.4.37): with Plain language ticked, the p-value drop-down is a combo box named "Are the p-values for one direction or both directions?"; unticked, it goes back to "Are the p-values one-sided or two-sided"; ticked again, the plain name returns', async () => {
+    let out = '';
+    const errs = [];
+    const ctx = await b.newContext({ viewport: { width: 1400, height: 900 } });
+    ctx.setDefaultTimeout(8000);
+    try {
+      const p2 = await ctx.newPage();
+      p2.on('pageerror', e => errs.push(e.message));
+      await p2.goto(FILE); await p2.waitForTimeout(500);
+      const PLAIN = 'Are the p-values for one direction or both directions?', STAT = 'Are the p-values one-sided or two-sided';
+      /* the accessible name as a screen reader gets it, through Playwright's role query */
+      const named = async n => p2.getByRole('combobox', { name: n, exact: true }).count();
+      const now = () => p2.locator('#sidedSelect').getAttribute('aria-label');
+      if (await named(STAT) !== 1) out += `at start (Plain language unticked): name "${await now()}". `;
+      await p2.check('#plainToggle'); await p2.waitForTimeout(200);
+      if (await named(PLAIN) !== 1 || await named(STAT)) out += `ticked: name "${await now()}". `;
+      await p2.selectOption('#sidedSelect', 'two'); await p2.waitForTimeout(200);
+      if (await named(PLAIN) !== 1) out += `ticked, both directions: name "${await now()}". `;
+      await p2.uncheck('#plainToggle'); await p2.waitForTimeout(200);
+      if (await named(STAT) !== 1 || await named(PLAIN)) out += `unticked: name "${await now()}". `;
+      await p2.check('#plainToggle'); await p2.waitForTimeout(200);
+      if (await named(PLAIN) !== 1) out += `ticked again: name "${await now()}". `;
+    } finally { await ctx.close(); }
+    if (errs.length) out += `page errors ${JSON.stringify([...new Set(errs)].slice(0, 2))}. `;
+    if (out) return out;
+  });
+
+  await step('The count beside "What would it take?" (1.4.37): with Plain language ticked and Task 2 values it reads "4 not claimed yet" before the test, "3 not claimed yet" after one step, "1 not claimed" once the test has finished, and "not claimed yet" in What if; with Plain language unticked it still reads "4 open" and "1 open"', async () => {
+    let out = '';
+    const errs = [];
+    const ctx = await b.newContext({ viewport: { width: 1400, height: 900 } });
+    ctx.setDefaultTimeout(8000);
+    try {
+      const p2 = await ctx.newPage();
+      p2.on('pageerror', e => errs.push(e.message));
+      await p2.goto(FILE); await p2.waitForTimeout(500);
+      const note = () => p2.evaluate(() => { const n = document.querySelector('#tab-test #det-wit .sum-note'); return n ? n.textContent : '(none)'; });
+      const waitIdle = async () => { for (let w = 0; w < 300 && await p2.evaluate(() => animating || (T && T.running)); w++) await p2.waitForTimeout(100); await p2.waitForTimeout(150); };
+      const setup = async plainOn => {
+        if (await p2.locator('[data-action="exit-test"]').count()) { await p2.locator('[data-action="exit-test"]').first().click(); await p2.waitForTimeout(200); }
+        await p2.evaluate(on => { setPlain(on); loadGraph(templateJSON('bretz')); ['0.004', '0.009', '0.011', '0.03'].forEach((v, i) => { G.nodes[i].p = v; }); renderAll(); setTab('test'); }, plainOn);
+        await p2.waitForTimeout(200);
+      };
+      /* Plain language ticked */
+      await setup(true);
+      let t = await note();
+      if (t !== '4 not claimed yet') out += `before the test: "${t}". `;
+      await p2.click('[data-action="enter-test"]'); await p2.waitForTimeout(200);
+      if (await p2.evaluate(() => manual)) { await p2.click('[data-action="mode-p"]'); await p2.waitForTimeout(200); }
+      await p2.locator('#tab-test [data-action="step"]').first().click(); await waitIdle();
+      t = await note();
+      if (t !== '3 not claimed yet') out += `after one step: "${t}". `;
+      await p2.locator('#tab-test [data-action="run"]').first().click();
+      for (let w = 0; w < 300 && await p2.evaluate(() => animating || !(T && T.done)); w++) await p2.waitForTimeout(100);
+      await p2.waitForTimeout(200);
+      t = await note();
+      if (t !== '1 not claimed') out += `finished: "${t}". `;
+      await p2.click('[data-action="mode-whatif"]'); await p2.waitForTimeout(200);
+      t = await note();
+      if (t !== '4 not claimed yet') out += `What if, at the start: "${t}". `;
+      const h1 = await p2.evaluate(() => G.nodes[0].id);
+      await p2.locator(`#tab-test [data-action="reject"][data-id="${h1}"]`).click(); await waitIdle();
+      t = await note();
+      if (t !== '3 not claimed yet') out += `What if, after supposing H1: "${t}". `;
+      /* Plain language unticked */
+      await setup(false);
+      t = await note();
+      if (t !== '4 open') out += `unticked, before the test: "${t}". `;
+      await p2.click('[data-action="enter-test"]'); await p2.waitForTimeout(200);
+      if (await p2.evaluate(() => manual)) { await p2.click('[data-action="mode-p"]'); await p2.waitForTimeout(200); }
+      await p2.locator('#tab-test [data-action="run"]').first().click();
+      for (let w = 0; w < 300 && await p2.evaluate(() => animating || !(T && T.done)); w++) await p2.waitForTimeout(100);
+      await p2.waitForTimeout(200);
+      t = await note();
+      if (t !== '1 open') out += `unticked, finished: "${t}". `;
+    } finally { await ctx.close(); }
+    if (errs.length) out += `page errors ${JSON.stringify([...new Set(errs)].slice(0, 2))}. `;
+    if (out) return out;
+  });
+
   for (const r of results) console.log((r.ok ? 'PASS ' : 'FAIL ') + r.name + ` (${r.ms} ms)` + (r.ok ? '' : '\n      ' + r.detail));
   console.log(`\n${results.length - fails}/${results.length} browser checks passed`);
   console.log('page errors:', errors.length ? errors : 'none');
