@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.4.38 (2026-12-09)
+
+How to cite the Sketchpad, and a graph drawn with it, in a paper or report (plan of 9 December 2026). No test result, weight or level the app shows has changed.
+
+- The Sketchpad has a DOI on Zenodo: 10.5281/zenodo.25021294. It stands for every version and leads to the newest. Each GitHub release from 1.4.37 on is archived there with its own DOI.
+- Export tab: a new **How to cite** button, in both views. It shows:
+  - the citation of the Sketchpad and a BibTeX entry;
+  - a sentence for a paper, with its references. It cites Bretz et al. (2009), and also Bretz et al. (2011) for a closed test, Xi et al. (2017) for the parametric test, Maurer and Bretz (2013) for an entangled graph and Spiers et al. (2026) for a graph from multigrain;
+  - buttons for the files to keep with the paper: Save as a file, the graphicalMCP code (Plain language unticked) and the share link.
+  Each part has its own Copy button.
+- About: the citation has the DOI, and a line says where to find the BibTeX entry and the sentence.
+- The citation year is the year of the version's release, so a version released in 2027 will be cited as 2027.
+- The TikZ code and the beamer frame end with a comment line naming the Sketchpad and its version. The SVG picture holds the same line in a metadata element, and the PNG picture in a "Software" text chunk. Neither is drawn, and nothing from the graph goes into them.
+- `CITATION.cff` has the DOI.
+- Tests: self-tests of the citation, the BibTeX entry, the sentence and the PNG text chunk; an engine check of the line in every picture file, with the chunk's CRC checked against Node's zlib; browser checks 126 to 128. Self-tests: 184.
+
 ## 1.4.37 (2026-12-09)
 
 Changes from four simulated clinician sessions on 7 December 2026: one fault, and clearer words in the clinician view (Plain language ticked). No test result, weight or level the app shows has changed.

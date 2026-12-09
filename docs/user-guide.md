@@ -1,6 +1,6 @@
 # Multiplicity Graph Sketchpad User Guide
 
-Niamh Fitzgerald · version 1.4.37
+Niamh Fitzgerald · version 1.4.38
 
 The Sketchpad draws, tests and explains graphical multiple testing procedures (Bretz et al., 2009) in the browser. Nothing you enter leaves your computer. Visits to the live page are counted without cookies (GoatCounter). This guide covers how to use the Sketchpad.
 
@@ -153,10 +153,21 @@ Every export is in the Export tab. Pictures and TikZ show the graph as it is on 
 - **SAP / protocol text:** a multiplicity section in the usual SAP order: hypotheses, error rate and procedure, initial allocation, propagation, conclusions, interim analyses and reporting, plus technical details for the Simes and parametric tests. Below it are tables of the hypotheses and initial levels, the transition weights and, for the parametric test, the correlations, then a reference list. Fill in the [square-bracket placeholders] (for example the success criterion and the software), number the tables to match your document, and export the graph as a PNG or SVG for the figure. Copy tables pastes into Word as a table, and into Pages as text separated by tabs.
 - **Share link:** the whole graph is encoded in the link, so nothing is uploaded.
 - **Save as a file:** JSON that keeps weights, positions, colours, p-values and alpha.
+- **How to cite:** the citation of the Sketchpad and its BibTeX entry, a sentence for a paper with its references, and buttons for the files to keep with the paper. See Cite a Graph in a Paper.
+- **Version in the files:** the TikZ code and the beamer frame end with a comment line naming the Sketchpad and its version. The SVG and PNG pictures hold the same in their metadata, which is not drawn.
 
 For a graph opened from a multigrain result, the file, link and SAP views have a tick box that sets whether the gain function and multigrain's numbers go with the graph (see Optimise with multigrain).
 
 Every export can be downloaded or copied.
+
+## Cite a Graph in a Paper
+
+1. In the Export tab, press **How to cite**. It works with Plain language ticked or unticked.
+2. Copy the citation, or the BibTeX entry, into your reference list.
+3. Copy the sentence into the methods section or the figure caption, and edit it. Put in the figure number. The sentence names the method papers for the test you chose, and its references are listed under it.
+4. Put the graph in the supplementary material. **Save as a file** gives a file anyone can open in the Sketchpad. With Plain language unticked, **R code for graphicalMCP** rebuilds the graph in R. A share link is too long to print, so use it only as a hyperlink.
+5. To open a graph in the version used for a paper, open the DOI (doi:10.5281/zenodo.25021294), choose that version, download it and open its `index.html`. Versions from 1.4.37 on are there.
+6. To give the graph itself a DOI, upload its saved file to a repository such as Zenodo or OSF.
 
 ## On a Phone or Tablet
 
