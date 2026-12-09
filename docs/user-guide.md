@@ -1,6 +1,6 @@
 # Multiplicity Graph Sketchpad User Guide
 
-Niamh Fitzgerald · version 1.4.36
+Niamh Fitzgerald · version 1.4.37
 
 The Sketchpad draws, tests and explains graphical multiple testing procedures (Bretz et al., 2009) in the browser. Nothing you enter leaves your computer. Visits to the live page are counted without cookies (GoatCounter). This guide covers how to use the Sketchpad.
 
@@ -90,8 +90,8 @@ The default is the weighted Bonferroni test, which is the one that can be steppe
   - The rest of the Test tab, the labels under the circles, the moving dots, the status line under the drawing, the hint, the presentation captions and the toolbar use the same words. A hypothesis is "claimed" when it succeeds. Its "share" of the allowance is shown as a percentage. The weight column is hidden.
   - The Graph tab says "question", "share" and "arrow" too. The table shows each question's share at the start and what it hands on. The panel of a question or an arrow says where its share goes when it succeeds. The boxes still take fractions such as 1/2. The template's note keeps its own words.
   - The step log becomes **Show the sums (for the statistician)**. It stays closed until you open it, or press "Show the sums" in the box, and holds the full sums.
-  - In What-if mode the buttons read "If it succeeds", and "Wait…" while the share moves, and "What would it take?" gives each question's share now and the most it could ever hold, with no p-values. Run test moves at the pace of Step and shows "step 2 of 3" as it goes.
-  - The toolbar reads "Allowance" for alpha (with "= 2.5%" after the box on a wide enough screen), "+ Question" for the add button, and "one direction" or "both directions" for one-sided or two-sided p-values.
+  - In What-if mode the buttons read "If it succeeds", and "Wait…" while the share moves. A question you suppose succeeds shows "✓ Supposed (step 1)", still in green, where Use p-values shows "✓ Claimed (step 1)". "What would it take?" gives each question's share now and the most it could ever hold, with no p-values. Run test moves at the pace of Step and shows "step 2 of 3" as it goes.
+  - The toolbar reads "Allowance" for alpha (with "= 2.5%" after the box on a wide enough screen), "+ Question" for the add button, and "one direction" or "both directions" for one-sided or two-sided p-values. The Test tab's first line says which kind to enter: "Enter one-direction p-values for each question, as set at the top", or "both-direction".
   - A claimed question is drawn in light green, with a green outline and a tick in a green circle. The PNG pictures show it the same way.
   - The new words apply to the Bonferroni test. With the Simes or parametric tests the statistical terms stay, rejected hypotheses stay grey, and the Test tab says "Untick Plain language to change it" under the test's name.
   - The box also hides what a clinical team does not need: the Matrix, Power and Optimise tabs, the five statistician-only templates, Test type, order analysis, adjusted p-values and pasting p-values in the Test tab. It also hides Teaching tips, Join or extract, the component buttons of an entangled graph, the Import menu item, and the LaTeX, R and SAP exports. Untick it to see everything again. If you tick it on the Matrix, Power or Optimise tab, the page moves to the Graph tab. The Compare tab still shows adjusted p-values.

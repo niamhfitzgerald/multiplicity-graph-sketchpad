@@ -1,5 +1,24 @@
 # Changelog
 
+## 1.4.37 (2026-12-09)
+
+Changes from four simulated clinician sessions on 7 December 2026: one fault, and clearer words in the clinician view (Plain language ticked). No test result, weight or level the app shows has changed.
+
+- What would it take?: a highlight from "Show" stays with the test it was shown in. Up to 1.4.36 it came back in a new test (What if, Use p-values, Reset or an edited p-value) when that test reached the same step, with a share that no longer applied. Both views.
+- What would it take?: each way in that a result blocks ends with a sentence of its own, such as "With these p-values H1 does not succeed." (with Plain language unticked, "… is not rejected."). Up to 1.4.36 it ran on as "… which is enough. but H1 does not succeed with these p-values". Both views.
+- Once the test has finished, the clinician view says "H4 is not claimed: its p-value 0.03 is bigger than its share of 2.5%." and "Not claimed: … It could have been claimed if:". Up to 1.4.36 it still said "cannot be claimed yet" and "It could be claimed if". Under a circle with no share, the drawing says "no share yet" while the test runs and "no share" once it has finished, in place of "above its share".
+- A line under the Result says "Not claimed means this plan cannot count it as a success with these results. It does not show that the treatment has no effect."
+- Where a share goes once a question has been claimed (step-by-step test only):
+  - The plain-language text says that the arrows are redrawn, and how a share that would come straight back is shared out (Bretz et al., 2009, Algorithm 1, p. 591).
+  - A step whose split differs from the starting rules says why, for example "H1 had already been claimed, so the arrows had been redrawn."
+  - In Test mode the bar under the drawing says "The arrows show the plan now, after H1 was claimed."
+- With "one direction" set, a line says why the allowance is 2.5%: "For p-values in one direction, regulators prefer half the allowance usually used for both directions. Here, 2.5% in one direction matches 5% shared equally between both directions." (ICH E9, 1998, section 5.5). The figures follow the allowance set.
+- What if: a question supposed to succeed shows "✓ Supposed (step 1)" under its circle and in the table, still in green, and a screen reader hears "supposed". Use p-values still says "Claimed".
+- The Test tab's first line says which p-values to enter: "Enter one-direction p-values for each question, as set at the top, …", or "both-direction".
+- The one-direction or both-directions drop-down has a plain spoken name for screen readers: "Are the p-values for one direction or both directions?".
+- The count beside "What would it take?" reads "3 not claimed yet", or "3 not claimed" once the test has finished, in place of "3 open".
+- Tests: browser checks 117 to 125, and a self-test of the step text for the test pack's Task 2. Self-tests: 180.
+
 ## 1.4.36 (2026-12-08)
 
 The four small faults left from the stress test of 3 December, a lost click after a typed value, one more citation in the SAP text, and a visitor count for the live page. No decision, weight or level the app shows has changed.
