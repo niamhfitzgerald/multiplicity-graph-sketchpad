@@ -1291,8 +1291,10 @@ async function step(name, fn) {
     /* planned exceptions: (1) the Plain language box left the Test tab heading for the switch at the foot of the panel
        (1.3.2); (2) presentation mode now shows the last step's own sentence ("Rejected H3: ...") before the "Stopped"
        caption, which 1.3.0 never showed (1.3.5), so that one caption is taken out before the comparison; (3) the Bonferroni
-       line under the Test tab table gives the page of Algorithm 1 (Bretz et al., 2009, p. 591), which 1.3.0 did not (1.4.25) */
-    const noLabel = v => typeof v === 'string' ? v.replace(/^Test the graph\nPlain language\n/, 'Test the graph\n').replace('(Bretz et al., 2009, Algorithm 1, p. 591)', '(Bretz et al., 2009, Algorithm 1)') : v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, noLabel(x)])) : v;
+       line under the Test tab table gives the page of Algorithm 1 (Bretz et al., 2009, p. 591), which 1.3.0 did not (1.4.25);
+       (4) the closed section "Simultaneous confidence intervals", last in the Test tab, with Plain language off only
+       (1.5.0; Niamh's approval of the stage 4 plan, 10 December), so its title line, and any note beside it, is taken out */
+    const noLabel = v => typeof v === 'string' ? v.replace(/^Test the graph\nPlain language\n/, 'Test the graph\n').replace('(Bretz et al., 2009, Algorithm 1, p. 591)', '(Bretz et al., 2009, Algorithm 1)').replace(/\nSimultaneous confidence intervals(?:[ \n](?:Bonferroni test only|one-sided p-values only|not for entangled graphs|\d+ of \d+ bounds?))?(?=\n|$)/, '') : v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, noLabel(x)])) : v;
     const gc = got.present && got.present.captions;
     if (gc && gc.length === want.present.captions.length + 1 && /^Rejected H3: p = 0\.011 ≤ 1\/2 × 0\.025 = 0\.0125\. Passed on: \+1\/2 to H4\.$/.test(gc[gc.length - 2])) gc.splice(gc.length - 2, 1);
     for (const k of Object.keys(want)) {
@@ -1384,7 +1386,12 @@ async function step(name, fn) {
          (dmitrienkoB2) with Plain language off only. 1.4.38: the Export tab's "How to cite" button (export:cite), in both
          views (Niamh's approval of the citing plan, 9 December); it shares the export lines above, so they are listed whole. */
       'templates: only with Plain language on: xiBrockmannFig1, huqueAloshBhoreFig3, cavenderFig2, maherSuppFig1b',
-      'templates: only with Plain language off: xiBrockmannFig1, huqueAloshBhoreFig3, cavenderFig2, maherSuppFig1b, dmitrienkoB2'];
+      'templates: only with Plain language off: xiBrockmannFig1, huqueAloshBhoreFig3, cavenderFig2, maherSuppFig1b, dmitrienkoB2',
+      /* 1.5.0: the Test tab's "Simultaneous confidence intervals" section, with Plain language off only (decision H of the
+         stage 4 plan, approved by Niamh on 10 December): its settings, its boxes for each hypothesis (n5 to n8 here) and
+         its button. An entangled graph gets the section with a message only. */
+      ...['design', 'stepStart'].map(v => `${v}.test: only with Plain language off: ${[...[5, 6, 7, 8].map(i => `#ci-delta-n${i}`), '#ci-dir', '#ci-dist', ...[5, 6, 7, 8].map(i => `#ci-est-n${i}`), ...[5, 6, 7, 8].map(i => `#ci-se-n${i}`), '#ciInputs', 'action:ci-use-p', 'details#det-ci'].join(', ')}`),
+      'entangledDesign.test: only with Plain language off: details#det-ci'];
     let out = '';
     for (const on of [true, false]) {
       const { c, p } = await freshPage();
@@ -6105,6 +6112,206 @@ async function step(name, fn) {
         const t = await p2.evaluate(() => document.getElementById('exportCode').textContent);
         if (!test(t)) out += `${kind}: ${JSON.stringify(t.slice(0, 160))} … ${JSON.stringify(t.slice(-120))}. `;
       }
+    } finally { await ctx.close(); }
+    if (errs.length) out += `page errors ${JSON.stringify([...new Set(errs)].slice(0, 2))}. `;
+    if (out) return out;
+  });
+
+  await step('Simultaneous confidence intervals (1.5.0): with Schmidt and Brannath\'s fallback (2015, Tables 1 and 2) and Plain language unticked, the Test tab\'s new section shows the implied p-values, fills them in, and after Run test gives the bounds 0, -0.01179, 0 (Scenario 2) and 0.01138, 0, 0.1227 (Scenario 1, all rejected); it warns when the estimates disagree with the p-values; t with 9 df gives the gMCP vignette\'s -0.0076, and "smaller values" gives the mirror; Copy sends text and a Word table; other tests, two-sided p-values, What if, an entangled graph and Plain language each get their own message or none', async () => {
+    let out = '';
+    const errs = [];
+    const ctx = await b.newContext({ viewport: { width: 1400, height: 2400 } });
+    ctx.setDefaultTimeout(8000);
+    try {
+      const p2 = await ctx.newPage();
+      p2.on('pageerror', e => errs.push(e.message));
+      await p2.goto(FILE); await p2.waitForTimeout(500);
+      await p2.evaluate(() => { window.__copied = []; Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: t => { window.__copied.push({ t }); return Promise.resolve(); }, write: async items => { for (const it of items) window.__copied.push({ t: await (await it.getType('text/plain')).text(), h: await (await it.getType('text/html')).text() }); } } }); });
+      const load = (w, e) => p2.evaluate(([w, e]) => { const o = generatedTemplate('holm', w.length); o.nodes.forEach((n, i) => { n.weight = w[i]; }); if (e) o.edges = e.map(([a, c, g]) => ({ from: o.nodes[a].id, to: o.nodes[c].id, weight: g })); loadGraph(o); setTab('test'); }, [w, e]);
+      const open = async () => { const d = p2.locator('#det-ci'); if (!(await d.evaluate(x => x.open))) { await d.locator('summary').click(); await p2.waitForTimeout(80); } };
+      const ids = () => p2.evaluate(() => G.nodes.map(n => n.id));
+      const type = async (sel, v) => { await p2.fill(sel, v); await p2.press(sel, 'Tab'); await p2.waitForTimeout(80); };
+      const fill = async (est, se) => { const id = await ids(); for (let i = 0; i < id.length; i++) { await type(`#ci-est-${id[i]}`, est[i]); if (se) await type(`#ci-se-${id[i]}`, se[i]); } };
+      const implied = () => p2.locator('#ciInputs tbody td.num').allInnerTexts();
+      const res = async () => (await p2.locator('#ciTable tbody tr').allInnerTexts()).map(t => t.replace(/\s+/g, ' ').trim());
+      const run = async () => { await p2.click('#tab-test [data-action="run"]'); await p2.waitForFunction(() => T && T.done && !T.running, null, { timeout: 15000 }); await p2.waitForTimeout(300); };
+      const body = () => p2.locator('#det-ci .det-body').innerText();
+      /* Scenario 2 */
+      await load(['1/2', '1/4', '1/4'], [[0, 1, '1'], [1, 2, '1']]); await open();
+      const se = ['0.102', '0.097', '0.105'];
+      await fill(['0.300', '0.190', '0.385'], se);
+      let t = (await implied()).join(' ');
+      if (t !== '0.001635 0.02507 0.0001229') out += `implied p ${t}. `;
+      if (!/No p-value entered for H1, H2 and H3/.test(await body())) out += 'no "No p-value entered" line. ';
+      if (!/Run the test, or step through it to the end/.test(await body())) out += 'no "Run the test" line. ';
+      await p2.click('[data-action="ci-use-p"]'); await p2.waitForTimeout(150);
+      t = (await p2.evaluate(() => G.nodes.map(n => n.p))).join(' ');
+      if (t !== '0.00163484104117 0.0250702787405 0.000122866400809') out += `p-values filled in ${t}. `;
+      await p2.click('#tab-test [data-action="enter-test"]'); await p2.waitForTimeout(200);
+      await p2.click('#tab-test [data-action="step"]'); await p2.waitForTimeout(900);
+      if (!/The bounds appear when the test has finished/.test(await body())) out += 'part way: no "appear when" line. ';
+      await run();
+      t = (await res()).join(' | ');
+      if (t !== 'H1 ✓ Rejected 0 | H2 ✕ Not rejected 0.01875 -0.01179 | H3 ✓ Rejected 0') out += `Scenario 2: ${t}. `;
+      if ((await p2.locator('#det-ci summary').innerText()).replace(/\s+/g, ' ').trim() !== 'Simultaneous confidence intervals 3 of 3 bounds') out += 'summary note. ';
+      if (!(await p2.locator('[data-note="ci-exhaustive"]').count())) out += 'no note that the fallback is not alpha-exhaustive. ';
+      /* Copy */
+      await p2.click('[data-action="ci-copy"]'); await p2.waitForTimeout(200);
+      const cp = await p2.evaluate(() => window.__copied.pop());
+      if (!cp || !cp.h || !/<table/.test(cp.h) || !cp.t.split('\n')[0].startsWith('Simultaneous one-sided 97.5% confidence bounds') || cp.t.split('\n')[1] !== 'Hypothesis\tEstimate\tSE\tNull value\tp-value\tImplied p-value\tResult\tLevel\tLower bound' || cp.t.split('\n')[3] !== 'H2\t0.190\t0.097\t0\t0.0250702787405\t0.02507\tNot rejected\t0.01875\t-0.01179') out += `copied ${JSON.stringify(cp && cp.t)}. `;
+      /* Scenario 1 estimates with Scenario 2 p-values: the warning, and the bounds follow at once */
+      const id = await ids();
+      await type(`#ci-est-${id[0]}`, '0.240'); await type(`#ci-est-${id[1]}`, '0.210');
+      t = await p2.locator('[data-warn="ci-disagree"]').innerText().catch(() => '');
+      if (!/With the p-values entered, the test rejects H1 and H3\. With the implied p-values it would reject H1, H2 and H3\./.test(t)) out += `warning "${t}". `;
+      await p2.click('[data-action="ci-use-p"]'); await p2.waitForTimeout(150);
+      if (await p2.locator('[data-warn="ci-disagree"]').count()) out += 'warning stays after Use these p-values. ';
+      await run();
+      t = (await res()).join(' | ');
+      if (t !== 'H1 ✓ Rejected 0.0125 0.01138 | H2 ✓ Rejected 0.00625 0 | H3 ✓ Rejected 0.00625 0.1227') out += `Scenario 1: ${t}. `;
+      if (!(await p2.locator('[data-note="ci-all"]').count())) out += 'no "every hypothesis is rejected" note. ';
+      /* the gMCP vignette: Holm(3), t with 9 df */
+      await load(['1/3', '1/3', '1/3']); await open();
+      const sq = Math.sqrt(10);
+      await fill(['0.860382', '0.9161474', '0.9732953'], [0.8759528, 1.291310, 0.8570892].map(v => String(v / sq)));
+      await p2.selectOption('#ci-dist', 't'); await p2.waitForTimeout(150);
+      if (!(await p2.locator('[data-note="ci-df"]').count())) out += 'no note asking for the degrees of freedom. ';
+      await type('#ci-df', '0');
+      if (!/The degrees of freedom must be a number above 0/.test(await body())) out += 'df 0 accepted. ';
+      await type('#ci-df', '9');
+      await p2.click('[data-action="ci-use-p"]'); await p2.waitForTimeout(150);
+      await run();
+      t = (await res()).join(' | ');
+      if (t !== 'H1 ✓ Rejected 0 | H2 ✕ Not rejected 0.025 -0.0076 | H3 ✓ Rejected 0') out += `vignette, t: ${t}. `;
+      await fill(['-0.860382', '-0.9161474', '-0.9732953']);
+      await p2.selectOption('#ci-dir', 'less'); await p2.waitForTimeout(150);
+      t = (await res()).join(' | ');
+      if (t !== 'H1 ✓ Rejected 0 | H2 ✕ Not rejected 0.025 0.0076 | H3 ✓ Rejected 0' || !/Upper bound/.test(await p2.locator('#ciTable thead').innerText())) out += `smaller values: ${t}. `;
+      if (await p2.locator('[data-warn="ci-disagree"]').count()) out += 'mirror warns. ';
+      /* What if: no bounds */
+      await p2.click('#tab-test [data-action="mode-whatif"]'); await p2.waitForTimeout(200);
+      if (!/What if has no bounds/.test(await body()) || await p2.locator('#ciTable').count()) out += 'What if. ';
+      await p2.click('#tab-test [data-action="exit-test"]'); await p2.waitForTimeout(200);
+      /* other tests and two-sided p-values */
+      if (!(await p2.locator('#det-testtype').evaluate(x => x.open))) { await p2.locator('#det-testtype summary').click(); await p2.waitForTimeout(80); }
+      await p2.selectOption('#testType', 'simes'); await p2.waitForTimeout(200);
+      if (!/Available for the Bonferroni test only/.test(await body()) || await p2.locator('#ciInputs').count()) out += 'Simes. ';
+      await p2.selectOption('#testType', 'bonferroni'); await p2.waitForTimeout(200);
+      await p2.selectOption('#sidedSelect', 'two'); await p2.waitForTimeout(200);
+      if (!/The bounds need one-sided p-values/.test(await body())) out += 'two-sided. ';
+      await p2.selectOption('#sidedSelect', 'one'); await p2.waitForTimeout(200);
+      if (!(await p2.locator('#ciInputs').count())) out += 'inputs not back after one-sided. ';
+      /* Plain language: no section */
+      await p2.check('#plainToggle'); await p2.waitForTimeout(200);
+      if (await p2.locator('#det-ci').count()) out += 'shown with Plain language ticked. ';
+      await p2.uncheck('#plainToggle'); await p2.waitForTimeout(200);
+      /* an entangled graph */
+      await p2.evaluate(() => { loadGraph(entangledTemplateJSON('maurerFig2')); setTab('test'); }); await p2.waitForTimeout(200);
+      if (!/Not available for entangled graphs/.test(await p2.locator('#det-ci').innerText().catch(() => ''))) { await open(); if (!/Not available for entangled graphs/.test(await body())) out += 'entangled. '; }
+    } finally { await ctx.close(); }
+    if (errs.length) out += `page errors ${JSON.stringify([...new Set(errs)].slice(0, 2))}. `;
+    if (out) return out;
+  });
+
+  await step('Interval inputs kept (1.5.0): with Plain language unticked, the estimates, SEs, a null value and the t setting go into the saved file and the share link, and a fresh page opened from either shows them again with the same bounds; Undo takes back one typed estimate and Redo puts it back; an Undo of a graph edit keeps them (in step 2 it cleared them)', async () => {
+    let out = '';
+    const errs = [];
+    const ctx = await b.newContext({ viewport: { width: 1400, height: 2400 } });
+    ctx.setDefaultTimeout(8000);
+    try {
+      const fresh = async url => { const q = await ctx.newPage(); q.on('pageerror', e => errs.push(e.message)); await q.goto(url); await q.waitForTimeout(500); return q; };
+      const open = async q => { await q.evaluate(() => setTab('test')); await q.waitForTimeout(100); const d = q.locator('#det-ci'); if (!(await d.evaluate(x => x.open))) { await d.locator('summary').click(); await q.waitForTimeout(80); } };
+      const type = async (q, sel, v) => { await q.fill(sel, v); await q.press(sel, 'Tab'); await q.waitForTimeout(80); };
+      const boxes = q => q.evaluate(() => [...G.nodes.flatMap(n => ['est', 'se', 'delta'].map(k => document.getElementById(`ci-${k}-${n.id}`).value)), document.getElementById('ci-dir').value, document.getElementById('ci-dist').value, (document.getElementById('ci-df') || {}).value].join(' '));
+      const run = async q => { await q.click('#tab-test [data-action="run"]'); await q.waitForFunction(() => T && T.done && !T.running, null, { timeout: 15000 }); await q.waitForTimeout(300); return (await q.locator('#ciTable tbody tr').allInnerTexts()).map(t => t.replace(/\s+/g, ' ').trim()).join(' | '); };
+      const p2 = await fresh(FILE);
+      await p2.evaluate(() => { const o = generatedTemplate('holm', 3); o.nodes.forEach((n, i) => { n.weight = ['1/2', '1/4', '1/4'][i]; }); o.edges = [[0, 1], [1, 2]].map(([a, c]) => ({ from: o.nodes[a].id, to: o.nodes[c].id, weight: '1' })); loadGraph(o); });
+      await open(p2);
+      const id = await p2.evaluate(() => G.nodes.map(n => n.id));
+      const est = ['0.300', '0.190', '0.385'], se = ['0.102', '0.097', '0.105'];
+      for (let i = 0; i < 3; i++) { await type(p2, `#ci-est-${id[i]}`, est[i]); await type(p2, `#ci-se-${id[i]}`, se[i]); }
+      await type(p2, `#ci-delta-${id[1]}`, '-0.05');
+      await p2.selectOption('#ci-dist', 't'); await p2.waitForTimeout(150);
+      await type(p2, '#ci-df', '30');
+      const want = '0.300 0.102  0.190 0.097 -0.05 0.385 0.105  greater t 30';
+      let t = await boxes(p2);
+      if (t !== want) out += `typed: "${t}". `;
+      /* Undo and Redo of one typed estimate */
+      await type(p2, `#ci-est-${id[0]}`, '0.5');
+      await p2.click('#undoBtn'); await p2.waitForTimeout(150);
+      t = await boxes(p2); if (t !== want) out += `after Undo: "${t}". `;
+      await p2.click('#redoBtn'); await p2.waitForTimeout(150);
+      t = await boxes(p2); if (!t.startsWith('0.5 0.102 ')) out += `after Redo: "${t}". `;
+      await p2.click('#undoBtn'); await p2.waitForTimeout(150);
+      /* an Undo of a graph edit (a hypothesis moved) keeps the inputs */
+      await p2.evaluate(() => { checkpoint(); G.nodes[0].x += 40; renderAll(); }); await p2.waitForTimeout(100);
+      await p2.click('#undoBtn'); await p2.waitForTimeout(150);
+      t = await boxes(p2); if (t !== want) out += `after Undo of a move: "${t}". `;
+      await p2.click('[data-action="ci-use-p"]'); await p2.waitForTimeout(150);
+      const rows = await run(p2);
+      /* with the null value -0.05, H2's implied p (0.009616, t with 30 df) is small enough once H1 passes on its level, so all
+         three are rejected: 0.300 - 0.102 qt(1 - 0.0125, 30) = 0.05932, max(-0.05, ...) = -0.05, 0.385 - 0.105 qt(1 - 0.00625, 30)
+         = 0.106 (checked in R) */
+      if (rows !== 'H1 ✓ Rejected 0.0125 0.05932 | H2 ✓ Rejected 0.00625 -0.05 | H3 ✓ Rejected 0.00625 0.106') out += `bounds: ${rows}. `;
+      /* the saved file */
+      await p2.click('#tabbtn-export'); await p2.click('[data-export="json"]'); await p2.waitForTimeout(150);
+      const json = await p2.evaluate(() => exportPayload);
+      const o = JSON.parse(json);
+      /* a blank null value is left out of the file, not saved as "" */
+      if (JSON.stringify(o.nodes.map(n => [n.est, n.se, 'delta' in n ? n.delta : 'absent'])) !== '[["0.300","0.102","absent"],["0.190","0.097","-0.05"],["0.385","0.105","absent"]]') out += `file nodes ${JSON.stringify(o.nodes.map(n => [n.est, n.se, n.delta]))}. `;
+      if (JSON.stringify(o.ci) !== '{"dir":"greater","dist":"t","df":"30"}') out += `file ci ${JSON.stringify(o.ci)}. `;
+      await p2.waitForTimeout(700);
+      const hash = await p2.evaluate(() => location.hash);
+      const tmp = require('path').join(require('os').tmpdir(), 'ci-inputs-test.json'); require('fs').writeFileSync(tmp, json);
+      /* a fresh page from the file, and one from the link */
+      const p3 = await fresh(FILE);
+      await p3.click('#tabbtn-export'); await p3.click('[data-export="load"]'); await p3.waitForTimeout(150);
+      await p3.setInputFiles('#loadFile', tmp); await p3.waitForTimeout(300);
+      await open(p3);
+      t = await boxes(p3); if (t !== want) out += `opened file: "${t}". `;
+      t = await run(p3); if (t !== rows) out += `opened file, bounds: ${t}. `;
+      const p4 = await fresh(FILE + hash);
+      await open(p4);
+      t = await boxes(p4); if (t !== want) out += `opened link: "${t}". `;
+      t = await run(p4); if (t !== rows) out += `opened link, bounds: ${t}. `;
+    } finally { await ctx.close(); }
+    if (errs.length) out += `page errors ${JSON.stringify([...new Set(errs)].slice(0, 2))}. `;
+    if (out) return out;
+  });
+
+  await step('Interval R code and SAP sentence (1.5.0): with Plain language unticked and Schmidt and Brannath\'s Scenario 2 typed into the Test tab, the Export tab\'s graphicalMCP code works the bounds out from res$outputs$rejected and res$outputs$graph$hypotheses, the gMCP code calls simConfint(), and both end with "The Sketchpad gives: H1 0, H2 -0.01179, H3 0"; with an SE taken out both give a note and no bounds; the SAP text\'s Reporting paragraph offers the compatible intervals with Strassburger and Bretz (2008) in its references, and not once the test is Simes', async () => {
+    let out = '';
+    const errs = [];
+    const ctx = await b.newContext({ viewport: { width: 1400, height: 1400 } });
+    ctx.setDefaultTimeout(8000);
+    try {
+      const p2 = await ctx.newPage();
+      p2.on('pageerror', e => errs.push(e.message));
+      await p2.goto(FILE); await p2.waitForTimeout(500);
+      await p2.evaluate(() => { const o = generatedTemplate('holm', 3); o.nodes.forEach((n, i) => { n.weight = ['1/2', '1/4', '1/4'][i]; }); o.edges = [[0, 1], [1, 2]].map(([a, c]) => ({ from: o.nodes[a].id, to: o.nodes[c].id, weight: '1' })); loadGraph(o); setTab('test'); });
+      await p2.waitForTimeout(150);
+      const d = p2.locator('#det-ci'); if (!(await d.evaluate(x => x.open))) { await d.locator('summary').click(); await p2.waitForTimeout(80); }
+      const id = await p2.evaluate(() => G.nodes.map(n => n.id));
+      const type = async (sel, v) => { await p2.fill(sel, v); await p2.press(sel, 'Tab'); await p2.waitForTimeout(80); };
+      const est = ['0.300', '0.190', '0.385'], se = ['0.102', '0.097', '0.105'];
+      for (let i = 0; i < 3; i++) { await type(`#ci-est-${id[i]}`, est[i]); await type(`#ci-se-${id[i]}`, se[i]); }
+      await p2.click('[data-action="ci-use-p"]'); await p2.waitForTimeout(150);
+      const view = async k => { await p2.click('#tabbtn-export'); await p2.click(`[data-export="${k}"]`); await p2.waitForTimeout(150); return p2.evaluate(() => exportPayload); };
+      const gives = '# The Sketchpad gives: H1 0, H2 -0.01179, H3 0';
+      let g = await view('graphicalmcp'), m = await view('gmcp');
+      if (!g.includes('rejected <- res$outputs$rejected') || !g.includes('res$outputs$graph$hypotheses') || !g.includes(gives)) out += `graphicalMCP: ${JSON.stringify(g.slice(-500))}. `;
+      if (!/simConfint\(graph, pvalues = /.test(m) || !m.includes(gives)) out += `gMCP: ${JSON.stringify(m.slice(-500))}. `;
+      const sap = await view('sap'), sapShown = await p2.locator('#sapText').innerText();
+      if (!/compatible with the testing procedure \(Strassburger and Bretz, 2008; Bretz et al\., 2009, section 3\.2\)/.test(sapShown) || !/Strassburger K, Bretz F \(2008\)\. Compatible simultaneous lower confidence bounds/.test(sap)) out += 'SAP text or its references. ';
+      /* an SE taken out: a note, no bounds */
+      await p2.evaluate(() => setTab('test')); await p2.waitForTimeout(100);
+      await type(`#ci-se-${id[1]}`, '');
+      g = await view('graphicalmcp'); m = await view('gmcp');
+      if (!g.includes('missing or not a number') || !m.includes('missing or not a number') || /Sketchpad gives/.test(g + m)) out += 'missing SE. ';
+      /* Simes: no compatible intervals in the SAP text */
+      await p2.evaluate(() => { G.test.type = 'simes'; afterChange(); }); await p2.waitForTimeout(150);
+      await view('sap');
+      if (/Strassburger/.test(await p2.locator('#sapText').innerText())) out += 'Simes SAP names the compatible intervals. ';
     } finally { await ctx.close(); }
     if (errs.length) out += `page errors ${JSON.stringify([...new Set(errs)].slice(0, 2))}. `;
     if (out) return out;
