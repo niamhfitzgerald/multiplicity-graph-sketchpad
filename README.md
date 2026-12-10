@@ -16,7 +16,7 @@ Created by Niamh Fitzgerald.
 
 - Draw a graph on a canvas (double-click to add a hypothesis, drag the blue dot to connect two), or build it from a matrix, R code (`c()`, `matrix()`, `rbind()`) or a template. The templates are Bonferroni-Holm, fixed sequence, fallback, parallel gatekeeping, improved parallel gatekeeping, successive procedures, weighted Holm, improved fallback I and II, cycle and truncated Holm, and published examples. The published examples are two doses with two or three endpoints, three doses with two endpoints, efficacy and safety for three treatments, and non-inferiority then superiority (Hung and Wang, 2010).
 - Live validation with one-click fixes. Symbolic weights such as ε, γ and δ. Groups, colours and descriptions, which can be shown on the drawing. Hypotheses drawn as circles or rounded boxes.
-- Test with p-values. Step through the Bonferroni procedure one rejection at a time, in any order, with the weight moving along the arrows. See what it would take to reject a hypothesis. Run closed tests with weighted Simes, Simes within groups, or parametric tests with known correlations. See the adjusted p-values.
+- Test with p-values. Step through the Bonferroni procedure one rejection at a time, in any order, with the weight moving along the arrows. See what it would take to reject a hypothesis. Run closed tests with weighted Simes, Simes within groups, or parametric tests with known correlations. See the adjusted p-values, and, for the Bonferroni graph, simultaneous confidence intervals that agree with the test (Strassburger and Bretz, 2008).
 - Power by simulation, with runs kept for comparison and the matching graphicalMCP code.
 - Compare two graphs: keep a copy, change it, and see both pictures, the weights and transitions that differ, the test result on the same p-values, and the power on the same simulated trials with the difference and its standard error.
 - Entangled graphs (Maurer and Bretz, 2013): several component graphs on the same hypotheses with weights c, edited one at a time and overlaid in an All view. Templates for the paper's Figs. 2, 4(b) and 5, parallel gatekeeping with truncated Holm (Xi and Bretz, 2019), truncated Holm for any m and at least k of m. A default-graph view of any graph as fixed sequences with weights (Burman, Sonesson and Guilbaud, 2009).
@@ -34,7 +34,7 @@ Created by Niamh Fitzgerald.
 | `src/core.js` | Engine: exact rational arithmetic, graph update, closed tests, parsers, exporters, self-tests. No DOM access. |
 | `src/ui.js` | Canvas, panels, events. |
 | `src/build.py` | Joins the three sources into `src/multiplicity-graph-sketchpad.html`. Copy that file to `index.html` after building. |
-| `tests/runtests.js` | Runs the 184 built-in self-tests in Node. |
+| `tests/runtests.js` | Runs the 194 built-in self-tests in Node. |
 | `tests/stress.js` | Engine stress test: random graphs, all test types, independent reference implementations, empirical familywise error. A few minutes. |
 | `tests/browser-stress.js` | Playwright test that drives every control of the built page. |
 | `tests/goatcounter-count.v5.js` | GoatCounter's own count.v5.js (ISC licence), unchanged. The browser test serves it in place of the real one, so the visitor count is checked offline. |
@@ -92,7 +92,7 @@ Visits to the live page are counted without cookies by [GoatCounter](https://www
 
 ## Citation
 
-Fitzgerald N (2026). Multiplicity Graph Sketchpad, version 1.4.38. Newcastle University and GSK. https://github.com/niamhfitzgerald/multiplicity-graph-sketchpad. doi:10.5281/zenodo.25021294
+Fitzgerald N (2026). Multiplicity Graph Sketchpad, version 1.5.0. Newcastle University and GSK. https://github.com/niamhfitzgerald/multiplicity-graph-sketchpad. doi:10.5281/zenodo.25021294
 
 The DOI stands for every version and leads to the newest. Each version from 1.4.37 on is archived on [Zenodo](https://doi.org/10.5281/zenodo.25021294) with its own DOI, and the archive holds a copy of `index.html` that runs offline. See also `CITATION.cff`, or "Cite this repository" on GitHub.
 
@@ -103,7 +103,7 @@ BibTeX:
   author = {Fitzgerald, Niamh},
   title  = {{Multiplicity Graph Sketchpad}},
   year   = {2026},
-  note   = {Version 1.4.38. Newcastle University and GSK},
+  note   = {Version 1.5.0. Newcastle University and GSK},
   url    = {https://github.com/niamhfitzgerald/multiplicity-graph-sketchpad},
   doi    = {10.5281/zenodo.25021294}
 }
