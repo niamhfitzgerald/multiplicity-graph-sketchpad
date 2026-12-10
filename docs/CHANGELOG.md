@@ -1,5 +1,22 @@
 # Changelog
 
+## 1.5.0 (2026-12-10)
+
+Simultaneous confidence intervals for the Bonferroni graph (stage 4 plan of 10 December 2026, part A). No test result, weight or level the app shows has changed.
+
+- Test tab, with Plain language unticked: a new closed section, **Simultaneous confidence intervals**, last in the tab. For each hypothesis, enter the estimate, its standard error and a null value (0 if blank). Choose lower or upper bounds, and the normal or the t distribution with one number of degrees of freedom.
+  - The **Implied p** column shows the one-sided p-value each estimate and SE give. **Use these p-values in the test** fills them into the p-value table.
+  - An amber warning names both sets of rejections when the implied p-values would change the test's decisions.
+  - Once the test has finished (Run test, or the end of a step-through), a second table gives each hypothesis's result, the level of its marginal bound and its simultaneous bound (Strassburger and Bretz, 2008, eq. 10; Bretz et al., 2009, section 3.2). Not part way through a test, and not in What if.
+  - **Copy table** copies the inputs and the bounds as text and as a table for Word.
+  - For the Simes and parametric tests, two-sided p-values and entangled graphs, the section gives a one-line message. The clinician view does not show it.
+- The interval inputs are kept in the saved file and the share link, and by Undo. Each change to them is an undo step. They are left out when blank, so a graph without them saves and links exactly as before. Older versions open these files and links and ignore the inputs.
+- R code: with the Bonferroni test and an estimate and SE for every hypothesis, the graphicalMCP code works the bounds out from the test's rejections and final graph (`res$outputs$rejected`, `res$outputs$graph$hypotheses`). The gMCP code calls `simConfint()` where it gives these bounds (one null value for all hypotheses, not every hypothesis rejected), with a function of the standard errors. Otherwise it works them out with `getRejected()` and `getWeights()` and says why. With "Upscale weights" ticked, the gMCP code gives a note in place of the bounds, since `gMCP(upscale = TRUE)` can reject differently from the app's Bonferroni graph. Both end with the Sketchpad's own bounds as a comment. Other graphs export as before.
+- SAP text: for the Bonferroni graph with one-sided p-values, the reporting paragraph's bracket also offers compatible simultaneous intervals, citing Strassburger and Bretz (2008) and Bretz et al. (2009, section 3.2), and says that they show only that the effect of a rejected hypothesis lies beyond its null value, unless every hypothesis is rejected.
+- About: simultaneous intervals leave "Not covered", with a line on what the Test tab gives and Guilbaud (2009) for graphs that are not alpha-exhaustive. New references: Guilbaud (2009), Schmidt and Brannath (2015), Brannath, Kluge and Scharpenberg (2026). The Export tab's description of the saved file names the interval inputs. Help lists the new section.
+- The t distribution (`ptUpper`, `qtUpper`) agrees with R's `pt()` and `qt()` to about 1e-11.
+- Tests: self-tests of the t distribution against R, Schmidt and Brannath (2015, Table 2, both scenarios), Bretz et al. (2009, Fig. 4), a fixed sequence, the gMCP vignette and 300 random graphs; the saved file, link and undo copy; the R code. The 1.1.4 citation check now names the 2011 paper it guarded against. Browser checks 129 to 131, and the two 1.3.0 comparisons allow the new section. Self-tests: 194.
+
 ## 1.4.38 (2026-12-09)
 
 How to cite the Sketchpad, and a graph drawn with it, in a paper or report (plan of 9 December 2026). No test result, weight or level the app shows has changed.

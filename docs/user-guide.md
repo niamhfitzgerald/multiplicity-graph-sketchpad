@@ -1,6 +1,6 @@
 # Multiplicity Graph Sketchpad User Guide
 
-Niamh Fitzgerald · version 1.4.38
+Niamh Fitzgerald · version 1.5.0
 
 The Sketchpad draws, tests and explains graphical multiple testing procedures (Bretz et al., 2009) in the browser. Nothing you enter leaves your computer. Visits to the live page are counted without cookies (GoatCounter). This guide covers how to use the Sketchpad.
 
@@ -74,6 +74,7 @@ Open the Test tab and enter a p-value for each hypothesis (or paste them all at 
 - **Does the order of rejection matter?** This section counts every possible order with the current p-values and lists the orders you have tried, all with the same final result. "Try another order" starts again, once the dots have stopped.
 - **What if (no p-values):** reject any hypothesis by clicking it, to show where its alpha goes.
 - **Adjusted p-values** appear under the table once every hypothesis has a p-value.
+- **Simultaneous confidence intervals** are in the last section of the Test tab (see below).
 - **Matrix tab** in Test mode shows the weights and transition matrix after each step; switch to the initial graph with the buttons at the top.
 
 Changing a p-value, a weight or alpha restarts the test. With Simes within groups, changing a group restarts it too. Back to Design returns to editing.
@@ -83,6 +84,20 @@ While a test is running, a new graph does not load (a template, Compare's Load, 
 ### Test Type
 
 The default is the weighted Bonferroni test, which is the one that can be stepped through. Under **Test type** in the Test tab you can switch to the weighted Simes test, Simes within groups (Simes when every hypothesis of an intersection is in the same group, Bonferroni otherwise), or the parametric test for correlated test statistics. These run as a closed test. Run test gives the rejected set, adjusted p-values and a table of every intersection hypothesis. For the parametric test, enter the known correlations in the matrix and leave unknown pairs blank; known pairs must form complete blocks. If some correlations cannot all hold at once, a red message names the hypotheses involved. A full population, a subgroup and its complement give a singular matrix, because one statistic is an exact combination of the others. That is allowed, and a grey note says so. Enter such correlations to at least six decimal places, for example 0.707107 for the square root of 1/2. graphicalMCP refuses the rounded values, so in the exported R code write the exact ones, such as `sqrt(1/2)`. For a block of two to four correlated hypotheses the adjusted p-values are exact. For a block of five or more they come with a Monte Carlo standard error, shown above the table. The upscale box matches gMCP's `upscale = TRUE`. For the weighted Simes test with the box ticked, the gMCP export uses `gMCP.extended()`, since `gMCP()` ignores the setting for that test. An amber warning line appears above the p-values with two-sided p-values, and when a closed test is used on a graph that is not alpha-exhaustive; it says what to check. With a Simes test, a warning also appears if a negative correlation is entered in the Power tab or the Test tab (for Simes within groups, only pairs in the same group count). With two-sided p-values it appears only when the Simes test covers three or more hypotheses (for Simes within groups, a group of three or more). The Power tab uses whichever test is selected, and the R exports write the matching gMCP and graphicalMCP calls.
+
+### Simultaneous Confidence Intervals
+
+With Plain language unticked, the last section of the Test tab is **Simultaneous confidence intervals**. It works with the Bonferroni test and one-sided p-values. For a Simes or parametric test, two-sided p-values or an entangled graph, it shows a one-line message.
+
+1. Open **Simultaneous confidence intervals**.
+2. Choose **Which values favour treatment?** Larger values give lower bounds; smaller values give upper bounds.
+3. Choose the **Distribution of the test statistics**: normal, or t. For t, enter the degrees of freedom (one value for every hypothesis).
+4. For each hypothesis, enter the **Estimate** and its **SE** (standard error). Enter a **Null value** if it is not 0, such as a non-inferiority margin. The **Implied p** column shows the one-sided p-value they give.
+5. If you have no p-values yet, or want the test to use these, press **Use these p-values in the test**. It fills in the p-value table.
+6. Press **Run test**, or step through to the end. The bounds appear in a second table, with each hypothesis's result and the level its bound was worked out at.
+7. Press **Copy table** to copy the inputs and the bounds, as text or as a table for Word.
+
+The p-values in the table above decide the test. If an estimate and SE would give a different decision, an amber warning names both sets of rejections. Changing an estimate or SE after the test updates the bounds at once. The inputs are kept when you save the graph, share its link or undo.
 
 ## Explain It to a Team
 
@@ -149,10 +164,10 @@ Every export is in the Export tab. Pictures and TikZ show the graph as it is on 
 - **Title on the pictures:** a graph with a title has it above the graph in the PNG, SVG and TikZ pictures. To leave it out, untick **Put the title on the pictures (PNG, SVG and TikZ)** in the Export tab. The drawing and the beamer frames keep it.
 - **LaTeX (TikZ):** the same positions and curves as the canvas, with the `\usetikzlibrary` line it needs in a comment at the top. Greek letters in hypothesis labels, group names and symbolic weights are written as LaTeX symbols. A backslash and the characters <, > and | in labels, group names and the beamer captions are written as LaTeX text commands, so pdflatex prints them as typed. With boxes, each box in TikZ grows to fit its text. With descriptions shown, a group's band grows to fit them in TikZ; the line at the top then includes `fit`, so add it to your own `\usetikzlibrary` line. If a label, description or title holds characters pdflatex cannot print (such as Cyrillic, Chinese, Japanese or Korean letters, ★, ∞ or emoji), comment lines at the top name them and say what to use: XeLaTeX or LuaLaTeX with `fontspec` and a font that has them, `\usepackage[T1]{fontenc}` for letters such as ą and ę, or words in place of emoji. The beamer frame has the same lines. A ✓ in a label, description or title is written as `\checkmark`, so the first line then also names `\usepackage{amssymb}`; beamer loads it already.
 - **Beamer, step by step:** one frame with one overlay per rejection, following the steps you took in Test mode (or the automatic run on the p-values). Each overlay shows the levels and a caption. The last caption says "Final result" only once the test has finished; part way through a step-through, or in What if, it lists the hypotheses still open. With a closed test (Simes, Simes within groups or parametric), press Run test in the Test tab first: until then the frame shows only the initial graph. In each step, a rejected hypothesis is greyed (or green, with the green tick above), with the weight it was rejected at. A frame with descriptions shown is scaled down to fit the slide when it would not fit. The frame title is the graph's title, if it has one. It works with the Metropolis theme.
-- **R:** `graph_create()` for graphicalMCP, with `graph_test_shortcut()` when every p-value is entered; `matrix2graph()` for gMCP. For an entangled graph, see the Entangled Graphs section.
-- **SAP / protocol text:** a multiplicity section in the usual SAP order: hypotheses, error rate and procedure, initial allocation, propagation, conclusions, interim analyses and reporting, plus technical details for the Simes and parametric tests. Below it are tables of the hypotheses and initial levels, the transition weights and, for the parametric test, the correlations, then a reference list. Fill in the [square-bracket placeholders] (for example the success criterion and the software), number the tables to match your document, and export the graph as a PNG or SVG for the figure. Copy tables pastes into Word as a table, and into Pages as text separated by tabs.
+- **R:** `graph_create()` for graphicalMCP, with `graph_test_shortcut()` when every p-value is entered; `matrix2graph()` for gMCP. For an entangled graph, see the Entangled Graphs section. With the Bonferroni test and an estimate and SE for every hypothesis in the Test tab, the code also gives the simultaneous confidence bounds, ending with the Sketchpad's own bounds as a comment to compare with.
+- **SAP / protocol text:** a multiplicity section in the usual SAP order: hypotheses, error rate and procedure, initial allocation, propagation, conclusions, interim analyses and reporting, plus technical details for the Simes and parametric tests. Below it are tables of the hypotheses and initial levels, the transition weights and, for the parametric test, the correlations, then a reference list. For the Bonferroni test with one-sided p-values, the reporting paragraph also offers simultaneous confidence intervals that agree with the test. Fill in the [square-bracket placeholders] (for example the success criterion and the software), number the tables to match your document, and export the graph as a PNG or SVG for the figure. Copy tables pastes into Word as a table, and into Pages as text separated by tabs.
 - **Share link:** the whole graph is encoded in the link, so nothing is uploaded.
-- **Save as a file:** JSON that keeps weights, positions, colours, p-values and alpha.
+- **Save as a file:** JSON that keeps weights, positions, colours, p-values, alpha and the Test tab's interval inputs.
 - **How to cite:** the citation of the Sketchpad and its BibTeX entry, a sentence for a paper with its references, and buttons for the files to keep with the paper. See Cite a Graph in a Paper.
 - **Version in the files:** the TikZ code and the beamer frame end with a comment line naming the Sketchpad and its version. The SVG and PNG pictures hold the same in their metadata, which is not drawn.
 
