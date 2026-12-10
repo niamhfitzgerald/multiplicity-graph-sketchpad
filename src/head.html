@@ -301,6 +301,9 @@ table.t th, table.t td { padding: 5px 6px; border-bottom: 1px solid var(--line);
 table.t th { font-size: 13px; color: var(--muted); font-weight: 700; }
 table.t td input { width: 100%; min-width: 4.2em; min-height: 32px; padding: 0 6px; border: 1px solid var(--line-strong); border-radius: 6px; background: var(--canvas); font-variant-numeric: tabular-nums; }
 .mx-scroll { overflow-x: auto; }
+/* 1.5.0: three boxes a row, so the intervals table fits a phone */
+#ciInputs th, #ciInputs td { padding-left: 3px; padding-right: 3px; }
+#ciInputs td input { min-width: 3.8em; padding: 0 4px; }
 table.mx { border-collapse: separate; border-spacing: 3px; font-size: 14px; font-variant-numeric: tabular-nums; }
 table.mx th { font-size: 13px; color: var(--muted); padding: 2px 4px; text-align: center; white-space: nowrap; }
 table.mx th[scope="row"] { text-align: right; }

@@ -1,7 +1,7 @@
 'use strict';
 /* Version shown in About, the footer and the exports. Bump on every published change. */
-const APP_VERSION = '1.4.38';
-const APP_DATE = '2026-12-09';
+const APP_VERSION = '1.5.0';
+const APP_DATE = '2026-12-10';
 /* Public home of the source; shown in About when set. Repository name: multiplicity-graph-sketchpad. */
 const REPO_URL = 'https://github.com/niamhfitzgerald/multiplicity-graph-sketchpad';
 /* The author's LinkedIn profile; the header byline and About link to it. */
@@ -1734,7 +1734,10 @@ function exportGraphicalMCP(G) {
   let s = `# Written by Multiplicity Graph Sketchpad ${APP_VERSION}\nlibrary(graphicalMCP)\n${varsComment(G)}\ngraph <- graph_create(\n  hypotheses = c(${G.nodes.map(n => rNum(n.w)).join(', ')}),\n  transitions = matrix(c(\n${rows.join(',\n')}\n  ), nrow = ${m}, byrow = TRUE),\n  hyp_names = c(${G.nodes.map(n => rStr(n.label)).join(', ')})\n)\ngraph\n`;
   const x = graphicalMCPTest(G), call = `graph_test_closure(graph, p = ${pv}, alpha = ${fmtNum(G.alpha, 12)}`;
   if (pv) {
-    if (x.type === 'bonferroni') s += `\ngraph_test_shortcut(graph, p = ${pv}, alpha = ${fmtNum(G.alpha, 12)})\n`;
+    /* 1.5.0: with the Test tab's interval inputs, the test result is kept and the simultaneous bounds follow */
+    const ci = x.type === 'bonferroni' ? ciExport(G) : null;
+    if (ci && !ci.partial) s += ciGraphicalMCP(G, ci, pv);
+    else if (x.type === 'bonferroni') s += `\ngraph_test_shortcut(graph, p = ${pv}, alpha = ${fmtNum(G.alpha, 12)})\n${ci ? CI_PARTIAL_R : ''}`;
     else if (x.type === 'simes') s += `\n${call}, test_types = ${x.types})\n`;
     else if (x.type === 'simes-groups') s += `${x.pre}${call},\n  test_groups = ${x.groups}, test_types = ${x.types})\n`;
     else if (x.bad) s += x.pre;
@@ -1760,7 +1763,9 @@ function exportGMCP(G) {
   let s = `# Written by Multiplicity Graph Sketchpad ${APP_VERSION}\nlibrary(gMCP)\n${varsComment(G)}\nm <- matrix(c(\n${rows.join(',\n')}\n), nrow = ${m}, byrow = TRUE)\nweights <- c(${G.nodes.map(n => rNum(n.w)).join(', ')})\nrownames(m) <- colnames(m) <- c(${G.nodes.map(n => rStr(n.label)).join(', ')})\n\ngraph <- matrix2graph(m, weights)\ngraph\n`;
   const t = G.test || defaultTest();
   if (pv) {
-    if (t.type === 'bonferroni') s += `\ngMCP(graph, pvalues = ${pv}, alpha = ${fmtNum(G.alpha, 12)}${t.upscale ? ', upscale = TRUE' : ''})\n`;
+    const ci = t.type === 'bonferroni' ? ciExport(G) : null;
+    if (ci && !ci.partial) s += ciGMCP(G, ci, pv, !!t.upscale);
+    else if (t.type === 'bonferroni') s += `\ngMCP(graph, pvalues = ${pv}, alpha = ${fmtNum(G.alpha, 12)}${t.upscale ? ', upscale = TRUE' : ''})\n${ci ? CI_PARTIAL_R : ''}`;
     else if (t.type === 'simes' && !t.upscale) s += `\ngMCP(graph, pvalues = ${pv}, alpha = ${fmtNum(G.alpha, 12)}, test = "Simes")\n`;
     else if (t.type === 'simes') s += `\n# gMCP(test = "Simes") ignores upscale = TRUE, so the weighted Simes test with upscale uses gMCP.extended().\n${GMCP_EXTENDED_NOTE}gMCP.extended(graph, pvalues = ${pv}, alpha = ${fmtNum(G.alpha, 12)}, test = simes.test, upscale = TRUE)\n`;
     else if (t.type === 'simes-groups') {
@@ -2403,6 +2408,82 @@ function exportSVGPanels(panels, fmt, opts = {}) {
 /* The graph's title (1.4.18): one line of plain text, spaces collapsed, at most TITLE_MAX characters */
 const TITLE_MAX = 120;
 function readTitle(t) { return typeof t === 'string' ? t.replace(/\s+/g, ' ').trim().slice(0, TITLE_MAX) : ''; }
+/* 1.5.0: the Test tab's simultaneous interval inputs, kept as typed: on each hypothesis (est, se, delta) and in G.ci
+   (dir, dist, df). They are saved only when they are not blank, and the settings only when they are not the defaults
+   (larger values, normal), so a graph without them saves exactly as before. Older versions ignore them. */
+const CI_KEYS = ['est', 'se', 'delta'];
+/* A typed number: null when blank, NaN when not a number. A typographic minus is read as a minus. */
+function ciNum(s) { const t = String(s == null ? '' : s).trim().replace(/−/g, '-'); if (t === '') return null; const x = Number(t); return Number.isFinite(x) ? x : NaN; }
+/* The interval inputs for the R exports (1.5.0). null when the exports have no bounds to give: not the Bonferroni test, two-sided
+   p-values, an entangled graph, a p-value missing, or no interval input at all (so those exports are as before).
+   {partial: true} when an estimate, SE, null value or the degrees of freedom are missing or not numbers. Otherwise the numbers,
+   the settings and the Sketchpad's own bounds (simultaneousBounds), for a comment to compare with. */
+function ciExport(G) {
+  if (isEntangled(G) || (G.test || defaultTest()).type !== 'bonferroni' || G.sided === 'two' || !pVector(G)) return null;
+  if (!G.nodes.some(n => CI_KEYS.some(k => n[k]))) return null;
+  const s = ciSettingsOut(G.ci) || { dir: 'greater', dist: 'normal', df: '' };
+  const est = G.nodes.map(n => ciNum(n.est)), se = G.nodes.map(n => ciNum(n.se)), delta = G.nodes.map(n => { const v = ciNum(n.delta); return v == null ? 0 : v; });
+  const df = s.dist === 't' ? ciNum(s.df) : null;
+  if (est.some(x => !Number.isFinite(x)) || se.some(x => !(x > 0)) || delta.some(x => !Number.isFinite(x)) || (s.dist === 't' && !(df > 0))) return { partial: true };
+  const r = simultaneousBounds(G, id => parseP(G.nodes.find(n => n.id === id).p), G.alpha, new Map(G.nodes.map((n, i) => [n.id, { est: est[i], se: se[i], delta: delta[i] }])), { direction: s.dir, df });
+  return { est, se, delta, df, less: s.dir === 'less', r, sameDelta: delta.every(d => d === delta[0]) };
+}
+const CI_PARTIAL_R = '\n# Simultaneous confidence bounds: an estimate, standard error, null value or the degrees of freedom in the\n# Test tab is missing or not a number, so they are left out here.\n';
+/* The R lines shared by the graphicalMCP and gMCP exports (1.5.0) */
+function ciRHead(G, c, how) {
+  return `\n# Simultaneous one-sided ${c.less ? 'upper' : 'lower'} confidence bounds compatible with the test, ${fmtNum(100 * (1 - G.alpha), 12)}% together\n# (Bretz et al. 2009, section 3.2; Strassburger and Bretz 2008, eq. 10).\n# ${how}\n`;
+}
+function ciRVec(xs) { return `c(${xs.map(x => String(x)).join(', ')})`; }
+function ciRCrit(c) { return c.df == null ? 'qnorm(level, lower.tail = FALSE)' : `qt(level, df = ${String(c.df)}, lower.tail = FALSE)`; }
+function ciRGives(G, c) { return `# The Sketchpad gives: ${G.nodes.map(n => { const b = c.r.rows.get(n.id).bound; return `${n.label} ${b === -Infinity ? '-Inf' : b === Infinity ? 'Inf' : fmtNum(b, 4)}`; }).join(', ')}\n`; }
+/* The bounds written out from the test's rejections and final weights: rej and fin are the R expressions for them */
+function ciRByHand(G, c, rej, fin) {
+  const lab = c.less ? 'upper_bound' : 'lower_bound';
+  return `est <- ${ciRVec(c.est)}\nse <- ${ciRVec(c.se)}\ndelta <- ${ciRVec(c.delta)}  # null values\nw <- c(${G.nodes.map(n => rNum(n.w)).join(', ')})  # initial weights\n` +
+    `crit <- function(level) ${ciRCrit(c)}\nrejected <- ${rej}\nlevel <- ${fmtNum(G.alpha, 12)} * (if (all(rejected)) w else ${fin})\n` +
+    `marginal <- est ${c.less ? '+' : '-'} se * crit(level)  # ${c.less ? 'Inf' : '-Inf'} where the level is 0\n` +
+    `bound <- if (all(rejected)) ${c.less ? 'pmin' : 'pmax'}(delta, marginal) else ifelse(rejected, delta, marginal)\n` +
+    `data.frame(hypothesis = c(${G.nodes.map(n => rStr(n.label)).join(', ')}), rejected, level, ${lab} = bound, row.names = NULL)\n` + ciRGives(G, c);
+}
+function ciGraphicalMCP(G, c, pv) {
+  return `\nres <- graph_test_shortcut(graph, p = ${pv}, alpha = ${fmtNum(G.alpha, 12)})\nres\n` +
+    ciRHead(G, c, 'graphicalMCP has no function for them, so they are worked out here from the test\'s\n# rejections and final graph.') +
+    ciRByHand(G, c, 'res$outputs$rejected', 'res$outputs$graph$hypotheses');
+}
+/* gMCP: simConfint() when it gives the paper's bounds: a function of the standard errors for confint (with "normal" or "t"
+   it works them out from the p-values as if the null value were 0), one null value for all, and not every hypothesis
+   rejected (its function branch then gives every rejected hypothesis the null value, where the paper takes the larger of
+   the null value and the marginal bound). Otherwise the bounds written out with getRejected() and getWeights(), which
+   simConfint() itself uses. gMCP 0.8-17, R/graphMCP.R. */
+function ciGMCP(G, c, pv, upscale) {
+  const a = fmtNum(G.alpha, 12);
+  /* With the Test tab's upscale ticked, the gMCP code tests with upscale = TRUE, which can reject differently from the
+     Sketchpad's Bonferroni graph (independent review, 10 December). The bounds would then not be the Sketchpad's, so a
+     note takes their place. */
+  if (upscale) return `\ngMCP(graph, pvalues = ${pv}, alpha = ${a}, upscale = TRUE)\n\n# Simultaneous confidence bounds are left out here: with upscale = TRUE, gMCP() can reject\n# differently from the Sketchpad's Bonferroni graph, which does not upscale. Untick "Upscale weights"\n# in the Test tab to add them.\n`;
+  if (c.sameDelta && !c.r.all) {
+    const q = c.df == null ? 'qnorm(alpha, lower.tail = FALSE)' : `qt(alpha, df = ${String(c.df)}, lower.tail = FALSE)`;
+    return `\ngMCP(graph, pvalues = ${pv}, alpha = ${a})\n` +
+      ciRHead(G, c, 'With gMCP\'s simConfint(). The bounds come from a function of the standard errors: with\n# confint = "normal" or "t", simConfint() would work them out from the p-values as if the null\n# value were 0.') +
+      `est <- ${ciRVec(c.est)}\nse <- ${ciRVec(c.se)}\nnames(est) <- names(se) <- c(${G.nodes.map(n => rStr(n.label)).join(', ')})\n` +
+      `bound <- function(node, alpha) ${c.less ? `c(-Inf, est[[node]] + se[[node]] * ${q})` : `c(est[[node]] - se[[node]] * ${q}, Inf)`}\n` +
+      `simConfint(graph, pvalues = ${pv}, confint = bound, alternative = "${c.less ? 'less' : 'greater'}", estimates = est,\n  alpha = ${a}, mu = ${String(c.delta[0])})\n` + ciRGives(G, c);
+  }
+  const why = [];
+  if (c.r.all) why.push(`with every hypothesis rejected, its function branch gives each the null value, where\n# the paper takes the ${c.less ? 'smaller' : 'larger'} of the null value and the marginal bound`);
+  if (!c.sameDelta) why.push('it takes one null value for all hypotheses');
+  return `\nresult <- gMCP(graph, pvalues = ${pv}, alpha = ${a})\nresult\n` +
+    ciRHead(G, c, `Worked out here from the test's rejections and final weights, not with simConfint():\n# ${why.join(';\n# ')}.`) +
+    ciRByHand(G, c, 'getRejected(result)', 'getWeights(result)');
+}
+/* From a file or link: a string or a number, else blank */
+function ciText(v) { return typeof v === 'string' ? v.trim() : typeof v === 'number' && Number.isFinite(v) ? String(v) : ''; }
+/* The settings to save, or undefined for the defaults */
+function ciSettingsOut(ci) {
+  if (!ci || typeof ci !== 'object') return undefined;
+  const o = { dir: ci.dir === 'less' ? 'less' : 'greater', dist: ci.dist === 't' ? 't' : 'normal', df: ciText(ci.df) };
+  return o.dir === 'greater' && o.dist === 'normal' && !o.df ? undefined : o;
+}
 function serializeGraph(G) {
   const ent = isEntangled(G);
   if (ent) entSync(G);
@@ -2412,11 +2493,12 @@ function serializeGraph(G) {
   const edgeOut = e => ({ from: e.from, to: e.to, weight: Q.exact(e.g), bend: e.bend == null ? null : Math.round(e.bend * 10) / 10, expr: e.expr || undefined });
   return {
     format: 'multiplicity-graph', version: ent ? 2 : 1, generator: 'Multiplicity Graph Sketchpad ' + APP_VERSION, alpha: G.alpha, sided: G.sided === 'two' ? 'two' : 'one', note: G.note || '', title: G.title || undefined, showDesc: G.showDesc ? true : undefined, shape: G.shape === 'box' ? 'box' : undefined,
-    nodes: v0.nodes.map(n => ({ id: n.id, label: n.label, weight: Q.exact(n.w), x: Math.round(n.x), y: Math.round(n.y), p: n.p || '', color: n.color || '', desc: n.desc || '', group: n.group || '', wexpr: n.wexpr || undefined })),
+    nodes: v0.nodes.map(n => ({ id: n.id, label: n.label, weight: Q.exact(n.w), x: Math.round(n.x), y: Math.round(n.y), p: n.p || '', color: n.color || '', desc: n.desc || '', group: n.group || '', wexpr: n.wexpr || undefined, est: n.est || undefined, se: n.se || undefined, delta: n.delta || undefined })),
     edges: v0.edges.map(edgeOut),
     vars: Object.keys(G.vars || {}).length ? Object.fromEntries(Object.entries(G.vars).map(([k, v]) => [k, Q.exact(v)])) : undefined,
     diag: ent ? [] : Object.keys(G.diag || {}).filter(k => G.diag[k] && !Q.isZero(G.diag[k])).map(k => ({ id: k, weight: Q.exact(G.diag[k]) })),
     test: serializeTest(G.test),
+    ci: ciSettingsOut(G.ci),
     optimisation: !ent && G.opt ? writeOptimisationBlock(G.opt) : undefined,
     ent: ent ? {
       c: G.ent.c.map(v => Q.exact(v)),
@@ -2472,7 +2554,9 @@ function deserializeGraph(o, keepIds, startId) {
     if (keepIds) { id = oldId; const k = parseInt(String(id).replace(/\D/g, ''), 10); if (k > maxId) maxId = k; }
     else id = 'n' + (next++);
     map.set(oldId, id); map.set(String(i), id);
-    return { id, label: oneLineLabel(String(n.label != null ? n.label : 'H' + (i + 1))), w: num(n.weight != null ? n.weight : 0, 'the weight'), x: +n.x || 0, y: +n.y || 0, p: n.p != null ? String(n.p) : '', color: validColor(n.color), desc: n.desc != null ? String(n.desc) : '', group: n.group != null ? String(n.group) : '', wexpr: keepExpr(n.wexpr) };
+    const node = { id, label: oneLineLabel(String(n.label != null ? n.label : 'H' + (i + 1))), w: num(n.weight != null ? n.weight : 0, 'the weight'), x: +n.x || 0, y: +n.y || 0, p: n.p != null ? String(n.p) : '', color: validColor(n.color), desc: n.desc != null ? String(n.desc) : '', group: n.group != null ? String(n.group) : '', wexpr: keepExpr(n.wexpr) };
+    for (const k of CI_KEYS) { const v = ciText(n[k]); if (v) node[k] = v; }
+    return node;
   });
   const edges = [];
   for (const e of listOf(o.edges, 'list of arrows')) {
@@ -2487,6 +2571,7 @@ function deserializeGraph(o, keepIds, startId) {
   for (const d of listOf(o.diag, 'diagonal entries')) { const id = map.get(String(d.id)); if (id) diag[id] = num(d.weight, 'a diagonal entry'); }
   const alpha = Number(o.alpha);
   const Gout = { nodes, edges, diag, alpha: alpha > 0 && alpha < 1 ? alpha : 0.025, sided: o.sided === 'two' ? 'two' : 'one', note: String(o.note || ''), title: readTitle(o.title), showDesc: o.showDesc === true, shape: o.shape === 'box' ? 'box' : undefined, test: deserializeTest(o.test, map), vars };
+  const ci = ciSettingsOut(o.ci); if (ci) Gout.ci = ci;
   /* Version 2: entangled components. A file with a damaged "ent" block falls back to the top-level graph. */
   if (o.ent && typeof o.ent === 'object' && Array.isArray(o.ent.comps) && o.ent.comps.length) {
     const comps = o.ent.comps.map(cs => {
@@ -2548,6 +2633,9 @@ function encodeShare(G) {
   if (G.showDesc) c.D = 1;
   if (G.shape === 'box') c.B = 1;
   if (G.opt && G.opt.share && !isEntangled(G)) c.o = writeOptimisationBlock(G.opt);
+  /* 1.5.0: the interval inputs, per hypothesis [estimate, SE, null value] without trailing blanks, and the settings */
+  const ciRows = G.nodes.map(n => { const r = CI_KEYS.map(k => n[k] || ''); while (r.length && r[r.length - 1] === '') r.pop(); return r; }), ciSet = ciSettingsOut(G.ci);
+  if (ciRows.some(r => r.length) || ciSet) { c.I = {}; if (ciRows.some(r => r.length)) c.I.n = ciRows; if (ciSet) c.I.c = ciSet; }
   if (isEntangled(G)) {
     /* Entangled components: c (component weights), a (active), k (per component: w, e and optional expressions) */
     const o = serializeGraph(G);
@@ -2574,8 +2662,11 @@ function decodeShare(token) {
     nodes: c.n.map((r, i) => ({ id: String(i), label: r[0], weight: r[1], x: r[2], y: r[3], p: r[4], color: r[5] ? '#' + r[5] : '', desc: r[6] || '', group: r[7] || '', wexpr: c.x && c.x.n[i] ? c.x.n[i] : undefined })),
     edges: c.e.map((r, k) => ({ from: String(r[0]), to: String(r[1]), weight: r[2], bend: r[3], expr: c.x && c.x.e[k] ? c.x.e[k] : undefined })),
     vars: c.x ? c.x.v : undefined,
-    optimisation: c.o && typeof c.o === 'object' ? c.o : undefined
+    optimisation: c.o && typeof c.o === 'object' ? c.o : undefined,
+    ci: c.I && typeof c.I === 'object' ? c.I.c : undefined
   };
+  const ciRows = c.I && typeof c.I === 'object' && Array.isArray(c.I.n) ? c.I.n : null;
+  if (ciRows) out.nodes.forEach((n, i) => { const r = ciRows[i]; if (Array.isArray(r)) CI_KEYS.forEach((k, j) => { if (r[j] != null) n[k] = r[j]; }); });
   if (c.E && typeof c.E === 'object' && Array.isArray(c.E.k) && c.E.k.length) {
     out.version = 2;
     out.ent = {
@@ -2918,6 +3009,51 @@ function runSelfTest() {
     const back = deserializeGraph(decodeShare(encodeShare(G)), false, 1).G;
     return (JSON.stringify(serializeGraph(back).edges) === JSON.stringify(serializeGraph(G).edges) && back.nodes.map(n => n.label + Q.exact(n.w)).join() === G.nodes.map(n => n.label + Q.exact(n.w)).join()) || 'round trip changed the graph';
   });
+  check('Interval inputs (1.5.0): the estimates, SEs, null values and settings come back from the saved file, the share link and the undo copy; a graph without them saves and links exactly as before; odd values in a file are read as blank or as the defaults', () => {
+    const { G } = deserializeGraph(generatedTemplate('holm', 3), false, 1);
+    const bare = JSON.stringify(serializeGraph(G)), link0 = b64urlDecode(encodeShare(G).slice(2));
+    if (/"(est|se|delta|ci)"/.test(bare) || /"I"/.test(link0)) return 'a graph without inputs gained fields';
+    G.nodes[0].est = '0.3'; G.nodes[0].se = '0.102'; G.nodes[1].delta = '-0.1'; G.nodes[2].se = '1e-3';
+    G.ci = { dir: 'less', dist: 't', df: '9' };
+    const pick = g => JSON.stringify([g.nodes.map(n => [n.est || '', n.se || '', n.delta || '']), g.ci || null]);
+    const want = pick(G);
+    const viaFile = deserializeGraph(JSON.parse(JSON.stringify(serializeGraph(G))), false, 1).G;
+    const viaLink = deserializeGraph(decodeShare(encodeShare(G)), false, 1).G;
+    const viaUndo = deserializeGraph(JSON.parse(JSON.stringify(serializeGraph(G))), true).G;
+    for (const [k, g] of [['file', viaFile], ['link', viaLink], ['undo', viaUndo]]) if (pick(g) !== want) return k + ': ' + pick(g);
+    const o = JSON.parse(bare); o.nodes[0].est = 0.25; o.nodes[1].se = { x: 1 }; o.nodes[2].delta = ['0']; o.ci = { dir: 'up', dist: 'cauchy', df: 9 };
+    const g = deserializeGraph(o, false, 1).G;
+    return pick(g) === JSON.stringify([[['0.25', '', ''], ['', '', ''], ['', '', '']], { dir: 'greater', dist: 'normal', df: '9' }]) || 'odd values: ' + pick(g);
+  });
+  check('Interval R code (1.5.0): Schmidt and Brannath (2015) Scenario 2 gives graphicalMCP code from res$outputs$rejected and res$outputs$graph$hypotheses, and gMCP simConfint() with mu = 0; Scenario 1 (all rejected) gives gMCP code written out with getRejected() and getWeights(); each names the Sketchpad\'s bounds; a missing SE gives a note instead; without inputs, with Simes or with two-sided p-values the code is as before; the SAP text names the compatible intervals for the one-sided Bonferroni graph only', () => {
+    const sb = est => {
+      const o = generatedTemplate('holm', 3); o.nodes.forEach((n, i) => { n.weight = ['1/2', '1/4', '1/4'][i]; });
+      o.edges = [[0, 1], [1, 2]].map(([a, b]) => ({ from: o.nodes[a].id, to: o.nodes[b].id, weight: '1' }));
+      const G = deserializeGraph(o, false, 1).G, se = [0.102, 0.097, 0.105];
+      G.nodes.forEach((n, i) => { n.est = String(est[i]); n.se = String(se[i]); n.p = String(pnormUpper(est[i] / se[i])); });
+      return G;
+    };
+    const copy = G => { const H = deserializeGraph(JSON.parse(JSON.stringify(serializeGraph(G))), false, 1).G; return H; };
+    const strip = G => { const H = copy(G); H.nodes.forEach(n => { delete n.est; delete n.se; delete n.delta; }); delete H.ci; return H; };
+    const G2 = sb([0.300, 0.190, 0.385]), G1 = sb([0.240, 0.210, 0.385]);
+    const g2 = exportGraphicalMCP(G2), m2 = exportGMCP(G2), m1 = exportGMCP(G1);
+    if (!g2.includes('rejected <- res$outputs$rejected\n') || !g2.includes('else res$outputs$graph$hypotheses)') || !g2.includes('# The Sketchpad gives: H1 0, H2 -0.01179, H3 0')) return 'graphicalMCP, Scenario 2';
+    if (!/simConfint\(graph, pvalues = .*confint = bound, alternative = "greater"/.test(m2) || !m2.includes('mu = 0)') || !m2.includes('# The Sketchpad gives: H1 0, H2 -0.01179, H3 0')) return 'gMCP, Scenario 2';
+    if (/simConfint\(graph/.test(m1) || !m1.includes('rejected <- getRejected(result)') || !m1.includes('# The Sketchpad gives: H1 0.01138, H2 0, H3 0.1227')) return 'gMCP, Scenario 1';
+    const Gp = copy(G2); delete Gp.nodes[1].se;
+    if (!exportGraphicalMCP(Gp).includes('missing or not a number') || /res <- |result <- /.test(exportGraphicalMCP(Gp) + exportGMCP(Gp))) return 'a missing SE';
+    const B2 = strip(G2);
+    if (/Simultaneous|res <- |result <- /.test(exportGraphicalMCP(B2) + exportGMCP(B2))) return 'without inputs';
+    /* Upscale ticked (independent review, 10 December): gMCP(upscale = TRUE) can reject differently, so its code gives a note */
+    const U = copy(G2); U.test.upscale = true;
+    if (!exportGMCP(U).includes('left out here: with upscale = TRUE') || /Sketchpad gives|simConfint\(graph/.test(exportGMCP(U)) || !exportGraphicalMCP(U).includes('# The Sketchpad gives: H1 0, H2 -0.01179, H3 0')) return 'upscale';
+    for (const f of [G => { G.test.type = 'simes'; }, G => { G.sided = 'two'; }]) {
+      const A = copy(G2), B = strip(G2); f(A); f(B);
+      if (exportGraphicalMCP(A) !== exportGraphicalMCP(B) || exportGMCP(A) !== exportGMCP(B)) return 'Simes or two-sided';
+      if (/Strassburger/.test(sapText(A).paragraphs.join(' '))) return 'SAP text: compatible intervals named for Simes or two-sided';
+    }
+    return /compatible with the testing procedure \(Strassburger and Bretz, 2008/.test(sapText(B2).paragraphs.join(' ')) || 'SAP text: no compatible intervals';
+  });
   return res;
 }
 
@@ -3012,6 +3148,128 @@ function qnorm(p) {
   if (p > 1 - pl) { q = Math.sqrt(-2 * Math.log(1 - p)); return -(((((c[0] * q + c[1]) * q + c[2]) * q + c[3]) * q + c[4]) * q + c[5]) / ((((d[0] * q + d[1]) * q + d[2]) * q + d[3]) * q + 1); }
   q = p - 0.5; r = q * q;
   return (((((a[0] * r + a[1]) * r + a[2]) * r + a[3]) * r + a[4]) * r + a[5]) * q / (((((b[0] * r + b[1]) * r + b[2]) * r + b[3]) * r + b[4]) * r + 1);
+}
+/* ---------- The t distribution (1.5.0, for the simultaneous confidence bounds) ----------
+   lnGamma: Lanczos approximation (g = 7, nine coefficients), relative error about 1e-15 for x > 0.
+   betaInc: the regularised incomplete beta function I_x(a, b) by its continued fraction (modified Lentz), as in Press,
+   Teukolsky, Vetterling and Flannery (2007), Numerical Recipes, 3rd edition, section 6.4.
+   ptUpper(t, df) = P(T > t) for T with df degrees of freedom (df > 0, not only whole numbers); qtUpper(g, df) is the t with
+   P(T > t) = g, found by Newton's method inside a bracket. Both are checked against R's pt() and qt() in the self-tests.
+   Above 1e7 degrees of freedom the normal distribution is used. */
+function lnGamma(x) {
+  const c = [0.99999999999980993, 676.5203681218851, -1259.1392167224028, 771.32342877765313, -176.61502916214059,
+    12.507343278686905, -0.13857109526572012, 9.9843695780195716e-6, 1.5056327351493116e-7];
+  if (x < 0.5) return Math.log(Math.PI / Math.abs(Math.sin(Math.PI * x))) - lnGamma(1 - x);
+  x -= 1;
+  let a = c[0];
+  const t = x + 7.5;
+  for (let i = 1; i < 9; i++) a += c[i] / (x + i);
+  return 0.5 * Math.log(2 * Math.PI) + (x + 0.5) * Math.log(t) - t + Math.log(a);
+}
+function betaCF(a, b, x) {
+  const tiny = 1e-300, eps = 1e-16;
+  let c = 1, d = 1 - (a + b) * x / (a + 1);
+  if (Math.abs(d) < tiny) d = tiny;
+  d = 1 / d;
+  let h = d;
+  for (let m = 1; m <= 5000; m++) {
+    const m2 = 2 * m;
+    let aa = m * (b - m) * x / ((a + m2 - 1) * (a + m2));
+    d = 1 + aa * d; if (Math.abs(d) < tiny) d = tiny;
+    c = 1 + aa / c; if (Math.abs(c) < tiny) c = tiny;
+    d = 1 / d; h *= d * c;
+    aa = -(a + m) * (a + b + m) * x / ((a + m2) * (a + m2 + 1));
+    d = 1 + aa * d; if (Math.abs(d) < tiny) d = tiny;
+    c = 1 + aa / c; if (Math.abs(c) < tiny) c = tiny;
+    d = 1 / d;
+    const del = d * c;
+    h *= del;
+    if (Math.abs(del - 1) < eps) break;
+  }
+  return h;
+}
+function betaInc(a, b, x) {
+  if (x <= 0) return 0;
+  if (x >= 1) return 1;
+  const front = Math.exp(lnGamma(a + b) - lnGamma(a) - lnGamma(b) + a * Math.log(x) + b * Math.log(1 - x));
+  return x < (a + 1) / (a + b + 2) ? front * betaCF(a, b, x) / a : 1 - front * betaCF(b, a, 1 - x) / b;
+}
+function ptUpper(t, df) {
+  if (Number.isNaN(t)) return NaN;
+  if (!(df <= 1e7)) return pnormUpper(t);
+  if (t === Infinity) return 0;
+  if (t === -Infinity) return 1;
+  /* P(|T| > |t|) = I_x(df/2, 1/2) with x = df/(df + t^2) */
+  const both = betaInc(df / 2, 0.5, df / (df + t * t));
+  return t > 0 ? both / 2 : 1 - both / 2;
+}
+function dt(t, df) {
+  return Math.exp(lnGamma((df + 1) / 2) - lnGamma(df / 2) - 0.5 * Math.log(df * Math.PI) - (df + 1) / 2 * Math.log1p(t * t / df));
+}
+function qtUpper(g, df) {
+  if (!(g > 0)) return Infinity;
+  if (g >= 1) return -Infinity;
+  if (!(df <= 1e7)) return -qnorm(g);
+  if (g > 0.5) return -qtUpper(1 - g, df);
+  if (g === 0.5) return 0;
+  /* bracket [lo, hi] with ptUpper(lo) >= g > ptUpper(hi), then Newton steps kept inside it, else bisection */
+  let lo = 0, hi = Math.max(1, -qnorm(g));
+  while (ptUpper(hi, df) >= g) { lo = hi; hi *= 2; if (hi > 1e300) return Infinity; }
+  let t = Math.min(hi, Math.max(lo, -qnorm(g)));
+  for (let it = 0; it < 200; it++) {
+    const f = ptUpper(t, df) - g;
+    if (f > 0) lo = t; else hi = t;
+    let next = t + f / dt(t, df);
+    if (!(next > lo && next < hi)) next = (lo + hi) / 2;
+    if (Math.abs(next - t) <= 1e-15 * Math.max(1, Math.abs(t))) return next;
+    t = next;
+    if (hi - lo <= 1e-15 * Math.max(1, hi)) return t;
+  }
+  return t;
+}
+/* ---------- Simultaneous confidence bounds for the Bonferroni graph (1.5.0) ----------
+   Bretz, Maurer, Brannath and Posch (2009), section 3.2, pp. 595-596, from Strassburger and Bretz (2008), eq. (10),
+   p. 4919. For one-sided H_i: theta_i <= delta_i, the marginal lower bound at level 1 - gamma is
+   L_i(gamma) = est_i - se_i q(gamma), with q(gamma) the upper gamma quantile of the normal or t distribution. The
+   Bonferroni graph is run at alpha on the p-values pOf (the Test tab's decisions):
+     H_i not rejected:                L_i(alpha w_i), with w_i its weight in the final graph (a weight of 0 gives -Infinity);
+     H_i rejected, not all rejected:  delta_i;
+     every hypothesis rejected:       max(delta_i, L_i(alpha w_i)), with w_i the initial weight. Strassburger and Bretz
+                                      (2008, p. 4920) allow any levels fixed in advance here; alpha w_i is their natural
+                                      choice, and gMCP 0.8-17's. Kluge and Brannath (2026, eq. 2) state the same
+                                      three cases, with any levels fixed in advance that sum to alpha (independent
+                                      review, 10 December: arXiv 2605.12103v1).
+   gMCP's simConfint() follows the same rule in its "normal" and "t" branch (its function branch gives every rejected
+   hypothesis mu even when all are rejected). With smaller values favouring treatment (H_i: theta_i >= delta_i) the
+   bounds are upper bounds, est_i + se_i q(gamma), with min in place of max.
+   inputs: Map id -> { est, se, delta }, numbers; a hypothesis whose est or se is missing gets bound null.
+   opts: { direction: 'greater' (default) or 'less', df: null for the normal distribution, or a number above 0 }.
+   Returns { rejected: Set, all, rows: Map id -> { bound, gamma, kind, implied, beyond } }: gamma is the level used,
+   kind is 'open', 'rejected' or 'all', implied is the one-sided p-value the estimate and SE give, and beyond is true when
+   the bound lies strictly beyond delta (above it for 'greater'). The bounds agree with the test when beyond holds only
+   for rejected hypotheses; beyond on an open hypothesis means the estimate and SE disagree with its p-value.
+   Not for entangled graphs: returns { error }. */
+function simultaneousBounds(G, pOf, alpha, inputs, opts = {}) {
+  if (isEntangled(G)) return { error: 'Simultaneous confidence bounds are not available for entangled graphs.' };
+  const less = opts.direction === 'less', df = opts.df == null ? null : Number(opts.df);
+  if (df != null && !(df > 0)) return { error: 'The degrees of freedom must be a number above 0.' };
+  const q = g => (df == null ? -qnorm(g) : qtUpper(g, df));
+  const r = runProcedure(stateFromGraph(G), pOf, alpha);
+  const rejected = new Set(r.order), all = rejected.size === G.nodes.length && G.nodes.length > 0;
+  const rows = new Map();
+  for (const n of G.nodes) {
+    const x = inputs.get(n.id) || {}, est = Number(x.est), se = Number(x.se), delta = x.delta == null || x.delta === '' ? 0 : Number(x.delta);
+    if (x.est == null || x.est === '' || x.se == null || x.se === '' || !Number.isFinite(est) || !(se > 0) || !Number.isFinite(delta)) { rows.set(n.id, { bound: null }); continue; }
+    const kind = all ? 'all' : rejected.has(n.id) ? 'rejected' : 'open';
+    const w = kind === 'all' ? Q.toNum(n.w) : kind === 'open' ? Q.toNum(r.final.w.get(n.id) || Q.ZERO) : 0;
+    const gamma = kind === 'rejected' ? null : alpha * w;
+    const marginal = gamma == null ? null : (gamma > 0 ? (less ? est + se * q(gamma) : est - se * q(gamma)) : (less ? Infinity : -Infinity));
+    const bound = kind === 'rejected' ? delta : kind === 'all' ? (less ? Math.min(delta, marginal) : Math.max(delta, marginal)) : marginal;
+    const zv = (est - delta) / se, tail = v => (df == null ? pnormUpper(v) : ptUpper(v, df));
+    const implied = less ? tail(-zv) : tail(zv);
+    rows.set(n.id, { bound, gamma, kind, implied, beyond: less ? bound < delta : bound > delta });
+  }
+  return { rejected, all, rows };
 }
 /* Lower Cholesky factor of R (row-major, m x m), or null when R is not positive definite.
    psd (1.4.0): also accept a singular but valid (positive semi-definite) matrix, as for a full population, a
@@ -3599,10 +3857,14 @@ function runAllSelfTests() {
     for (const w of want) if (!t.includes(w)) return 'missing: ' + w;
     /* without descriptions the hypotheses placeholder names the estimand attributes (1.4.15) */
     if (!sapText(bretz()).paragraphs.join(' ').includes('handling of intercurrent events, summary measure and direction (the estimand, ICH E9(R1))')) return 'missing: the estimand in the hypotheses placeholder';
-    if (/Sarkar|equation 3|section 3\.2/.test(t)) return 'a corrected citation came back';
-    /* Bretz et al. (2009) plus the three references cited inside the interim analyses placeholder (1.1.6) */
+    /* 1.1.4 corrected "Bretz et al., 2011, section 3.2" for the parametric test. From 1.5.0 the Reporting paragraph rightly
+       cites Bretz et al. (2009), section 3.2, for the compatible intervals, so the guard names the 2011 paper. */
+    if (/Sarkar|equation 3|2011, section 3\.2/.test(t)) return 'a corrected citation came back';
+    /* Bretz et al. (2009) plus the three references cited inside the interim analyses placeholder (1.1.6), and from 1.5.0
+       Strassburger and Bretz (2008) for the compatible intervals in the Reporting paragraph */
     if (!/Glimm, Maurer and Bretz, 2010; Maurer, Glimm and Bretz, 2011, section 3\.1/.test(t) || !/Maurer and Bretz, 2013, section 4/.test(t)) return 'interim analyses placeholder';
-    return (sap.heads.length === sap.paragraphs.length && sap.refs.length === 4) || 'heads or references wrong';
+    if (!/compatible with the testing procedure \(Strassburger and Bretz, 2008; Bretz et al\., 2009, section 3\.2\), will also be presented\. The compatible intervals show only that the effect of a rejected hypothesis lies beyond its null value/.test(t)) return 'the compatible intervals in Reporting';
+    return (sap.heads.length === sap.paragraphs.length && sap.refs.length === 5) || 'heads or references wrong';
   });
   check('What would it take: H3 (p = 0.0014) needs H1; with p = 0.01 it needs H1 and H2; best level 0.025', () => {
     const G = bretz(), ids = G.nodes.map(n => n.id), lab = id => G.nodes[ids.indexOf(id)].label;
@@ -3986,6 +4248,7 @@ const SAP_REF = {
   maurerbretz2013b: 'Maurer W, Bretz F (2013). Multiple testing in group sequential trials using graphical approaches. Statistics in Biopharmaceutical Research 5(4):311–320.',
   glimm2010: 'Glimm E, Maurer W, Bretz F (2010). Hierarchical testing of multiple endpoints in group-sequential trials. Statistics in Medicine 29(2):219–228. doi:10.1002/sim.3748',
   maurer2011: 'Maurer W, Glimm E, Bretz F (2011). Multiple and repeated testing of primary, coprimary, and secondary hypotheses. Statistics in Biopharmaceutical Research 3(2):336–352.',
+  strassburger2008: 'Strassburger K, Bretz F (2008). Compatible simultaneous lower confidence bounds for the Holm procedure and other Bonferroni-based closed tests. Statistics in Medicine 27(24):4914–4927.',
   spiers2026: 'Spiers ADV, Grayling MJ, Wheeler GM, Mander AP (2026). Gain-function optimisation of graphical multiple testing procedures for confirmatory clinical trials. arXiv:2609.19994.'
 };
 /* The sentence for a paper in the Export tab's How to cite (1.4.38; plan of 9 December, Niamh's choice "Sketchpad and
@@ -4164,7 +4427,11 @@ function sapText(G, opts = {}) {
   add('Conclusions', 'A hypothesis rejected by this procedure will be declared statistically significant. No confirmatory conclusion will be drawn for a hypothesis that is not rejected. [The study will be considered positive if ...]');
   add('Interim analyses', 'Each hypothesis will be tested once, at the final analysis. [Or, for a group sequential design: state the spending function and the definition of the information fraction for each hypothesis. The boundary for a hypothesis at each look will be computed from its spending function at its current local level, not by scaling a boundary computed at the full α (Maurer and Bretz, 2013, section 4). When a hypothesis gains level after a rejection, its boundaries will be computed again at the new level. A hypothesis rejected at one look stays rejected at later looks. State whether a hypothesis may be rejected on the evidence of an earlier look (sequential p-values) or only on the current look (repeated p-values). A secondary hypothesis will not be tested with the single-analysis critical value at α at the look where its primary hypothesis is rejected; that strategy can raise the family-wise error rate above α (Glimm, Maurer and Bretz, 2010; Maurer, Glimm and Bretz, 2011, section 3.1). Its boundary will come from its own spending function, as if it were tested at every look. State how treatment effects will be estimated if the trial stops early, since unadjusted estimates tend to run high after early stopping.]');
   cite('maurerbretz2013b', 'glimm2010', 'maurer2011');
-  add('Reporting', `Unadjusted p-values will be reported for every hypothesis, [together with multiplicity-adjusted p-values (${closed ? 'for each hypothesis, the largest p-value of the intersection hypotheses containing it, where the p-value of an intersection hypothesis is the smallest level at which it can be rejected; Bretz et al., 2011, section 3.2' : 'Bretz et al., 2009, section 3.1'})], each labelled as unadjusted or adjusted. Confidence intervals will be presented at the nominal [95%] level and are not adjusted for multiplicity[; Bonferroni-adjusted confidence intervals will also be presented]. Conclusions about the hypotheses will be based on the testing procedure above. Analyses will use [software and version].`);
+  /* 1.5.0: for the Bonferroni graph with one-sided p-values, the bracket also offers the compatible simultaneous intervals of
+     the Test tab (Strassburger and Bretz, 2008, eq. (10), p. 4919; Bretz et al., 2009, section 3.2, pp. 595-596) */
+  const sci = !closed && !ent && !two;
+  if (sci) cite('strassburger2008');
+  add('Reporting', `Unadjusted p-values will be reported for every hypothesis, [together with multiplicity-adjusted p-values (${closed ? 'for each hypothesis, the largest p-value of the intersection hypotheses containing it, where the p-value of an intersection hypothesis is the smallest level at which it can be rejected; Bretz et al., 2011, section 3.2' : 'Bretz et al., 2009, section 3.1'})], each labelled as unadjusted or adjusted. Confidence intervals will be presented at the nominal [95%] level and are not adjusted for multiplicity${sci ? `[; Bonferroni-adjusted confidence intervals, or one-sided simultaneous confidence intervals compatible with the testing procedure (Strassburger and Bretz, 2008; Bretz et al., 2009, section 3.2), will also be presented. The compatible intervals show only that the effect of a rejected hypothesis lies beyond its null value, unless every hypothesis is rejected]` : '[; Bonferroni-adjusted confidence intervals will also be presented]'}. Conclusions about the hypotheses will be based on the testing procedure above. Analyses will use [software and version].`);
 
   /* 6. Technical details (closed tests only) */
   const tables = [];
@@ -5941,6 +6208,87 @@ function runLiteratureSelfTests() {
       const st0 = stateFromGraph(G), b = after(G, ['H1']), c = after(G, ['H1', 'H2']), d = after(G, ['H1', 'H2', 'H4']), e = after(G, ['H1', 'H3']), f = after(G, ['H1', 'H3', 'H2']);
       const got = [G.nodes.map(n => Q.exact(st0.w.get(n.id))).join(', '), [wOf(G, b, 'H2'), wOf(G, b, 'H3'), wOf(G, b, 'H4')].join(' '), [wOf(G, c, 'H3'), wOf(G, c, 'H4')].join(' '), wOf(G, d, 'H3'), [wOf(G, e, 'H2'), wOf(G, e, 'H4')].join(' '), wOf(G, f, 'H4')].join('; ');
       if (got !== want) return `g1 = ${g1}, g2 = ${g2}: ${got}`;
+    }
+    return true;
+  });
+  /* ---------- Simultaneous confidence bounds (1.5.0, stage 4) ---------- */
+  check('t distribution: upper quantiles match R qt() to a relative 1e-9 (df 1, 2, 3, 5, 9, 30 and 200; upper tail 0.25, 0.025, 0.0125, 0.001 and 1e-6), and the lower tail follows by symmetry', () => {
+    const R = { 1: [1, 12.7062047362, 25.4516995794, 318.308838986, 318309.886174], 2: [0.816496580928, 4.30265272975, 6.20534681657, 22.3271247701, 707.105720516],
+      3: [0.764892328404, 3.18244630528, 4.1765348461, 10.2145318524, 103.299467779], 5: [0.7266868438, 2.57058183564, 3.16338144975, 5.89342953136, 24.7710297204],
+      9: [0.702722146751, 2.2621571628, 2.68501084682, 4.29680566273, 10.7201604099], 30: [0.682755693321, 2.0422724563, 2.3595624587, 3.38518486683, 5.87111712041],
+      200: [0.675718411404, 1.97189622363, 2.25840318393, 3.13147981422, 4.89730210282] };
+    const g = [0.25, 0.025, 0.0125, 0.001, 1e-6];
+    for (const df of Object.keys(R)) for (let i = 0; i < g.length; i++) {
+      const got = qtUpper(g[i], +df), want = R[df][i];
+      if (Math.abs(got - want) > 1e-9 * want) return `df ${df}, upper tail ${g[i]}: ${got} against ${want}`;
+      if (Math.abs(qtUpper(1 - g[i], +df) + got) > 1e-9 * want) return `df ${df}: lower tail ${1 - g[i]} is not minus the upper`;
+    }
+    return true;
+  });
+  check('t distribution: tail probabilities match R pt(lower.tail = FALSE) to a relative 1e-10, from 0.88 down to 1.2e-19', () => {
+    const cases = [[2.5, 9, 0.0169309138415], [0.3, 1, 0.407226420922], [4, 3, 0.0140042280051], [-1.2, 30, 0.880234824555], [10, 200, 1.18874157221e-19]];
+    for (const [t, df, want] of cases) { const got = ptUpper(t, df); if (Math.abs(got - want) > 1e-10 * want) return `t ${t}, df ${df}: ${got} against ${want}`; }
+    return true;
+  });
+  const sbGraph = (w, edges) => {
+    const o = generatedTemplate('holm', w.length);
+    o.nodes.forEach((n, i) => { n.weight = w[i]; });
+    o.edges = edges.map(([a, b, g]) => ({ from: o.nodes[a].id, to: o.nodes[b].id, weight: g }));
+    return load(o);
+  };
+  const sbRun = (G, p, alpha, est, se, opts = {}, delta) => {
+    const inp = new Map(G.nodes.map((n, i) => [n.id, { est: est[i], se: se[i], delta: delta ? delta[i] : 0 }]));
+    const r = simultaneousBounds(G, pOfG(G, p), alpha, inp, opts);
+    return { r, rej: G.nodes.map(n => (r.rejected.has(n.id) ? 1 : 0)).join(''), rows: G.nodes.map(n => r.rows.get(n.id)) };
+  };
+  const sbSE = [0.102, 0.097, 0.105];
+  check('Schmidt and Brannath (2015), Tables 1 and 2, pp. 715-716, Scenario 1: fallback (1/2, 1/4, 1/4), alpha 0.025, estimates (0.240, 0.210, 0.385), SE (0.102, 0.097, 0.105): all rejected, simultaneous lower bounds (0.0114, 0, 0.1227)', () => {
+    const est = [0.240, 0.210, 0.385], o = sbRun(sbGraph(['1/2', '1/4', '1/4'], [[0, 1, '1'], [1, 2, '1']]), est.map((e, i) => pnormUpper(e / sbSE[i])), 0.025, est, sbSE);
+    const got = o.rows.map(x => x.bound), want = [0.0114, 0, 0.1227];
+    return (o.rej === '111' && got.every((x, i) => Math.abs(x - want[i]) < 5e-5)) || `rejected ${o.rej}, bounds ${got.map(x => x.toFixed(4)).join(', ')}`;
+  });
+  check('Schmidt and Brannath (2015), Scenario 2: estimates (0.300, 0.190, 0.385), same SE: H1 and H3 rejected, H2 open at level 0.01875, bounds (0, -0.0118, 0)', () => {
+    const est = [0.300, 0.190, 0.385], o = sbRun(sbGraph(['1/2', '1/4', '1/4'], [[0, 1, '1'], [1, 2, '1']]), est.map((e, i) => pnormUpper(e / sbSE[i])), 0.025, est, sbSE);
+    const got = o.rows.map(x => x.bound), want = [0, -0.0118, 0];
+    return (o.rej === '101' && Math.abs(o.rows[1].gamma - 0.01875) < 1e-12 && got.every((x, i) => Math.abs(x - want[i]) < 1e-4)) || `rejected ${o.rej}, H2 level ${o.rows[1].gamma}, bounds ${got.map(x => x.toFixed(4)).join(', ')}`;
+  });
+  check('Bretz et al. (2009), section 3.2 and Fig. 4, pp. 595-596: Holm(3), alpha 0.05, p = (0.02, 0.055, 0.012): H1 and H3 get the bound 0, and H2 its marginal bound at level 0.05', () => {
+    const G = load(generatedTemplate('holm', 3)), p = [0.02, 0.055, 0.012], est = p.map(x => -qnorm(x)), o = sbRun(G, p, 0.05, est, [1, 1, 1]);
+    const h2 = est[1] + qnorm(0.05);
+    return (o.rej === '101' && o.rows[0].bound === 0 && o.rows[2].bound === 0 && Math.abs(o.rows[1].bound - h2) < 1e-12 && o.rows[1].gamma === 0.05) || `rejected ${o.rej}, bounds ${o.rows.map(x => x.bound).join(', ')}`;
+  });
+  check('Fixed sequence of two, alpha 0.025, p = (0.03, 0.001): nothing rejected; H1 gets its marginal bound at level 0.025 and H2, with no level left, minus infinity', () => {
+    const G = load(generatedTemplate('fixed', 2)), p = [0.03, 0.001], est = p.map(x => -qnorm(x)), o = sbRun(G, p, 0.025, est, [1, 1]);
+    return (o.rej === '00' && Math.abs(o.rows[0].bound - (est[0] + qnorm(0.025))) < 1e-12 && o.rows[1].bound === -Infinity) || `rejected ${o.rej}, bounds ${o.rows.map(x => x.bound).join(', ')}`;
+  });
+  check('gMCP vignette, section 3.1, and the simConfint example: Holm(3), alpha 0.025, t with 9 df, p = (0.0063, 0.02577, 0.01062): bounds (0, -0.0076001, 0) with SE = SD/sqrt(10); with the SE worked out from the p-values, as gMCP\'s second call does, (0, -0.007581, 0) as printed', () => {
+    const G = load(generatedTemplate('holm', 3)), est = [0.860382, 0.9161474, 0.9732953], sd = [0.8759528, 1.291310, 0.8570892], p = [0.01260, 0.05154, 0.02124].map(x => x / 2);
+    const a = sbRun(G, p, 0.025, est, sd.map(x => x / Math.sqrt(10)), { df: 9 }), b = sbRun(G, p, 0.025, est, est.map((e, i) => Math.abs(e / qtUpper(p[i], 9))), { df: 9 });
+    const ok = (o, h2, tol) => o.rej === '101' && o.rows[0].bound === 0 && o.rows[2].bound === 0 && Math.abs(o.rows[1].bound - h2) < tol;
+    return (ok(a, -0.0076001, 1e-7) && ok(b, -0.007581, 5e-7)) || `SE given ${a.rows.map(x => x.bound.toFixed(7)).join(', ')}; SE from p ${b.rows.map(x => x.bound.toFixed(7)).join(', ')}`;
+  });
+  check('Simultaneous bounds on 300 random graphs (normal and t): a bound lies beyond its null value only for a rejected hypothesis; a rejected one gets its null value, an open one its marginal bound at its final level, and all rejected the larger of the null value and the marginal bound at the initial level; smaller-is-better gives the mirror image', () => {
+    let seed = 515; const rnd = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
+    for (let k = 0; k < 300; k++) {
+      const m = 2 + (k % 4), o = generatedTemplate('holm', m);
+      o.nodes.forEach(n => { n.weight = String(Math.floor(rnd() * 3)); });
+      const tot = o.nodes.reduce((a, n) => a + +n.weight, 0) || 1; o.nodes.forEach(n => { n.weight = `${n.weight}/${tot}`; });
+      o.edges = []; for (let i = 0; i < m; i++) { const raw = Array.from({ length: m }, (_, j) => (i === j ? 0 : Math.floor(rnd() * 3))); const rs = raw.reduce((a, b) => a + b, 0); raw.forEach((v, j) => { if (v) o.edges.push({ from: o.nodes[i].id, to: o.nodes[j].id, weight: `${v}/${rs}` }); }); }
+      const G = load(o), alpha = k % 2 ? 0.05 : 0.025, df = k % 3 === 0 ? 3 + (k % 20) : null;
+      const est = G.nodes.map(() => rnd() * 5 - 1), se = G.nodes.map(() => 0.3 + rnd() * 1.2), delta = G.nodes.map(() => rnd() - 0.5);
+      const tail = v => (df == null ? pnormUpper(v) : ptUpper(v, df)), qu = g => (df == null ? -qnorm(g) : qtUpper(g, df));
+      const p = est.map((e, i) => tail((e - delta[i]) / se[i]));
+      const a = sbRun(G, p, alpha, est, se, { df }, delta), b = sbRun(G, p, alpha, est.map(x => -x), se, { df, direction: 'less' }, delta.map(x => -x));
+      const fin = runProcedure(stateFromGraph(G), pOfG(G, p), alpha).final, all = a.r.all;
+      for (let i = 0; i < m; i++) {
+        const x = a.rows[i], rej = a.r.rejected.has(G.nodes[i].id);
+        if (x.beyond && !rej) return `graph ${k}: an open hypothesis has a bound beyond its null value`;
+        if (Math.abs(x.implied - p[i]) > 1e-12) return `graph ${k}: implied p differs`;
+        const want = all ? Math.max(delta[i], est[i] - se[i] * qu(alpha * Q.toNum(G.nodes[i].w)))
+          : rej ? delta[i] : (Q.toNum(fin.w.get(G.nodes[i].id) || Q.ZERO) > 0 ? est[i] - se[i] * qu(alpha * Q.toNum(fin.w.get(G.nodes[i].id))) : -Infinity);
+        if (!(x.bound === want || Math.abs(x.bound - want) < 1e-12)) return `graph ${k}, hypothesis ${i + 1}: bound ${x.bound} against ${want}`;
+        if (!(b.rows[i].bound === -x.bound || Math.abs(b.rows[i].bound + x.bound) < 1e-12) || b.rows[i].beyond !== x.beyond) return `graph ${k}: smaller-is-better is not the mirror image`;
+      }
     }
     return true;
   });

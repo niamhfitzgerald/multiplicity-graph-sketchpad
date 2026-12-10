@@ -1720,6 +1720,100 @@ function witSection() {
   const hide = witActive() ? '<div class="row-actions"><button class="btn small" data-action="wit-hide">Clear highlight</button></div>' : '';
   return det('det-wit', 'What would it take?', intro + hide + cards + (mode !== 'test' ? (pl ? '<p class="small muted">Shown for the start of the trial. Once testing starts, it follows each step.</p>' : '<p class="small muted">Shown for the initial graph. In Test mode it follows the current step.</p>') : ''), pl ? `${m} not claimed${fin ? '' : ' yet'}` : `${m} open`);
 }
+/* ---------- 1.5.0: simultaneous confidence intervals for the Bonferroni graph ----------
+   Bretz, Maurer, Brannath and Posch (2009), section 3.2, pp. 595-596; Strassburger and Bretz (2008), eq. (10), p. 4919.
+   The p-values in the table above decide what is rejected; the estimates and standard errors give the bounds
+   (simultaneousBounds in core.js). The inputs are kept as typed: on each hypothesis (est, se, delta) and in G.ci
+   (dir 'greater' or 'less', dist 'normal' or 't', df). The bounds are shown once the test has finished. */
+const CI_DEFAULT = { dir: 'greater', dist: 'normal', df: '' };
+function ciSettings() { return G.ci || CI_DEFAULT; }
+/* ciNum (a typed number) is in core.js, as the R exports use it too */
+function ciUnavailable() {
+  if (isEntangled(G)) return 'Not available for entangled graphs.';
+  if (!isBonf()) return 'Available for the Bonferroni test only. Choose it above, under &ldquo;Test for each intersection hypothesis&rdquo;.';
+  if (G.sided === 'two') return 'The bounds need one-sided p-values. Set the p-values to one-sided in the toolbar.';
+  return '';
+}
+function ciState() {
+  const s = ciSettings(), isT = s.dist === 't', df = ciNum(s.df), dfBad = isT && !(df > 0);
+  const inputs = new Map(G.nodes.map(n => [n.id, { est: ciNum(n.est), se: ciNum(n.se), delta: ciNum(n.delta) }]));
+  const r = dfBad ? null : simultaneousBounds(G, pOf, G.alpha, inputs, { direction: s.dir, df: isT ? df : null });
+  return { s, less: s.dir === 'less', isT, df, dfBad, inputs, r: r && !r.error ? r : null };
+}
+/* Bounds only once the test has finished with p-values: not part way, not in What if */
+function ciShown() { return mode === 'test' && !!T && T.done && !manual && !T.closed; }
+function ciBoundText(b) { return b == null ? '' : b === -Infinity ? '−∞' : b === Infinity ? '∞' : fmtNum(b, 4); }
+function ciImplied(c, id) { const x = c.r && c.r.rows.get(id); return x && x.implied != null ? x.implied : null; }
+/* The results as one table, for Copy (text and Word) */
+function ciTable(c) {
+  return {
+    title: `Simultaneous one-sided ${fmtNum(100 * (1 - G.alpha))}% confidence bounds compatible with the Bonferroni graph (alpha = ${fmtNum(G.alpha)}, ${c.isT ? `t distribution with ${fmtNum(c.df)} degrees of freedom` : 'normal distribution'}; Bretz et al., 2009, section 3.2)`,
+    header: ['Hypothesis', 'Estimate', 'SE', 'Null value', 'p-value', 'Implied p-value', 'Result', 'Level', c.less ? 'Upper bound' : 'Lower bound'],
+    rows: G.nodes.map(n => {
+      const x = c.r.rows.get(n.id) || {}, imp = ciImplied(c, n.id);
+      return [n.label, n.est || '', n.se || '', n.delta || '0', n.p || '', imp == null ? '' : fmtNum(imp, 4), c.r.rejected.has(n.id) ? 'Rejected' : 'Not rejected', x.kind && x.kind !== 'rejected' ? fmtNum(x.gamma) : '', ciBoundText(x.bound)];
+    })
+  };
+}
+function ciSection(inTest) {
+  const title = 'Simultaneous confidence intervals';
+  const why = ciUnavailable();
+  if (why) return det('det-ci', title, `<p class="small muted">${why}</p>`, isEntangled(G) ? 'not for entangled graphs' : !isBonf() ? 'Bonferroni test only' : 'one-sided p-values only');
+  if (hasErrors()) return det('det-ci', title, '<p class="small muted">Fix the errors shown under the canvas first.</p>');
+  const c = ciState(), side = c.less ? 'upper' : 'lower', lab = id => esc(nodeById(id).label);
+  const list = ids => { const l = ids.map(lab); return !l.length ? 'nothing' : l.length === 1 ? l[0] : l.slice(0, -1).join(', ') + ' and ' + l[l.length - 1]; };
+  let h = `<p class="small muted">One-sided simultaneous ${side} confidence bounds that agree with the test&rsquo;s decisions (Bretz et al., 2009, section 3.2, pp. 595-596; Strassburger and Bretz, 2008). The p-values above decide what is rejected. The estimates and standard errors give the bounds. When the p-values are the ones the estimates and standard errors give, the bounds hold together with probability at least 1 &minus; &alpha; = ${fmtNum(100 * (1 - G.alpha))}%. A rejected hypothesis gets its null value as its bound, unless every hypothesis is rejected. A hypothesis not rejected gets its marginal bound at &alpha; times its weight in the final graph.</p>
+    <div class="form">
+      <label for="ci-dir">Which values favour treatment?<select class="sel" id="ci-dir" style="max-width:none"><option value="greater" ${c.less ? '' : 'selected'}>Larger values (lower bounds)</option><option value="less" ${c.less ? 'selected' : ''}>Smaller values (upper bounds)</option></select></label>
+      <label for="ci-dist">Distribution of the test statistics<select class="sel" id="ci-dist" style="max-width:none"><option value="normal" ${c.isT ? '' : 'selected'}>Normal</option><option value="t" ${c.isT ? 'selected' : ''}>t</option></select></label>
+      ${c.isT ? `<label for="ci-df">Degrees of freedom <span class="hint">One value for every hypothesis</span><input class="txt${c.dfBad && c.s.df !== '' ? ' bad' : ''}" id="ci-df" value="${esc(c.s.df || '')}" inputmode="decimal" autocomplete="off" style="max-width:8em"></label>` : ''}
+    </div>`;
+  const bad = [];
+  const rows = G.nodes.map(n => {
+    const x = c.inputs.get(n.id), estBad = Number.isNaN(x.est), seBad = x.se != null && !(x.se > 0), dBad = Number.isNaN(x.delta);
+    if (estBad) bad.push(`${lab(n.id)}: the estimate must be a number.`);
+    if (seBad) bad.push(`${lab(n.id)}: the standard error must be a number above 0.`);
+    if (dBad) bad.push(`${lab(n.id)}: the null value must be a number.`);
+    const imp = ciImplied(c, n.id);
+    return `<tr><th scope="row">${esc(n.label)}</th><td><input id="ci-est-${n.id}" data-ci="est" data-id="${n.id}" value="${esc(n.est || '')}" class="${estBad ? 'bad' : ''}" autocomplete="off" aria-label="Estimate for ${esc(n.label)}"></td><td><input id="ci-se-${n.id}" data-ci="se" data-id="${n.id}" value="${esc(n.se || '')}" class="${seBad ? 'bad' : ''}" inputmode="decimal" autocomplete="off" aria-label="Standard error for ${esc(n.label)}"></td><td><input id="ci-delta-${n.id}" data-ci="delta" data-id="${n.id}" value="${esc(n.delta || '')}" class="${dBad ? 'bad' : ''}" autocomplete="off" placeholder="0" aria-label="Null value for ${esc(n.label)}"></td><td class="num">${imp == null ? '' : fmtNum(imp, 4)}</td></tr>`;
+  }).join('');
+  h += `<div class="mx-scroll"><table class="t" id="ciInputs"><thead><tr><th scope="col">Hyp.</th><th scope="col">Estimate</th><th scope="col">SE</th><th scope="col">Null value</th><th scope="col" class="num">Implied p</th></tr></thead><tbody>${rows}</tbody></table></div>
+    <p class="small muted">Null value: the effect under the null hypothesis, such as 0 or a non-inferiority margin. Blank means 0. Implied p: the one-sided p-value that the estimate and standard error give.</p>`;
+  if (c.dfBad && c.s.df !== '') bad.unshift('The degrees of freedom must be a number above 0.');
+  else if (c.dfBad) h += '<p class="small muted" data-note="ci-df">Enter the degrees of freedom for the t distribution.</p>';
+  if (bad.length) h += `<p class="err-text">${bad.map(t => '✕ ' + t).join('<br>')}</p>`;
+  const withImp = G.nodes.filter(n => ciImplied(c, n.id) != null);
+  h += `<div class="row-actions"><button class="btn small" data-action="ci-use-p" ${withImp.length ? '' : 'disabled'}>Use these p-values in the test</button></div>`;
+  if (c.r && withImp.length) {
+    const noP = withImp.filter(n => { const p = parseP(n.p); return p == null || Number.isNaN(p); });
+    if (noP.length) h += `<p class="small muted">No p-value entered for ${list(noP.map(n => n.id))}. &ldquo;Use these p-values in the test&rdquo; fills ${noP.length > 1 ? 'them' : 'it'} in from the estimate and standard error.</p>`;
+    else {
+      const pImp = id => { const v = ciImplied(c, id); return v != null ? v : pOf(id); };
+      const rejI = new Set(runProcedure(stateFromGraph(G), pImp, G.alpha).order), rejE = c.r.rejected;
+      const order = set => G.nodes.filter(n => set.has(n.id)).map(n => n.id);
+      if (rejI.size !== rejE.size || [...rejE].some(id => !rejI.has(id))) h += `<p class="warn-line" data-warn="ci-disagree"><span class="ic" aria-hidden="true">!</span><span><b>Warning:</b> the estimates and standard errors do not agree with the p-values. With the p-values entered, the test rejects ${list(order(rejE))}. With the implied p-values it would reject ${list(order(rejI))}. A bound can then contradict a decision. Check the inputs, or press &ldquo;Use these p-values in the test&rdquo;.</span></p>`;
+    }
+  }
+  let note;
+  if (!ciShown()) {
+    h += `<p class="small muted" data-note="ci-when">${inTest && manual ? 'What if has no bounds: they need the p-values.' : inTest ? 'The bounds appear when the test has finished.' : 'Run the test, or step through it to the end, to see the bounds.'}</p>`;
+  } else if (c.r) {
+    const r = c.r, m = G.nodes.length;
+    const res = G.nodes.map(n => {
+      const x = r.rows.get(n.id) || {};
+      return `<tr><th scope="row">${esc(n.label)}</th><td>${r.rejected.has(n.id) ? '<span class="status-cell rej">✓ Rejected</span>' : '✕ Not rejected'}</td><td class="num">${x.kind && x.kind !== 'rejected' ? fmtNum(x.gamma) : ''}</td><td class="num">${ciBoundText(x.bound)}</td></tr>`;
+    }).join('');
+    h += `<div class="mx-scroll"><table class="t" id="ciTable"><thead><tr><th scope="col">Hyp.</th><th scope="col">Result</th><th scope="col" class="num">Level</th><th scope="col" class="num">${c.less ? 'Upper' : 'Lower'} bound</th></tr></thead><tbody>${res}</tbody></table></div>
+      <p class="small muted">Level: the one-sided level of the marginal bound, &alpha; times the hypothesis&rsquo;s weight in the final graph, or in the initial graph when every hypothesis is rejected. A weight of 0 gives no bound (${c.less ? '∞' : '−∞'}).</p>`;
+    if (r.all) h += `<p class="small muted" data-note="ci-all">Every hypothesis is rejected, so each bound is the ${c.less ? 'smaller' : 'larger'} of its null value and its marginal bound at &alpha; times its initial weight (Strassburger and Bretz, 2008, p. 4920).</p>`;
+    const none = G.nodes.filter(n => (r.rows.get(n.id) || {}).bound == null);
+    if (none.length) h += `<p class="small muted">No bound for ${list(none.map(n => n.id))}: enter ${none.length > 1 ? 'their estimates and standard errors' : 'its estimate and standard error'}.</p>`;
+    if (G.nodes.length > 1 && isAlphaExhaustive(G) === false) h += `<p class="small muted" data-note="ci-exhaustive">This graph is not &alpha;-exhaustive. For such graphs Guilbaud (2009) can give sharper bounds for rejected hypotheses (Schmidt and Brannath, 2015, Table 2).</p>`;
+    if (none.length < m) h += `<div class="row-actions"><button class="btn small" data-action="ci-copy">Copy table</button></div><p class="small muted">Copies the inputs and results as text, and as a table for Word.</p>`;
+    if (none.length < m) note = `${m - none.length} of ${m} bound${m === 1 ? '' : 's'}`;
+  }
+  return det('det-ci', title, h, note);
+}
 function renderTestPanel() {
   const el = $('tab-test');
   preserveFocus(el, () => {
@@ -1813,6 +1907,8 @@ function renderTestPanel() {
       h += det('det-adj', 'Adjusted p-values', `<p class="small muted">A hypothesis is rejected at level &alpha; exactly when its adjusted p-value is at most &alpha; (Bretz et al., 2009). Some gatekeeping papers print a &ldquo;modified&rdquo; adjusted p-value that is valid only at the stated &alpha; (Dmitrienko and Tamhane, 2007, p. 175).</p>
         <table class="t"><thead><tr><th scope="col">Hyp.</th><th scope="col" class="num">p</th><th scope="col" class="num">Adjusted p</th><th scope="col">At &alpha; = ${fmtNum(G.alpha)}</th></tr></thead><tbody>${G.nodes.map(n => { const a = adj.get(n.id); return `<tr><th scope="row">${esc(n.label)}</th><td class="num">${fmtNum(parseP(n.p))}</td><td class="num">${fmtNum(a)}</td><td>${a <= G.alpha * (1 + 1e-12) ? '<span class="status-cell rej">✓ Rejected</span>' : '✕ Not rejected'}</td></tr>`; }).join('')}</tbody></table>`);
     }
+    /* 1.5.0: simultaneous confidence intervals, statistician view only */
+    if (!plain && G.nodes.length) h += ciSection(inTest);
     el.innerHTML = h;
   });
 }
@@ -2276,7 +2372,7 @@ function applyImportedOptimisation(b) {
   }
   if (b.start) {
     const o = serializeGraph(G);
-    o.nodes.forEach((n, i) => { n.weight = Q.exact(Q.fromNumber(b.start.weights[i])); n.p = ''; delete n.wexpr; });
+    o.nodes.forEach((n, i) => { n.weight = Q.exact(Q.fromNumber(b.start.weights[i])); n.p = ''; delete n.wexpr; delete n.est; delete n.se; delete n.delta; });
     o.edges = []; o.diag = [];
     for (let i = 0; i < m; i++) for (let j = 0; j < m; j++) if (i !== j && b.start.transitions[i][j]) o.edges.push({ from: o.nodes[i].id, to: o.nodes[j].id, weight: Q.exact(Q.fromNumber(b.start.transitions[i][j])), bend: null });
     o.note = 'Starting graph given to multigrain.';
@@ -2802,7 +2898,7 @@ async function showExport(kind) {
     out.innerHTML = codeBlock('R code for gMCP', isEntangled(G) ? 'Builds each component with matrix2graph() and joins them as an entangledMCP object. gMCP tests an entangled graph with Bonferroni only, so the code also prints the intersection weights to check a closed test by hand.' : 'Builds the graph with matrix2graph(), and tests it when every hypothesis has a p-value.', exportPayload, '-gMCP.R', 'text/plain');
   } else if (kind === 'json') {
     exportPayload = JSON.stringify(G.opt && G.opt.share ? serializeGraph(G) : stripOptimisation(serializeGraph(G)), null, 2);
-    out.innerHTML = optShareSwitch('the file') + codeBlock('Graph file (JSON)', 'Keeps labels, exact weights, positions, curvature, p-values and &alpha;. Open it again with "Open a saved graph".', exportPayload, '.json', 'application/json');
+    out.innerHTML = optShareSwitch('the file') + codeBlock('Graph file (JSON)', 'Keeps labels, exact weights, positions, curvature, p-values, &alpha; and the Test tab&rsquo;s interval inputs. Open it again with "Open a saved graph".', exportPayload, '.json', 'application/json');
   } else if (kind === 'link') {
     const token = encodeShare(G);
     if (isTop) {
@@ -3957,6 +4053,18 @@ $('tab-test').addEventListener('change', e => {
   } else if (t.id === 'manualToggle') {
     manual = t.checked;
     renderCanvas(); renderTestPanel();
+  } else if (t.dataset.ci) {
+    /* 1.5.0: the interval inputs change the bounds only, not the test. Each change is an undo step, as for a
+       description, and goes into the share link. */
+    const n = nodeById(t.dataset.id);
+    if (!n) return;
+    const v = t.value.trim();
+    if ((n[t.dataset.ci] || '') !== v) { checkpoint(); if (v) n[t.dataset.ci] = v; else delete n[t.dataset.ci]; }
+    whenReleased(renderTestPanel); scheduleHash();
+  } else if (t.id === 'ci-dir' || t.id === 'ci-dist' || t.id === 'ci-df') {
+    const k = t.id.slice(3), v = t.value.trim();
+    if ((ciSettings()[k] || '') !== v) { checkpoint(); G.ci = Object.assign({}, ciSettings(), { [k]: v }); }
+    whenReleased(renderTestPanel); scheduleHash();
   }
 });
 $('tab-test').addEventListener('click', e => {
@@ -3964,7 +4072,7 @@ $('tab-test').addEventListener('click', e => {
   if (!b || b.disabled) return;
   const act = b.dataset.action;
   /* the correlations and the pasted p-values wait while a test is running (1.4.34) */
-  if (['tc-fill', 'tc-clear', 'tc-from-sim', 'paste-p'].includes(act) && testWaits()) return;
+  if (['tc-fill', 'tc-clear', 'tc-from-sim', 'paste-p', 'ci-use-p'].includes(act) && testWaits()) return;
   if (act === 'enter-test') { manual = false; setMode('test'); }
   else if (act === 'exit-test') { setMode('design'); setTab('test'); }
   else if (act === 'step') stepOnce(false);
@@ -3994,6 +4102,15 @@ $('tab-test').addEventListener('click', e => {
       resetTest(); renderAll(); scheduleHash();
     } catch (err) { msg.hidden = false; msg.textContent = '✕ ' + err.message; }
   }
+  /* 1.5.0: the p-values implied by the estimates and standard errors go into the p-value table */
+  else if (act === 'ci-use-p') {
+    const c = ciState();
+    let k = 0;
+    G.nodes.forEach(n => { const v = ciImplied(c, n.id); if (v != null) { n.p = fmtNum(v, 12); k++; } });
+    if (!k) return;
+    resetTest(); renderAll(); scheduleHash();
+  }
+  else if (act === 'ci-copy') { const c = ciState(); if (c.r) copyRich(tableToTSV(ciTable(c)), tableToHTML(ciTable(c)), b, 'ciTable'); }
 });
 $('tab-power').addEventListener('change', e => {
   const t = e.target;
@@ -4340,6 +4457,7 @@ $('helpBtn').addEventListener('click', () => openModal('Help and shortcuts', tou
   <ul class="tips">
     <li><b>Step through a test:</b> Step shows one rejection at a time, with the weight moving along the arrows. What if (no p-values) lets you reject any hypothesis by hand.</li>
     <li><b>Adjusted p-values</b> and <b>pasting all p-values at once</b> sit under the p-value table.</li>
+    <li><b>Simultaneous confidence intervals</b> (shown with Plain language off, Bonferroni test only): last in the Test tab. Enter each hypothesis's estimate and standard error, then run the test to see bounds that agree with its decisions.</li>
     <li><b>Power:</b> the Power tab simulates how often each hypothesis is rejected, and lets you keep runs to compare designs.</li>
     <li><b>Compare:</b> keep a copy of the graph, change it, and the Compare tab shows both pictures, the weights and transitions that differ, the test result on the same p-values and the power on the same simulated trials.</li>
     <li><b>Optimise</b> (shown with Plain language off): say what each set of claims is worth (a gain function: quick rules, build from values, or write your own), and lock the parts of the graph that must not change. The tab then writes an R script for the multigrain package. Run it in R, open the file it saves, and the tab compares multigrain's expected gain with a fresh estimate and the starting graph.</li>
@@ -4371,7 +4489,7 @@ $('debugBtn').addEventListener('click', showSelfTest);
 $('selftestBtn').addEventListener('click', () => { closeMenu(); showSelfTest(); });
 /* ---------- About, references and licence ---------- */
 const REFERENCES = [
-  ['Bretz2009', 'Bretz F, Maurer W, Brannath W, Posch M (2009). A graphical approach to sequentially rejective multiple test procedures. Statistics in Medicine 28(4):586–604. doi:10.1002/sim.3495', 'The graphical approach: weights, transition matrix, the update algorithm and adjusted p-values. Everything in Design and the Bonferroni test.'],
+  ['Bretz2009', 'Bretz F, Maurer W, Brannath W, Posch M (2009). A graphical approach to sequentially rejective multiple test procedures. Statistics in Medicine 28(4):586–604. doi:10.1002/sim.3495', 'The graphical approach: weights, transition matrix, the update algorithm and adjusted p-values. Everything in Design and the Bonferroni test. Section 3.2 (pp. 595–596): the simultaneous confidence bounds in the Test tab.'],
   ['MaurerBretzPosch2022', 'Maurer W, Bretz F, Posch M (2022). Rationale for the update algorithm of the graphical approach to sequentially rejective multiple test procedures. Pharmaceutical Statistics 21(4):757–763. doi:10.1002/pst.2227', 'Why the update rule (Algorithm 1 of Bretz et al., 2009) takes the form it does; the weights as absorption probabilities of a Markov chain (section 4.3).'],
   ['Bretz2011', 'Bretz F, Posch M, Glimm E, Klinglmüller F, Maurer W, Rohmeyer K (2011). Graphical approaches for multiple comparison procedures using weighted Bonferroni, Simes, or parametric tests. Biometrical Journal 53(6):894–913. doi:10.1002/bimj.201000239', 'Graph as the weighting strategy of a closed test; weighted Simes and parametric intersection tests; the free combination condition (p. 895). Its Bonferroni mixture of Simes tests (eq. 8) is what graphicalMCP uses. The Simes within groups option here follows gMCP instead.'],
   ['Bretz2013', 'Bretz F, Posch M, Glimm E, Klinglmueller F, Maurer W, Rohmeyer K (2013). Author\'s reply. Biometrical Journal 55(2):266. doi:10.1002/bimj.201200256', 'Why the parametric test needs one-sided p-values: two-sided tests cannot be built from one-sided ones by halving the level.'],
@@ -4429,9 +4547,12 @@ const REFERENCES = [
   ['Kling2005', 'Kling Y (2005). Issues of multiple hypotheses testing in statistical process control. PhD thesis, Tel Aviv University.', 'The PRDS result for the weighted Simes test, as cited by Bretz et al. (2011, section 3.3). It is unpublished, so not checked here.'],
   ['BHeller2007', 'Benjamini Y, Heller R (2007). False discovery rates for spatial signals. Journal of the American Statistical Association 102(480):1272–1281.', 'The one-sided multivariate normal example (non-negative correlations) under which the weighted Simes test is valid, as cited by Bretz et al. (2011, section 3.3).'],
   ['BrannathBretz2010', 'Brannath W, Bretz F (2010). Shortcuts for locally consonant closed test procedures. Journal of the American Statistical Association 105(490):660–669.', 'Restricted hypotheses (when the free combination condition fails).'],
-  ['Strassburger2008', 'Strassburger K, Bretz F (2008). Compatible simultaneous lower confidence bounds for the Holm procedure and other Bonferroni-based closed tests. Statistics in Medicine 27(24):4914–4927. doi:10.1002/sim.3338', 'Simultaneous confidence intervals compatible with Bonferroni-based closed tests (not computed here).'],
+  ['Strassburger2008', 'Strassburger K, Bretz F (2008). Compatible simultaneous lower confidence bounds for the Holm procedure and other Bonferroni-based closed tests. Statistics in Medicine 27(24):4914–4927. doi:10.1002/sim.3338', 'Eq. (10), p. 4919: the simultaneous confidence bounds in the Test tab, for the Bonferroni graph. P. 4920: with every hypothesis rejected, the levels α times the initial weights.'],
   ['Guilbaud2008', 'Guilbaud O (2008). Simultaneous confidence regions corresponding to Holm’s step-down procedure and other closed-testing procedures. Biometrical Journal 50(5):678–692. doi:10.1002/bimj.200710449', 'Simultaneous confidence regions for Holm, fixed sequence, gatekeeping and fallback procedures (not computed here).'],
   ['Guilbaud2018', 'Guilbaud O (2018). Simultaneous confidence intervals compatible with sequentially rejective graphical procedures. Statistics in Biopharmaceutical Research 10(3):220–232. doi:10.1080/19466315.2018.1497532', 'Simultaneous confidence intervals for graphical procedures (not computed here); truncated Holm as a graph for two primary hypotheses only.'],
+  ['Guilbaud2009', 'Guilbaud O (2009). Alternative confidence regions for Bonferroni-based closed-testing procedures that are not alpha-exhaustive. Biometrical Journal 51(4):721–735. doi:10.1002/bimj.200800113', 'For a graph that is not alpha-exhaustive, confidence regions that can be sharper for rejected hypotheses than the Test tab\'s bounds (not computed here).'],
+  ['SchmidtBrannath2015', 'Schmidt S, Brannath W (2015). Informative simultaneous confidence intervals for the fallback procedure. Biometrical Journal 57(4):712–719. doi:10.1002/bimj.201400183', 'Table 2: the worked bounds for the fallback procedure that the self-tests reproduce, and where Guilbaud (2009) gives more.'],
+  ['BrannathKlugeScharpenberg2026', 'Brannath W, Kluge L, Scharpenberg M (2026). Informative simultaneous confidence intervals for graphical test procedures. Statistical Methods in Medical Research 35(1):101–117. doi:10.1177/09622802251393666', 'Intervals that do not stick at the null value after a rejection, at the cost of slightly different decisions. Not covered here.'],
   ['XiBretz2019', 'Xi D, Bretz F (2019). Symmetric graphs for equally weighted tests, with application to the Hochberg procedure. Statistics in Medicine 38(27):5268–5282. doi:10.1002/sim.8375', 'Section 5.1 and Fig. 5: parallel gatekeeping with truncated Holm as an entangled graph (template). The paper tests it with the truncated Hochberg and Hochberg procedures, each a closed test with its own intersection test (p. 5271, eq. 1). The app\'s weighted Simes closure on the same graph is a Hommel-type test. It gives the paper\'s result for the section 5.1 example.'],
   ['XiTamhane2014', 'Xi D, Tamhane AC (2014). A general multistage procedure for k-out-of-n gatekeeping. Statistics in Medicine 33(8):1321–1335. doi:10.1002/sim.6028', 'The k-truncated Holm procedure for k-out-of-n gatekeeping (eqs. 6 and 8, p. 1324). The at least k of m template equals it for k = 1 and k = m − 1.'],
   ['Mielke2021', 'Mielke J, Jones B, Posch M, König F (2021). Testing procedures for claiming success on at least k out of m hypotheses with an application to biosimilar development. Statistics in Biopharmaceutical Research 13(1):106–112. doi:10.1080/19466315.2020.1730233', 'A Rüger-based stepwise procedure for at least k of m (not a graph).'],
@@ -4521,7 +4642,8 @@ function aboutHTML() {
     <li>Parametric adjusted p-values are exact for blocks of two to four correlated hypotheses. For blocks of five or more they are Monte Carlo estimates (512-point lattice, 12 random shifts), and the standard error is shown with the result. For a regulatory submission, confirm them in R with graphicalMCP or gMCP using the exported code.</li>
     <li>Closed tests are available for up to 12 hypotheses. The step-by-step view, adjusted p-values and power simulation for the Bonferroni graph have no such limit (power up to 10 for closed tests).</li>
     <li>Entangled graphs (Maurer and Bretz, 2013, Statistics in Medicine): gMCP tests them with Bonferroni only and rejects when p is strictly below the level, so a p-value equal to its level is the one case where the two differ. The Simes and parametric closed tests on an entangled graph follow p. 1746 of the paper (the full closure on the Algorithm 2 weights). gMCP does not run them, so confirm those by hand from the intersection weights in the exported code.</li>
-    <li>Not covered: trimmed Simes tests, group sequential designs (Maurer and Bretz, 2013, Statistics in Biopharmaceutical Research), adaptive designs (Klinglmueller, Posch and Koenig, 2014), simultaneous confidence intervals (Strassburger and Bretz, 2008; Guilbaud, 2008; Guilbaud, 2018) and sample size. Nor are co-primary endpoints, where every endpoint must succeed and no split of alpha is needed (Dmitrienko and D’Agostino, 2018, p. 2116), or evidence combined across several trials (Bretz, Maurer and Xi, 2019). graphicalMCP (version 0.3.0) tests a graph at each look of a group sequential design (<code>graph_test_shortcut_gsd</code>). gMCP has experimental functions for an adaptive interim analysis (<code>doInterim</code>, <code>secondStageTest</code>), and functions for intervals (<code>simConfint</code>) and sample size (<code>sampSize</code>).</li>
+    <li>Not covered: trimmed Simes tests, group sequential designs (Maurer and Bretz, 2013, Statistics in Biopharmaceutical Research), adaptive designs (Klinglmueller, Posch and Koenig, 2014), simultaneous confidence intervals other than the Test tab&rsquo;s bounds for the Bonferroni graph (Guilbaud, 2008, 2009, 2018; Brannath, Kluge and Scharpenberg, 2026) and sample size. Nor are co-primary endpoints, where every endpoint must succeed and no split of alpha is needed (Dmitrienko and D’Agostino, 2018, p. 2116), or evidence combined across several trials (Bretz, Maurer and Xi, 2019). graphicalMCP (version 0.3.0) tests a graph at each look of a group sequential design (<code>graph_test_shortcut_gsd</code>). gMCP has experimental functions for an adaptive interim analysis (<code>doInterim</code>, <code>secondStageTest</code>), and a function for sample size (<code>sampSize</code>).</li>
+    <li>Simultaneous confidence intervals (Test tab, Plain language off): one-sided bounds compatible with the Bonferroni graph (Strassburger and Bretz, 2008, eq. 10; Bretz et al., 2009, section 3.2). A rejected hypothesis&rsquo;s bound is its null value, unless every hypothesis is rejected. The p-values decide the test; the estimates and standard errors give the bounds. Not for the Simes or parametric tests, two-sided p-values or entangled graphs. For a graph that is not alpha-exhaustive, Guilbaud (2009) can give sharper bounds for rejected hypotheses (Schmidt and Brannath, 2015, Table 2). The exported R code uses gMCP&rsquo;s <code>simConfint</code> where it gives these bounds, and works them out by hand otherwise.</li>
     <li>Two-sided p-values can be entered for the Bonferroni and Simes tests. The parametric test refuses them. For the Bonferroni graph, two-sided p-values with a check of the direction of the effect amount to one-sided testing at &alpha;/2. For the closed Simes test they do not. An effect in the harmful direction can help other hypotheses to be rejected, so use one-sided p-values for claims of benefit (Asikanius et al., 2026, p. 11). For two-sided statements, run the graph twice on one-sided p-values, once for benefit and once for harm, each at &alpha;/2 (Asikanius et al., 2026, pp. 9–10).</li>
     <li>With the Simes or parametric tests, a graph that is not alpha-exhaustive does not guarantee its order of testing. A hypothesis can be rejected while the hypotheses that pass weight to it are not.</li>
     <li>The hypotheses are assumed to satisfy the free combination condition (Holm, 1979). If some combinations of true and false hypotheses are impossible (restricted hypotheses), the procedures still control the familywise error rate but may be conservative (Bretz et al., 2011, p. 895; Brannath and Bretz, 2010). The tool does not exploit such restrictions.</li>
