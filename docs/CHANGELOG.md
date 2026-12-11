@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.5.1 (2026-12-10)
+
+Two points from the independent review of 1.5.0 (Niamh's choices, 10 December). No test result, bound, weight or level the app shows has changed.
+
+- R code for gMCP, Bonferroni test: with "Upscale weights" ticked, the code no longer passes `upscale = TRUE`. The box has no effect on the Bonferroni graph, and graphicalMCP has no such option, so up to 1.5.0 gMCP could reject more than the app and graphicalMCP on a graph that is not alpha-exhaustive (for example the fallback with p = 0.015, 0.4, 0.001: H1 and H3 against H3 only). A comment line says why it is left out. The simultaneous confidence bounds are now given with the box ticked too. The closed tests (Simes and parametric) are unchanged.
+- SAP text: the Reporting bracket now ends "they may show more when every hypothesis is rejected". With every hypothesis rejected a bound can still equal its null value.
+- Tests: the R-code self-test covers the box; browser check 132. Self-tests: 194.
+
 ## 1.5.0 (2026-12-10)
 
 Simultaneous confidence intervals for the Bonferroni graph (stage 4 plan of 10 December 2026, part A). No test result, weight or level the app shows has changed.
