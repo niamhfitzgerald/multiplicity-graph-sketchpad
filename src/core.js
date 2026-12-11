@@ -1,6 +1,6 @@
 'use strict';
 /* Version shown in About, the footer and the exports. Bump on every published change. */
-const APP_VERSION = '1.5.0';
+const APP_VERSION = '1.5.1';
 const APP_DATE = '2026-12-10';
 /* Public home of the source; shown in About when set. Repository name: multiplicity-graph-sketchpad. */
 const REPO_URL = 'https://github.com/niamhfitzgerald/multiplicity-graph-sketchpad';
@@ -1754,6 +1754,10 @@ function corrRowsR(G) {
     return v == null ? 'NA' : String(v);
   }));
 }
+/* 1.5.1: "Upscale weights" has no effect on the Bonferroni graph (the Test tab says so), and graphicalMCP has no such option.
+   Up to 1.5.0 the gMCP code still passed upscale = TRUE, so on a graph that is not alpha-exhaustive gMCP could reject more
+   than the app and graphicalMCP (independent review, 10 December). It is left out, with this line (Niamh's choice). */
+const GMCP_BONF_UPSCALE = '\n# "Upscale weights" is ticked, but it has no effect on the Bonferroni graph, so upscale = TRUE is left out.';
 const GMCP_EXTENDED_NOTE = `# Read the adjusted p-values: a hypothesis is rejected when its adjusted p-value is at most alpha.\n# When the graph is not alpha-exhaustive and upscale = FALSE, the rejected flags of gMCP.extended()\n# can miss a rejection.\n`;
 function exportGMCP(G) {
   if (isEntangled(G)) return exportGMCPEntangled(G);
@@ -1763,9 +1767,9 @@ function exportGMCP(G) {
   let s = `# Written by Multiplicity Graph Sketchpad ${APP_VERSION}\nlibrary(gMCP)\n${varsComment(G)}\nm <- matrix(c(\n${rows.join(',\n')}\n), nrow = ${m}, byrow = TRUE)\nweights <- c(${G.nodes.map(n => rNum(n.w)).join(', ')})\nrownames(m) <- colnames(m) <- c(${G.nodes.map(n => rStr(n.label)).join(', ')})\n\ngraph <- matrix2graph(m, weights)\ngraph\n`;
   const t = G.test || defaultTest();
   if (pv) {
-    const ci = t.type === 'bonferroni' ? ciExport(G) : null;
-    if (ci && !ci.partial) s += ciGMCP(G, ci, pv, !!t.upscale);
-    else if (t.type === 'bonferroni') s += `\ngMCP(graph, pvalues = ${pv}, alpha = ${fmtNum(G.alpha, 12)}${t.upscale ? ', upscale = TRUE' : ''})\n${ci ? CI_PARTIAL_R : ''}`;
+    const ci = t.type === 'bonferroni' ? ciExport(G) : null, up = t.type === 'bonferroni' && t.upscale ? GMCP_BONF_UPSCALE : '';
+    if (ci && !ci.partial) s += up + ciGMCP(G, ci, pv);
+    else if (t.type === 'bonferroni') s += `${up}\ngMCP(graph, pvalues = ${pv}, alpha = ${fmtNum(G.alpha, 12)})\n${ci ? CI_PARTIAL_R : ''}`;
     else if (t.type === 'simes' && !t.upscale) s += `\ngMCP(graph, pvalues = ${pv}, alpha = ${fmtNum(G.alpha, 12)}, test = "Simes")\n`;
     else if (t.type === 'simes') s += `\n# gMCP(test = "Simes") ignores upscale = TRUE, so the weighted Simes test with upscale uses gMCP.extended().\n${GMCP_EXTENDED_NOTE}gMCP.extended(graph, pvalues = ${pv}, alpha = ${fmtNum(G.alpha, 12)}, test = simes.test, upscale = TRUE)\n`;
     else if (t.type === 'simes-groups') {
@@ -2453,14 +2457,11 @@ function ciGraphicalMCP(G, c, pv) {
 /* gMCP: simConfint() when it gives the paper's bounds: a function of the standard errors for confint (with "normal" or "t"
    it works them out from the p-values as if the null value were 0), one null value for all, and not every hypothesis
    rejected (its function branch then gives every rejected hypothesis the null value, where the paper takes the larger of
-   the null value and the marginal bound). Otherwise the bounds written out with getRejected() and getWeights(), which
+   the null value and the marginal bound). From 1.5.1 the Bonferroni graph's gMCP code never upscales (GMCP_BONF_UPSCALE),
+   so the bounds are given with "Upscale weights" ticked too. Otherwise the bounds written out with getRejected() and getWeights(), which
    simConfint() itself uses. gMCP 0.8-17, R/graphMCP.R. */
-function ciGMCP(G, c, pv, upscale) {
+function ciGMCP(G, c, pv) {
   const a = fmtNum(G.alpha, 12);
-  /* With the Test tab's upscale ticked, the gMCP code tests with upscale = TRUE, which can reject differently from the
-     Sketchpad's Bonferroni graph (independent review, 10 December). The bounds would then not be the Sketchpad's, so a
-     note takes their place. */
-  if (upscale) return `\ngMCP(graph, pvalues = ${pv}, alpha = ${a}, upscale = TRUE)\n\n# Simultaneous confidence bounds are left out here: with upscale = TRUE, gMCP() can reject\n# differently from the Sketchpad's Bonferroni graph, which does not upscale. Untick "Upscale weights"\n# in the Test tab to add them.\n`;
   if (c.sameDelta && !c.r.all) {
     const q = c.df == null ? 'qnorm(alpha, lower.tail = FALSE)' : `qt(alpha, df = ${String(c.df)}, lower.tail = FALSE)`;
     return `\ngMCP(graph, pvalues = ${pv}, alpha = ${a})\n` +
@@ -3025,7 +3026,7 @@ function runSelfTest() {
     const g = deserializeGraph(o, false, 1).G;
     return pick(g) === JSON.stringify([[['0.25', '', ''], ['', '', ''], ['', '', '']], { dir: 'greater', dist: 'normal', df: '9' }]) || 'odd values: ' + pick(g);
   });
-  check('Interval R code (1.5.0): Schmidt and Brannath (2015) Scenario 2 gives graphicalMCP code from res$outputs$rejected and res$outputs$graph$hypotheses, and gMCP simConfint() with mu = 0; Scenario 1 (all rejected) gives gMCP code written out with getRejected() and getWeights(); each names the Sketchpad\'s bounds; a missing SE gives a note instead; without inputs, with Simes or with two-sided p-values the code is as before; the SAP text names the compatible intervals for the one-sided Bonferroni graph only', () => {
+  check('Interval R code (1.5.0, 1.5.1): Schmidt and Brannath (2015) Scenario 2 gives graphicalMCP code from res$outputs$rejected and res$outputs$graph$hypotheses, and gMCP simConfint() with mu = 0; Scenario 1 (all rejected) gives gMCP code written out with getRejected() and getWeights(); each names the Sketchpad\'s bounds; a missing SE gives a note instead; without inputs, with Simes or with two-sided p-values the code is as before; the SAP text names the compatible intervals for the one-sided Bonferroni graph only; from 1.5.1, with Upscale ticked the Bonferroni graph\'s gMCP code leaves upscale = TRUE out, with one comment line', () => {
     const sb = est => {
       const o = generatedTemplate('holm', 3); o.nodes.forEach((n, i) => { n.weight = ['1/2', '1/4', '1/4'][i]; });
       o.edges = [[0, 1], [1, 2]].map(([a, b]) => ({ from: o.nodes[a].id, to: o.nodes[b].id, weight: '1' }));
@@ -3044,9 +3045,12 @@ function runSelfTest() {
     if (!exportGraphicalMCP(Gp).includes('missing or not a number') || /res <- |result <- /.test(exportGraphicalMCP(Gp) + exportGMCP(Gp))) return 'a missing SE';
     const B2 = strip(G2);
     if (/Simultaneous|res <- |result <- /.test(exportGraphicalMCP(B2) + exportGMCP(B2))) return 'without inputs';
-    /* Upscale ticked (independent review, 10 December): gMCP(upscale = TRUE) can reject differently, so its code gives a note */
-    const U = copy(G2); U.test.upscale = true;
-    if (!exportGMCP(U).includes('left out here: with upscale = TRUE') || /Sketchpad gives|simConfint\(graph/.test(exportGMCP(U)) || !exportGraphicalMCP(U).includes('# The Sketchpad gives: H1 0, H2 -0.01179, H3 0')) return 'upscale';
+    /* 1.5.1: "Upscale weights" ticked on the Bonferroni graph leaves upscale = TRUE out of the gMCP code, with one comment line;
+       otherwise the code is the same as unticked, bounds included, and the graphicalMCP code is the same */
+    for (const H of [G2, B2]) {
+      const U = copy(H); U.test.upscale = true;
+      if (/upscale = TRUE\)/.test(exportGMCP(U)) || exportGMCP(U).split(GMCP_BONF_UPSCALE).join('') !== exportGMCP(copy(H)) || exportGMCP(U).split(GMCP_BONF_UPSCALE).length !== 2 || exportGraphicalMCP(U) !== exportGraphicalMCP(copy(H))) return 'upscale';
+    }
     for (const f of [G => { G.test.type = 'simes'; }, G => { G.sided = 'two'; }]) {
       const A = copy(G2), B = strip(G2); f(A); f(B);
       if (exportGraphicalMCP(A) !== exportGraphicalMCP(B) || exportGMCP(A) !== exportGMCP(B)) return 'Simes or two-sided';
@@ -3863,7 +3867,7 @@ function runAllSelfTests() {
     /* Bretz et al. (2009) plus the three references cited inside the interim analyses placeholder (1.1.6), and from 1.5.0
        Strassburger and Bretz (2008) for the compatible intervals in the Reporting paragraph */
     if (!/Glimm, Maurer and Bretz, 2010; Maurer, Glimm and Bretz, 2011, section 3\.1/.test(t) || !/Maurer and Bretz, 2013, section 4/.test(t)) return 'interim analyses placeholder';
-    if (!/compatible with the testing procedure \(Strassburger and Bretz, 2008; Bretz et al\., 2009, section 3\.2\), will also be presented\. The compatible intervals show only that the effect of a rejected hypothesis lies beyond its null value/.test(t)) return 'the compatible intervals in Reporting';
+    if (!/compatible with the testing procedure \(Strassburger and Bretz, 2008; Bretz et al\., 2009, section 3\.2\), will also be presented\. The compatible intervals show only that the effect of a rejected hypothesis lies beyond its null value; they may show more when every hypothesis is rejected\]/.test(t)) return 'the compatible intervals in Reporting';
     return (sap.heads.length === sap.paragraphs.length && sap.refs.length === 5) || 'heads or references wrong';
   });
   check('What would it take: H3 (p = 0.0014) needs H1; with p = 0.01 it needs H1 and H2; best level 0.025', () => {
@@ -4431,7 +4435,7 @@ function sapText(G, opts = {}) {
      the Test tab (Strassburger and Bretz, 2008, eq. (10), p. 4919; Bretz et al., 2009, section 3.2, pp. 595-596) */
   const sci = !closed && !ent && !two;
   if (sci) cite('strassburger2008');
-  add('Reporting', `Unadjusted p-values will be reported for every hypothesis, [together with multiplicity-adjusted p-values (${closed ? 'for each hypothesis, the largest p-value of the intersection hypotheses containing it, where the p-value of an intersection hypothesis is the smallest level at which it can be rejected; Bretz et al., 2011, section 3.2' : 'Bretz et al., 2009, section 3.1'})], each labelled as unadjusted or adjusted. Confidence intervals will be presented at the nominal [95%] level and are not adjusted for multiplicity${sci ? `[; Bonferroni-adjusted confidence intervals, or one-sided simultaneous confidence intervals compatible with the testing procedure (Strassburger and Bretz, 2008; Bretz et al., 2009, section 3.2), will also be presented. The compatible intervals show only that the effect of a rejected hypothesis lies beyond its null value, unless every hypothesis is rejected]` : '[; Bonferroni-adjusted confidence intervals will also be presented]'}. Conclusions about the hypotheses will be based on the testing procedure above. Analyses will use [software and version].`);
+  add('Reporting', `Unadjusted p-values will be reported for every hypothesis, [together with multiplicity-adjusted p-values (${closed ? 'for each hypothesis, the largest p-value of the intersection hypotheses containing it, where the p-value of an intersection hypothesis is the smallest level at which it can be rejected; Bretz et al., 2011, section 3.2' : 'Bretz et al., 2009, section 3.1'})], each labelled as unadjusted or adjusted. Confidence intervals will be presented at the nominal [95%] level and are not adjusted for multiplicity${sci ? `[; Bonferroni-adjusted confidence intervals, or one-sided simultaneous confidence intervals compatible with the testing procedure (Strassburger and Bretz, 2008; Bretz et al., 2009, section 3.2), will also be presented. The compatible intervals show only that the effect of a rejected hypothesis lies beyond its null value; they may show more when every hypothesis is rejected]` : '[; Bonferroni-adjusted confidence intervals will also be presented]'}. Conclusions about the hypotheses will be based on the testing procedure above. Analyses will use [software and version].`);
 
   /* 6. Technical details (closed tests only) */
   const tables = [];
