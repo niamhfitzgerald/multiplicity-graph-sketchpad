@@ -92,7 +92,7 @@ Visits to the live page are counted without cookies by [GoatCounter](https://www
 
 ## Citation
 
-Fitzgerald N (2026). Multiplicity Graph Sketchpad, version 1.5.0. Newcastle University and GSK. https://github.com/niamhfitzgerald/multiplicity-graph-sketchpad. doi:10.5281/zenodo.25021294
+Fitzgerald N (2026). Multiplicity Graph Sketchpad, version 1.5.1. Newcastle University and GSK. https://github.com/niamhfitzgerald/multiplicity-graph-sketchpad. doi:10.5281/zenodo.25021294
 
 The DOI stands for every version and leads to the newest. Each version from 1.4.37 on is archived on [Zenodo](https://doi.org/10.5281/zenodo.25021294) with its own DOI, and the archive holds a copy of `index.html` that runs offline. See also `CITATION.cff`, or "Cite this repository" on GitHub.
 
@@ -103,7 +103,7 @@ BibTeX:
   author = {Fitzgerald, Niamh},
   title  = {{Multiplicity Graph Sketchpad}},
   year   = {2026},
-  note   = {Version 1.5.0. Newcastle University and GSK},
+  note   = {Version 1.5.1. Newcastle University and GSK},
   url    = {https://github.com/niamhfitzgerald/multiplicity-graph-sketchpad},
   doi    = {10.5281/zenodo.25021294}
 }
