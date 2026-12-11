@@ -6317,6 +6317,38 @@ async function step(name, fn) {
     if (out) return out;
   });
 
+  await step('Upscale on the Bonferroni graph (1.5.1): on the fallback template with p = (0.015, 0.4, 0.001) and Plain language unticked, ticking "Upscale weights" leaves the test result as it was (H3 only); the Export tab\'s gMCP code says the box has no effect on the Bonferroni graph and has no upscale = TRUE, and is otherwise the same as unticked; the graphicalMCP code is the same; the SAP text ends its bracket "they may show more when every hypothesis is rejected"', async () => {
+    let out = '';
+    const errs = [];
+    const ctx = await b.newContext({ viewport: { width: 1400, height: 1400 } });
+    ctx.setDefaultTimeout(8000);
+    try {
+      const p2 = await ctx.newPage();
+      p2.on('pageerror', e => errs.push(e.message));
+      await p2.goto(FILE); await p2.waitForTimeout(500);
+      await p2.selectOption('#templateSelect', 'fallback'); await p2.waitForTimeout(200);
+      await p2.evaluate(() => { G.nodes.forEach((n, i) => { n.p = ['0.015', '0.4', '0.001'][i]; }); setTab('test'); renderAll(); }); await p2.waitForTimeout(150);
+      const view = async k => { await p2.click('#tabbtn-export'); await p2.click(`[data-export="${k}"]`); await p2.waitForTimeout(150); return p2.evaluate(() => exportPayload); };
+      const m0 = await view('gmcp'), g0 = await view('graphicalmcp');
+      await p2.evaluate(() => setTab('test')); await p2.waitForTimeout(100);
+      if (!(await p2.locator('#det-testtype').evaluate(x => x.open))) { await p2.locator('#det-testtype summary').click(); await p2.waitForTimeout(80); }
+      await p2.check('#upscaleToggle'); await p2.waitForTimeout(200);
+      if (!(await p2.evaluate(() => G.test.upscale))) out += 'the box did not tick. ';
+      await p2.click('#tab-test [data-action="run"]'); await p2.waitForFunction(() => T && T.done && !T.running, null, { timeout: 15000 }); await p2.waitForTimeout(200);
+      const rej = await p2.evaluate(() => G.nodes.filter(n => T.rejected.has(n.id)).map(n => n.label).join(','));
+      if (rej !== 'H3') out += `rejected ${rej}. `;
+      await p2.click('#tab-test [data-action="exit-test"]'); await p2.waitForTimeout(150);
+      const line = '# "Upscale weights" is ticked, but it has no effect on the Bonferroni graph, so upscale = TRUE is left out.';
+      const m1 = await view('gmcp'), g1 = await view('graphicalmcp');
+      if (/upscale = TRUE\)/.test(m1) || !m1.includes(line + '\ngMCP(graph, pvalues = c(0.015, 0.4, 0.001), alpha = 0.025)') || m1.split('\n' + line).join('') !== m0) out += `gMCP: ${JSON.stringify(m1.slice(-260))}. `;
+      if (g1 !== g0) out += 'graphicalMCP code changed. ';
+      await view('sap');
+      if (!/lies beyond its null value; they may show more when every hypothesis is rejected\]/.test(await p2.locator('#sapText').innerText())) out += 'SAP sentence. ';
+    } finally { await ctx.close(); }
+    if (errs.length) out += `page errors ${JSON.stringify([...new Set(errs)].slice(0, 2))}. `;
+    if (out) return out;
+  });
+
   for (const r of results) console.log((r.ok ? 'PASS ' : 'FAIL ') + r.name + ` (${r.ms} ms)` + (r.ok ? '' : '\n      ' + r.detail));
   console.log(`\n${results.length - fails}/${results.length} browser checks passed`);
   console.log('page errors:', errors.length ? errors : 'none');
