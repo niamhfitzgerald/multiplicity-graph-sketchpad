@@ -6349,6 +6349,44 @@ async function step(name, fn) {
     if (out) return out;
   });
 
+  await step('Undo after the interval boxes (1.5.2): on a fresh page with nothing to undo, typing H1\'s estimate turns Undo on; Undo takes it away and turns Undo off and Redo on; Redo brings it back and turns Redo off; Undo, then a new value, turns Redo off; the direction drop-down turns Undo on and Undo puts it back', async () => {
+    let out = '';
+    const errs = [];
+    const ctx = await b.newContext({ viewport: { width: 1400, height: 1400 } });
+    ctx.setDefaultTimeout(8000);
+    try {
+      const p2 = await ctx.newPage();
+      p2.on('pageerror', e => errs.push(e.message));
+      await p2.goto(FILE); await p2.waitForTimeout(500);
+      const st = () => p2.evaluate(() => ({ undo: !$('undoBtn').disabled, redo: !$('redoBtn').disabled, est: G.nodes[0].est || '', dir: (G.ci || {}).dir || '' }));
+      const s0 = await st();
+      if (s0.undo || s0.redo) out += `at the start ${JSON.stringify(s0)}. `;
+      await p2.evaluate(() => setTab('test')); await p2.waitForTimeout(100);
+      if (!(await p2.locator('#det-ci').evaluate(x => x.open))) { await p2.locator('#det-ci summary').click(); await p2.waitForTimeout(80); }
+      const est = await p2.evaluate(() => '#ci-est-' + G.nodes[0].id);
+      const type = async v => { await p2.fill(est, v); await p2.press(est, 'Tab'); await p2.waitForTimeout(150); };
+      const want = async (label, w) => { const s = await st(); for (const k of Object.keys(w)) if (s[k] !== w[k]) { out += `${label}: ${JSON.stringify(s)}. `; return; } };
+      await type('0.53');
+      await want('typed', { undo: true, redo: false, est: '0.53' });
+      await p2.click('#undoBtn'); await p2.waitForTimeout(200);
+      await want('Undo', { undo: false, redo: true, est: '' });
+      if ((await p2.locator(est).inputValue()) !== '') out += 'the box still shows the estimate after Undo. ';
+      await p2.click('#redoBtn'); await p2.waitForTimeout(200);
+      await want('Redo', { undo: true, redo: false, est: '0.53' });
+      await p2.click('#undoBtn'); await p2.waitForTimeout(200);
+      await type('0.7');
+      await want('Undo, then a new value', { undo: true, redo: false, est: '0.7' });
+      await p2.click('#undoBtn'); await p2.waitForTimeout(200);
+      await want('Undo again', { undo: false, est: '' });
+      await p2.selectOption('#ci-dir', 'less'); await p2.waitForTimeout(150);
+      await want('direction', { undo: true, redo: false, dir: 'less' });
+      await p2.click('#undoBtn'); await p2.waitForTimeout(200);
+      await want('Undo of the direction', { undo: false, redo: true, dir: '' });
+    } finally { await ctx.close(); }
+    if (errs.length) out += `page errors ${JSON.stringify([...new Set(errs)].slice(0, 2))}. `;
+    if (out) return out;
+  });
+
   for (const r of results) console.log((r.ok ? 'PASS ' : 'FAIL ') + r.name + ` (${r.ms} ms)` + (r.ok ? '' : '\n      ' + r.detail));
   console.log(`\n${results.length - fails}/${results.length} browser checks passed`);
   console.log('page errors:', errors.length ? errors : 'none');
