@@ -6387,6 +6387,170 @@ async function step(name, fn) {
     if (out) return out;
   });
 
+  await step('Sample size section (1.6.0): the Power tab\'s closed section "Sample size" refuses a missing or negative effect and a share of 0 with a message; on the example graph with effects 0.3, 0.25, 0.2 and 0.15, 80% and 10,000 trials it finds the same n, power at n and n - 1 and range as the engine\'s sampleSizeRun() with the same inputs, and the summary names n; "Use in the Power tab" fills the power-alone boxes, and Run simulation then counts exactly as many trials with at least one rejection as the search did at n; a changed target marks the result as out of date and turns "Use" off; a ratio of 2 gives n on control and 2n on treatment; a target that needs a hypothesis with no effect is not reached; Stop ends a weighted Simes search with 100,000 trials and leaves no result; the saved graph holds none of it', async () => {
+    let out = '';
+    const errs = [];
+    const ctx = await b.newContext({ viewport: { width: 1400, height: 1400 } });
+    ctx.setDefaultTimeout(20000);
+    try {
+      const q = await ctx.newPage();
+      q.on('pageerror', e => errs.push(e.message));
+      await q.goto(FILE); await q.waitForTimeout(500);
+      await q.evaluate(() => setTab('power')); await q.waitForTimeout(100);
+      if (await q.locator('#det-ss').evaluate(x => x.open)) out += 'the section is open at the start. ';
+      await q.locator('#det-ss > summary').click(); await q.waitForTimeout(100);
+      const ids = await q.evaluate(() => G.nodes.map(n => n.id));
+      const fill = async (sel, v) => { await q.fill(sel, v); await q.press(sel, 'Tab'); await q.waitForTimeout(120); };
+      const errText = () => q.locator('#det-ss .err-text').textContent().catch(() => '');
+      const run = async () => { await q.click('[data-action="ss-run"]'); await q.waitForFunction(() => !SS.run, null, { timeout: 120000 }); await q.waitForTimeout(100); };
+      await run();
+      if (!/Give each hypothesis an effect/.test(await errText())) out += `blank effects: "${await errText()}". `;
+      const eff = ['0.3', '0.25', '0.2', '0.15'];
+      for (let i = 0; i < ids.length; i++) await fill('#ssd-' + ids[i], eff[i]);
+      await fill('#ssd-' + ids[0], '-0.1'); await run();
+      if (!/0 or more/.test(await errText()) || !(await q.locator('#ssd-' + ids[0]).getAttribute('class')).includes('bad')) out += `negative effect: "${await errText()}". `;
+      await fill('#ssd-' + ids[0], '0.3'); await fill('#sss-' + ids[1], '0'); await run();
+      if (!/share of patients/.test(await errText())) out += `share 0: "${await errText()}". `;
+      await fill('#sss-' + ids[1], '100');
+      await run();
+      const got = await q.evaluate(() => {
+        const R = SS.result, r = R.r;
+        const L = simCorrCheck().L, fg = floatGraph(G);
+        const e = sampleSizeRun({ fg, alpha: G.alpha, L, tester: null, d: [0.3, 0.25, 0.2, 0.15], f: [0.5, 0.5, 0.5, 0.5], success: null, target: 0.8, nSim: 10000 });
+        return { n: r.n, power: r.power, prev: r.prev, range: r.range, e: { n: e.n, power: e.power, prev: e.prev, range: e.range }, at: r.cum[r.n - r.lo],
+          facts: document.querySelector('#det-ss .facts').innerText, sum: document.querySelector('#det-ss > summary').innerText, svg: !!document.querySelector('#det-ss svg.ss-curve[role=img]') };
+      });
+      if (JSON.stringify([got.n, got.power, got.prev, got.range]) !== JSON.stringify([got.e.n, got.e.power, got.e.prev, got.e.range])) out += `section ${JSON.stringify([got.n, got.power, got.prev, got.range])} against the engine ${JSON.stringify(got.e)}. `;
+      if (!got.facts.includes(`${got.n} per group`) || !got.sum.includes(`${got.n} per group`) || !got.svg) out += `the result reads "${got.facts}", summary "${got.sum}", curve ${got.svg}. `;
+      await q.click('[data-action="ss-use"]'); await q.waitForTimeout(150);
+      await q.click('[data-action="sim-run"]'); await q.waitForFunction(() => SIM.result && !SIM.running, null, { timeout: 60000 });
+      const any = await q.evaluate(() => SIM.result.tally.any);
+      if (any !== got.at) out += `the Power tab counts ${any} trials with a rejection at n, the search ${got.at}. `;
+      await fill('#ss-target', '85');
+      const stale = await q.evaluate(() => ({ stale: !!document.querySelector('#det-ss .stale'), use: document.querySelector('[data-action="ss-use"]').disabled }));
+      if (!stale.stale || !stale.use) out += `after a new target: ${JSON.stringify(stale)}. `;
+      await fill('#ss-target', '80'); await fill('#ss-ratio', '2'); await run();
+      const two = await q.evaluate(() => ({ n: SS.result.r.n, t: document.querySelector('#det-ss .facts').innerText }));
+      if (!two.t.includes(`${two.n} on control and ${Math.ceil(2 * two.n)} on treatment`)) out += `ratio 2 reads "${two.t}". `;
+      await fill('#ss-ratio', '1'); await fill('#ssd-' + ids[3], '0');
+      await q.evaluate(() => { SIM.success = { ids: G.nodes.map(n => n.id), rule: 'all' }; renderPowerPanel(); });
+      await run();
+      if (!/is not reached/.test(await q.locator('#det-ss').innerText())) out += 'a target that cannot be reached gives no message. ';
+      await q.evaluate(() => { SIM.success = { ids: [], rule: 'any' }; SIM.n = 100000; G.test = Object.assign(G.test || defaultTest(), { type: 'simes' }); renderAll(); setTab('power'); });
+      await fill('#ssd-' + ids[3], '0.15');
+      await q.evaluate(() => { SS.result = null; renderPowerPanel(); });
+      await q.click('[data-action="ss-run"]'); await q.waitForTimeout(300);
+      const mid = await q.evaluate(() => ({ running: !!SS.run, stop: !!document.querySelector('[data-action="ss-stop"]'), prog: document.querySelector('#ssProgress').textContent }));
+      await q.click('[data-action="ss-stop"]'); await q.waitForTimeout(300);
+      const after = await q.evaluate(() => ({ running: !!SS.run, result: !!SS.result, btn: document.querySelector('[data-action="ss-run"]').disabled, prog: document.querySelector('#ssProgress').textContent }));
+      if (!mid.running || !mid.stop || !/Searching/.test(mid.prog) || after.running || after.result || after.btn || after.prog) out += `Stop: ${JSON.stringify(mid)} then ${JSON.stringify(after)}. `;
+      const saved = await q.evaluate(() => JSON.stringify(serializeGraph(G)) + location.hash);
+      if (/"ss[A-Za-z]*"\s*:|"ratio"|"target"|"effect"|"share"/.test(saved)) out += 'the saved graph or link holds sample size inputs. ';
+    } finally { await ctx.close(); }
+    if (errs.length) out += `page errors ${JSON.stringify([...new Set(errs)].slice(0, 2))}. `;
+    if (out) return out;
+  });
+
+  await step('Sample size exports (1.6.0): with no result the Export tab\'s SAP text has no "Sample size" paragraph and the section has no R code; after a search on the example graph (Bonferroni) the closed section "Check it in R" holds graphicalMCP\'s graph_calculate_power() at n and n - 1 with d, share, ratio and f = share * ratio / (1 + ratio), and gMCP\'s sampSize() with esf = sqrt(f); Copy sends exactly that code; the SAP text gains a "Sample size" paragraph before "Conclusions" naming n, both group sizes at a ratio of 2, the target and the success rule, and Copy text includes it; a changed target hides the R code and removes the paragraph; with 100,000 trials at 1:1 the section, like the R code, shows 79.995% at 176, not 80.0%; with the weighted Simes test the R code passes test_types and has no sampSize(); the entangled example writes gMCP\'s calcPower() at n and n - 1', async () => {
+    let out = '';
+    const errs = [];
+    const ctx = await b.newContext({ viewport: { width: 1400, height: 1400 } });
+    ctx.setDefaultTimeout(20000);
+    try {
+      const q = await ctx.newPage();
+      q.on('pageerror', e => errs.push(e.message));
+      await q.goto(FILE); await q.waitForTimeout(500);
+      await q.evaluate(() => { window.__copied = []; Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: t => { window.__copied.push(t); return Promise.resolve(); }, write: async items => { for (const it of items) window.__copied.push(await (await it.getType('text/plain')).text()); } } }); });
+      const sapHeads = async () => { await q.click('#tabbtn-export'); await q.click('[data-export="sap"]'); await q.waitForTimeout(120); return q.evaluate(() => [...document.querySelectorAll('#sapText p')].map(p => p.innerText)); };
+      const before = await sapHeads();
+      if (before.some(t => t.startsWith('Sample size'))) out += 'the SAP text has a Sample size paragraph before any search. ';
+      await q.evaluate(() => setTab('power')); await q.waitForTimeout(100);
+      await q.locator('#det-ss > summary').click(); await q.waitForTimeout(100);
+      if (await q.locator('#det-ssr').count()) out += 'R code shown before any search. ';
+      const ids = await q.evaluate(() => G.nodes.map(n => n.id));
+      const fill = async (sel, v) => { await q.fill(sel, v); await q.press(sel, 'Tab'); await q.waitForTimeout(120); };
+      const run = async () => { await q.click('[data-action="ss-run"]'); await q.waitForFunction(() => !SS.run, null, { timeout: 120000 }); await q.waitForTimeout(100); };
+      const eff = ['0.3', '0.25', '0.2', '0.15'];
+      for (let i = 0; i < ids.length; i++) await fill('#ssd-' + ids[i], eff[i]);
+      await fill('#ss-ratio', '2');
+      await run();
+      const n = await q.evaluate(() => SS.result.r.n), prev = await q.evaluate(() => SS.result.r.prev && SS.result.r.prev.n);
+      if (!(await q.locator('#det-ssr').count()) || await q.locator('#det-ssr').evaluate(x => x.open)) out += 'the R section is missing or open at the start. ';
+      await q.locator('#det-ssr > summary').click(); await q.waitForTimeout(100);
+      const code = await q.locator('#ssRCode').textContent();
+      const want = ['library(graphicalMCP)', 'graph_calculate_power(', `power_at(${n})`, `power_at(${prev})`, 'd <- c(0.3, 0.25, 0.2, 0.15)', 'share <- c(1, 1, 1, 1)', 'ratio <- 2', 'f <- share * ratio / (1 + ratio)',
+        'power_marginal = pmin(pnorm(d * sqrt(n * f) - qnorm(1 - alpha)), 1 - 1e-12)', 'set.seed(2009)', 'library(gMCP)', 'sampSize(graph, esf = sqrt(f), effSize = d', 'powerReqFunc = function(x) any(x)', 'target = 0.8'];
+      for (const w of want) if (!code.includes(w)) out += `the R code lacks "${w}". `;
+      if (/\u2014/.test(code)) out += 'the R code has a long dash. ';
+      await q.click('[data-action="ss-copy-r"]'); await q.waitForTimeout(150);
+      const copied = await q.evaluate(() => window.__copied.slice(-1)[0]);
+      if (copied !== code) out += 'Copy does not send the R code shown. ';
+      const paras = await sapHeads();
+      const i = paras.findIndex(t => t.startsWith('Sample size'));
+      const nT = Math.ceil(2 * n);
+      if (i < 0 || !paras[i + 1].startsWith('Conclusions')) out += `SAP paragraphs: ${paras.map(t => t.slice(0, 14)).join(' | ')}. `;
+      else if (!paras[i].includes(`With ${n} patients on control and ${nT.toLocaleString('en-GB')} on treatment (allocation 2:1, treatment to control)`) || !paras[i].includes('against a target of 80%') || !paras[i].includes('rejecting at least one hypothesis')) out += `SAP paragraph: ${paras[i]}. `;
+      await q.click('[data-action="copy-sap-text"]'); await q.waitForTimeout(150);
+      const sapCopied = await q.evaluate(() => window.__copied.slice(-1)[0]);
+      if (!sapCopied || !sapCopied.includes(`With ${n} patients on control`)) out += 'Copy text leaves out the Sample size paragraph. ';
+      await q.evaluate(() => setTab('power')); await q.waitForTimeout(100);
+      await fill('#ss-target', '85');
+      if (await q.locator('#det-ssr').count()) out += 'the R code stays after the target changes. ';
+      if ((await sapHeads()).some(t => t.startsWith('Sample size'))) out += 'the SAP paragraph stays after the target changes. ';
+      await q.evaluate(() => setTab('power')); await q.waitForTimeout(100);
+      await fill('#ss-target', '80'); await fill('#ss-ratio', '1');
+      /* power just below the target keeps enough decimals (Niamh, 15 December): 177 per group, 79.995% at 176 */
+      await q.evaluate(() => { SIM.n = 100000; renderPowerPanel(); });
+      await run();
+      const near = await q.evaluate(() => ({ n: SS.result.r.n, facts: document.querySelector('#det-ss .facts').innerText, code: ssRCode(SS.result) }));
+      if (near.n !== 177 || !/With 176\s*79\.995%/.test(near.facts) || !near.code.includes('and 79.995% at 176')) out += `power below the target: n ${near.n}, "${near.facts.replace(/\s+/g, ' ')}". `;
+      await q.evaluate(() => { SIM.n = 10000; G.test = Object.assign(G.test || defaultTest(), { type: 'simes' }); renderPowerPanel(); });
+      await run();
+      const simes = await q.evaluate(() => ssRCode(SS.result));
+      if (!simes.includes('test_types = "simes"') || simes.includes('sampSize(') || !simes.includes('share <- c(1, 1, 1, 1)') || !simes.includes('ratio <- 1')) out += `Simes R code: ${simes.slice(0, 120)}. `;
+      await q.evaluate(() => { loadGraph(entangledTemplateJSON('maurerFig2')); G.nodes.forEach((x, k) => { SS.d[x.id] = String(0.35 - 0.05 * k); }); SS.ratio = '1'; SS.target = '80'; setTab('power'); });
+      await q.waitForTimeout(150);
+      await q.evaluate(() => runSampleSize());
+      await q.waitForFunction(() => !SS.run, null, { timeout: 120000 });
+      const ent = await q.evaluate(() => ({ n: SS.result.r.n, prev: SS.result.r.prev && SS.result.r.prev.n, code: ssRCode(SS.result) }));
+      if (!ent.code.includes('library(gMCP)') || !ent.code.includes('calcPower(') || !ent.code.includes('mean = d * sqrt(n * f)') || !ent.code.includes(`power_at(${ent.n})`) || !ent.code.includes(`power_at(${ent.prev})`) || ent.code.includes('graph_calculate_power(') || ent.code.includes('sampSize(')) out += `entangled R code: ${ent.code.slice(0, 160)}. `;
+    } finally { await ctx.close(); }
+    if (errs.length) out += `page errors ${JSON.stringify([...new Set(errs)].slice(0, 2))}. `;
+    if (out) return out;
+  });
+
+  await step('Sample size review points (1.6.0): Holm for two with "all of H1, H2" and effects 1.5 and 0.1, whose power alone for H1 rounds to 100%: "Use in the Power tab" writes a box the Power tab accepts (below 100), and Run simulation then counts exactly the successes the search did at n; the R code keeps power_marginal below 1 with pmin(); the result shows "± ... (1 SE)"; renaming a hypothesis marks the result as out of date and takes away its R code and SAP paragraph', async () => {
+    let out = '';
+    const errs = [];
+    const ctx = await b.newContext({ viewport: { width: 1400, height: 1400 } });
+    ctx.setDefaultTimeout(20000);
+    try {
+      const q = await ctx.newPage();
+      q.on('pageerror', e => errs.push(e.message));
+      await q.goto(FILE); await q.waitForTimeout(500);
+      await q.evaluate(() => { loadGraph(generatedTemplate('holm', 2)); SIM.n = 10000; SIM.success = { ids: G.nodes.map(n => n.id), rule: 'all' }; SS.d[G.nodes[0].id] = '1.5'; SS.d[G.nodes[1].id] = '0.1'; setTab('power'); });
+      await q.waitForTimeout(150);
+      await q.locator('#det-ss > summary').click(); await q.waitForTimeout(100);
+      await q.click('[data-action="ss-run"]'); await q.waitForFunction(() => !SS.run, null, { timeout: 120000 }); await q.waitForTimeout(100);
+      const got = await q.evaluate(() => ({ n: SS.result.r.n, alone: SS.result.r.alone, at: SS.result.r.cum[SS.result.r.n - SS.result.r.lo], facts: document.querySelector('#det-ss .facts').innerText, code: ssRCode(SS.result) }));
+      if (!(got.alone[0] > 1 - 5e-13)) out += `the case no longer has a power alone near 1 (${got.alone[0]}). `;
+      if (!/\(1 SE\)/.test(got.facts)) out += `no SE label: "${got.facts.replace(/\s+/g, ' ')}". `;
+      if (!got.code.includes('power_marginal = pmin(pnorm(d * sqrt(n * f) - qnorm(1 - alpha)), 1 - 1e-12)')) out += 'the R code does not cap power_marginal. ';
+      await q.click('[data-action="ss-use"]'); await q.waitForTimeout(150);
+      const boxes = await q.evaluate(() => G.nodes.map(n => SIM.power[n.id]));
+      if (!boxes.every(v => Number(v) > 0 && Number(v) < 100)) out += `boxes ${JSON.stringify(boxes)}. `;
+      await q.click('[data-action="sim-run"]'); await q.waitForFunction(() => (SIM.result && !SIM.running) || SIM.error, null, { timeout: 60000 });
+      const sim = await q.evaluate(() => ({ err: SIM.error, custom: SIM.result && SIM.result.tally.custom }));
+      if (sim.err || sim.custom !== got.at) out += `Run simulation: ${sim.err || ''} counts ${sim.custom}, the search ${got.at}. `;
+      await q.evaluate(() => { G.nodes[1].label = 'PFS'; renderAll(); setTab('power'); });
+      await q.waitForTimeout(150);
+      const after = await q.evaluate(() => ({ stale: !!document.querySelector('#det-ss .stale'), r: !!document.querySelector('#det-ssr'), sap: ssForSap() }));
+      if (!after.stale || after.r || after.sap) out += `after a rename: ${JSON.stringify(after)}. `;
+    } finally { await ctx.close(); }
+    if (errs.length) out += `page errors ${JSON.stringify([...new Set(errs)].slice(0, 2))}. `;
+    if (out) return out;
+  });
+
   for (const r of results) console.log((r.ok ? 'PASS ' : 'FAIL ') + r.name + ` (${r.ms} ms)` + (r.ok ? '' : '\n      ' + r.detail));
   console.log(`\n${results.length - fails}/${results.length} browser checks passed`);
   console.log('page errors:', errors.length ? errors : 'none');

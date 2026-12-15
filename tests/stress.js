@@ -2645,6 +2645,130 @@ check('Name and version in the picture files (1.4.38): the TikZ code (one pictur
   return true;
 });
 
+/* ---------- sample size (1.6.0) ---------- */
+const ssCS = (m, r) => { const R = new Float64Array(m * m); for (let i = 0; i < m; i++) for (let j = 0; j < m; j++) R[i * m + j] = i === j ? 1 : r; return R; };
+/* What the Power tab hands to the simulation for a graph, a test type and a correlation matrix (row-major) */
+function ssSetup(G, test, R) {
+  const m = G.nodes.length, fg = C.floatGraph(G), L = C.cholesky(R, m, true);
+  if (test === 'bonferroni') return { fg, L, tester: null };
+  const groups = [...new Set(G.nodes.map(n => n.group).filter(Boolean))].map(g => new Set(G.nodes.map((n, i) => (n.group === g ? i : -1)).filter(i => i >= 0)));
+  const cx = { upscale: false, corrAt: test === 'parametric' ? (i, j) => R[i * m + j] : () => null, groups, rand: C.mulberry32(2011), cache: new Map() };
+  const cr = C.closedTestCritical(fg, G.alpha, test, cx);
+  return { fg, L, tester: (p, out) => C.closedTestFast(m, cr.crit, p, G.alpha, test, cx, out) };
+}
+function ssDirect(s, d, f, n, nSim, success, alpha) {
+  const m = d.length, tally = { n: 0, rej: Array(m).fill(0), any: 0, all: 0, total: 0, custom: 0 };
+  C.simulateChunk(s.fg, d.map((x, i) => x * Math.sqrt(n * f[i])), s.L, alpha, nSim, C.normalGen(C.mulberry32(2009)), tally, success, s.tester);
+  return success ? tally.custom : tally.any;
+}
+const ssRun = (s, alpha, d, f, success, target, nSim) => C.sampleSizeRun({ fg: s.fg, alpha, L: s.L, tester: s.tester, d, f, success, target, nSim });
+const ssBonf = m => toG({ format: 'multiplicity-graph', alpha: 0.025, nodes: Array.from({ length: m }, (_, i) => ({ id: 'n' + i, label: 'H' + (i + 1), weight: '1/' + m, x: i * 100, y: 0, p: '' })), edges: [] });
+check('Sample size (1.6.0), one hypothesis against the exact z power Φ(d√(n/2) − z(0.975)), 100,000 trials: effect 0.5 at 80% (exact n 63; the formula 2((z(0.975) + z(0.8))/d)² gives 62.8), 0.3 at 90% (exact 234; 233.5) and 0.2 at 80% (exact 393; 392.4): each exact n lies in the range simulation error allows, n is within 1% of it, and power at the exact n is within 3 standard errors of the exact power', () => {
+  const G = toG(C.generatedTemplate('fixed', 1)), s = ssSetup(G, 'bonferroni', ssCS(1, 0));
+  for (const [d, t, ex] of [[0.5, 0.8, 63], [0.3, 0.9, 234], [0.2, 0.8, 393]]) {
+    const r = ssRun(s, 0.025, [d], [0.5], null, t, 100000);
+    const pw = C.sampleSizePowerAt(r, ex), exP = 1 - C.pnormUpper(d * Math.sqrt(ex / 2) - C.qnorm(0.975));
+    if (!(r.reached && r.range[0] <= ex && ex <= r.range[1] && Math.abs(r.n - ex) <= 0.01 * ex)) return `effect ${d}, target ${t}: n ${r.n}, range ${r.range}, exact ${ex}`;
+    if (!(Math.abs(pw - exP) < 3 * Math.sqrt(exP * (1 - exP) / 1e5))) return `effect ${d}: power at ${ex} is ${pw}, exact ${exP}`;
+  }
+  return true;
+});
+check('Sample size (1.6.0), Lafaye de Micheaux et al. (2014), Table 1, p. 390: three endpoints, effects 0.2/1.1, 0.3/1.2 and 0.4/2.3, 1:1, at least one rejected (printed for two-sided alpha 0.05; run here one-sided at 0.025, which gives the same n to within one patient), 80%, 100,000 trials. Bonferroni (1/3 each) at correlations 0, 0.5 and 0.9 (printed 221, 285, 333; exact z with mvtnorm 221, 286, 334) and the parametric test with the same correlations on Holm (printed 219, 276, 291; exact z 221, 276, 292): each exact n lies in the app\'s range, the app\'s n is within 1% of it, and the search uses fewer than 5 tests a trial', () => {
+  const d = [0.2 / 1.1, 0.3 / 1.2, 0.4 / 2.3], f = [0.5, 0.5, 0.5];
+  const want = { bonferroni: [221, 286, 334], parametric: [221, 276, 292] };
+  for (const test of ['bonferroni', 'parametric']) [0, 0.5, 0.9].forEach((rho, k) => {
+    if (want.err) return;
+    const G = test === 'bonferroni' ? ssBonf(3) : toG(C.generatedTemplate('holm', 3)), s = ssSetup(G, test, ssCS(3, rho));
+    const r = ssRun(s, 0.025, d, f, null, 0.8, 100000), ex = want[test][k];
+    if (!(r.reached && r.range[0] <= ex && ex <= r.range[1] && Math.abs(r.n - ex) <= 0.01 * ex)) want.err = `${test}, correlation ${rho}: n ${r.n}, range ${r.range}, exact ${ex}`;
+    else if (!(r.perTrial < 5)) want.err = `${test}, correlation ${rho}: ${r.perTrial.toFixed(2)} tests a trial`;
+  });
+  return want.err || true;
+});
+check('Sample size (1.6.0), Senn and Bretz (2007), p. 169: two doses against a shared control (correlation 0.5), both effects 1, the parametric (Dunnett-type) test with z, at least one rejected, 80%, 100,000 trials: 14 per group, as printed and as the exact z power gives (power 0.8180 at 14, 0.7886 at 13)', () => {
+  const s = ssSetup(toG(C.generatedTemplate('holm', 2)), 'parametric', ssCS(2, 0.5)), r = ssRun(s, 0.025, [1, 1], [0.5, 0.5], null, 0.8, 100000);
+  return (r.reached && r.n === 14 && r.range[0] === 14 && r.range[1] === 14) || `n ${r.n}, range ${r.range}, power ${r.power} (${r.prev && r.prev.power} at 13)`;
+});
+check('Sample size (1.6.0), 60 random graphs (2 to 5 hypotheses; Holm, fallback, fixed sequence and random weights; three entangled templates) with every test type, random effects (some 0), shares, correlations, success rules and targets, 2,000 trials: power at lo, n − 1, n, hi and four random n in the bracket equals a Power tab pass with the same means, trial for trial; power never falls as n grows; n is the smallest n that reaches the target; run in steps of 1 to 500 tests the job gives the same result, with its progress rising to 1', () => {
+  const tests = ['bonferroni', 'simes', 'simes-groups', 'parametric'], ents = ['maurerFig2', 'maurerFig4', 'maurerFig5'];
+  for (let k = 0; k < 60; k++) {
+    const ent = k % 10 === 9, m = 2 + (k % 4), test = ent ? 'bonferroni' : tests[k % 4];
+    let o = ent ? C.entangledTemplateJSON(ents[k % 3]) : C.generatedTemplate(['holm', 'fallback', 'fixed'][k % 3], m);
+    if (!ent && k % 5 === 2) { const w = o.nodes.map(() => ri(1, 4)), t = w.reduce((a, b) => a + b, 0); o.nodes.forEach((n, i) => { n.weight = `${w[i]}/${t}`; }); }
+    if (test === 'simes-groups') o.nodes.forEach((n, i) => { n.group = i % 2 ? 'B' : 'A'; });
+    const G = toG(o), mm = G.nodes.length, R = ssCS(mm, ri(0, 9) / 10), s = ssSetup(G, test, R);
+    const d = G.nodes.map((_, i) => (i === mm - 1 && mm > 2 && k % 3 === 0 ? 0 : 0.05 + rnd() * 0.5)), f = G.nodes.map(() => [0.5, 0.25, 2 / 3, 0.4][ri(0, 3)]);
+    const success = k % 4 === 0 ? null : { idx: [0, 1].slice(0, 1 + (k % 2)), rule: k % 3 === 1 ? 'all' : 'any' };
+    const target = [0.5, 0.8, 0.9, 0.95][k % 4];
+    const spec = { fg: s.fg, alpha: G.alpha, L: s.L, tester: s.tester, d, f, success, target, nSim: 2000 };
+    const r = C.sampleSizeRun(spec);
+    if (!r.reached) return `graph ${k}: not reached`;
+    const ns = [r.lo, r.n - 1, r.n, r.hi, ri(r.lo, r.hi), ri(r.lo, r.hi), ri(r.lo, r.hi), ri(r.lo, r.hi)];
+    for (const n of ns) {
+      if (n < r.lo || n > r.hi) continue;
+      const c = ssDirect(s, d, f, n, 2000, success, G.alpha);
+      if (c !== r.cum[n - r.lo]) return `graph ${k} (${test}${ent ? ', entangled' : ''}), n = ${n}: ${r.cum[n - r.lo]} successes against ${c} in a Power tab pass`;
+    }
+    for (let j = 1; j < r.cum.length; j++) if (r.cum[j] < r.cum[j - 1]) return `graph ${k}: power falls at ${r.lo + j}`;
+    if (!(r.cum[r.n - r.lo] >= r.need && (r.n === r.lo || r.cum[r.n - 1 - r.lo] < r.need))) return `graph ${k}: n ${r.n} is not the smallest`;
+    if (k % 6 === 0) {
+      const j = C.sampleSizeJob(spec); let last = 0, guard = 0;
+      while (!j.step(ri(1, 500))) { const pr = j.progress(); if (pr < last || pr > 1) return `graph ${k}: progress ${last} then ${pr}`; last = pr; if (++guard > 1e6) return 'the job does not finish'; }
+      if (JSON.stringify(j.result) !== JSON.stringify(r)) return `graph ${k}: run in steps it gives a different result`;
+    }
+  }
+  return true;
+});
+
+check('Sample size (1.6.0), the allocation ratio and the share (1.6.0 review): one hypothesis with effect 0.5 at 80%, 100,000 trials, against the exact z n, the smallest n with Φ(d√(n f) − z(0.975)) ≥ 0.8: ratio 2 (f = 2/3, n 48 on control), ratio 1 with half the patients (f = 1/4, n 126) and ratio 0.5 (f = 1/3, n 95); each exact n lies in the range and the app is within 1% of it', () => {
+  const G = toG(C.generatedTemplate('fixed', 1)), s = ssSetup(G, 'bonferroni', ssCS(1, 0));
+  for (const [r, share, ex] of [[2, 1, 48], [1, 0.5, 126], [0.5, 1, 95]]) {
+    const f = share * r / (1 + r);
+    let exact = 1; while (1 - C.pnormUpper(0.5 * Math.sqrt(exact * f) - C.qnorm(0.975)) < 0.8) exact++;
+    if (exact !== ex) return `ratio ${r}, share ${share}: exact n ${exact}, expected ${ex}`;
+    const res = ssRun(s, 0.025, [0.5], [f], null, 0.8, 100000);
+    if (!(res.reached && res.range[0] <= ex && ex <= res.range[1] && Math.abs(res.n - ex) <= Math.max(1, 0.01 * ex))) return `ratio ${r}, share ${share}: n ${res.n}, range ${res.range}, exact ${ex}`;
+  }
+  return true;
+});
+
+check('Sample size (1.6.0), the SAP text: with no sample size it is unchanged, word for word, on every built-in graph; with one it gains a "Sample size" paragraph just before "Conclusions", the rest unchanged, naming n, the target, the power at n and n - 1 (with more decimals when one decimal would round a power below the target up to it), the success rule, the effects, any share below 100%, the ratio with both group sizes, the correlation (one value or pair by pair), the trials, the seed, z-tests and the range, with a bracketed note for two-sided p-values; a one-value range reads "Simulation error does not change this sample size.", and a power at the target is not rounded below it', () => {
+  const base = { n: 177, nTreat: null, ratio: 1, power: 0.80207, target: 0.8, prev: { n: 176, power: 0.79995 }, range: [175, 178], rangeOpen: [false, false],
+    effects: [{ label: 'H1', d: 0.3, share: 100 }, { label: 'H2', d: 0.25, share: 100 }, { label: 'H3', d: 0, share: 100 }], success: null, corr: 0.5, nSim: 100000 };
+  for (const k of Object.keys(C.TEMPLATES || {})) {
+    const G = toG(C.templateJSON(k)), a = C.sapText(G), b = C.sapText(G, {}), c = C.sapText(G, { sampleSize: base });
+    if (JSON.stringify(a) !== JSON.stringify(b)) return `${k}: the text changes with an empty options object`;
+    const i = c.heads.indexOf('Sample size');
+    if (i < 0 || c.heads[i + 1] !== 'Conclusions') return `${k}: headings ${c.heads.join(' | ')}`;
+    const rest = c.paragraphs.filter((_, j) => j !== i);
+    if (JSON.stringify(rest) !== JSON.stringify(a.paragraphs) || JSON.stringify(c.refs) !== JSON.stringify(a.refs)) return `${k}: the other paragraphs or references change`;
+  }
+  const G = toG(C.templateJSON('bretz'));
+  const para = s => C.sapText(G, { sampleSize: s }).paragraphs.find(x => x.startsWith('Sample size. '));
+  const t1 = para(base);
+  const want1 = ['With 177 patients per group, the probability of rejecting at least one hypothesis is 80.2%, against a target of 80%.', 'With 176 per group it is 79.995%.',
+    'one-sided z-tests at α = 0.025, from 100,000 simulated trials (seed 2009', '0.3 for H1, 0.25 for H2 and 0 for H3 (no effect)', 'every pair of test statistics is assumed to be 0.5',
+    'between 175 and 178 per group', 'known variances', '[Increase the sample size to allow for dropout.]'];
+  for (const w of want1) if (!t1.includes(w)) return `1:1 paragraph lacks "${w}": ${t1}`;
+  if (/part of the patients|two-sided|\u2014/.test(t1)) return `1:1 paragraph has a share, two-sided note or dash: ${t1}`;
+  const t2 = para(Object.assign({}, base, { n: 509, nTreat: 1018, ratio: 2, power: 0.90057, target: 0.9, prev: { n: 508, power: 0.89994 }, range: [505, 512], rangeOpen: [true, true],
+    effects: [{ label: 'H1', d: 0.3, share: 100 }, { label: 'H2', d: 0.25, share: 50 }], success: { rule: 'all', labels: ['H1', 'H2'] }, corr: [{ a: 'H1', b: 'H2', v: 0.3 }] }));
+  const want2 = ['With 509 patients on control and 1,018 on treatment (allocation 2:1, treatment to control), the probability of rejecting both H1 and H2 is 90.1%, against a target of 90%.',
+    'With 508 on control it is 89.99%.', 'H2 on 50%', 'assumed to be 0.3 for H1 and H2', 'between at most 505 and 512 or more on control'];
+  for (const w of want2) if (!t2.includes(w)) return `2:1 paragraph lacks "${w}": ${t2}`;
+  const t3 = para(Object.assign({}, base, { success: { rule: 'any', labels: ['H1', 'H3'] }, prev: null, effects: [{ label: 'H1', d: 0.3, share: 100 }] }));
+  if (!t3.includes('rejecting at least one of H1 and H3') || /With \d+ per group it is/.test(t3) || /correlation/.test(t3)) return `any-of, no n - 1, one hypothesis: ${t3}`;
+  const t4 = para(Object.assign({}, base, { success: { rule: 'all', labels: ['H2'] }, prev: { n: 176, power: 0.7944 } }));
+  if (!t4.includes('rejecting H2') || !t4.includes('it is 79.4%.')) return `one hypothesis in the rule: ${t4}`;
+  /* 1.6.0 review: a one-value range, and a power at or above the target never rounded down below it */
+  const t6 = para(Object.assign({}, base, { n: 14, range: [14, 14], power: 0.8005, target: 0.8005, prev: { n: 13, power: 0.7886 } }));
+  if (!t6.includes('Simulation error does not change this sample size.') || /between 14 and 14/.test(t6) || !t6.includes('is 80.05%, against a target of 80.05%.') || !t6.includes('it is 78.9%.')) return `one-value range or rounding at the target: ${t6}`;
+  const G2 = toG(Object.assign(JSON.parse(JSON.stringify(C.templateJSON('bretz'))), { sided: 'two' }));
+  const t5 = C.sapText(G2, { sampleSize: base }).paragraphs.find(x => x.startsWith('Sample size. '));
+  if (!/\[The procedure above uses two-sided p-values\./.test(t5)) return `two-sided: ${t5}`;
+  return true;
+});
+
 /* ---------- report ---------- */
 Promise.all(results.map(r => r)).then(async () => {
   // resolve promise-returning checks
