@@ -1,6 +1,6 @@
 'use strict';
 /* Version shown in About, the footer and the exports. Bump on every published change. */
-const APP_VERSION = '1.5.2';
+const APP_VERSION = '1.6.0';
 const APP_DATE = '2026-12-15';
 /* Public home of the source; shown in About when set. Repository name: multiplicity-graph-sketchpad. */
 const REPO_URL = 'https://github.com/niamhfitzgerald/multiplicity-graph-sketchpad';
@@ -4276,6 +4276,35 @@ function citeSentence(G, o) {
   text += ` It was drawn with the Multiplicity Graph Sketchpad, version ${c.version} (Fitzgerald, ${c.year}). The graph file is in the supplementary material.`;
   return { text, refs: [...keys.map(k => SAP_REF[k]), citeText(o)].sort((x, y) => x.localeCompare(y)) };
 }
+/* The SAP text's "Sample size" paragraph (1.6.0), from a result of the Power tab's Sample size section.
+   s: { n, nTreat (null at 1:1), ratio, power, target, prev: { n, power } or null, range: [low, high], rangeOpen: [bool, bool],
+   effects: [{ label, d, share }], success: null (at least one rejected) or { rule: 'any' or 'all', labels },
+   corr: a number for every pair, or [{ a, b, v }] pair by pair, nSim }. a: alpha as text; two: two-sided p-values. The power
+   is always for one-sided z-tests at alpha, as in the Power tab. */
+function sapSampleSize(s, a, two) {
+  /* one decimal, or more (up to four) when fewer would round a power below the target up to it, or one at or above
+     the target down below it (as ssPct in ui.js) */
+  const pc = x => { let k = 1, t = (100 * x).toFixed(1); while (k < 4 && (x < s.target ? Number(t) >= 100 * s.target : Number(t) < 100 * s.target)) t = (100 * x).toFixed(++k); return t + '%'; };
+  const num = k => k.toLocaleString('en-GB');
+  const goal = !s.success ? 'rejecting at least one hypothesis'
+    : s.success.labels.length === 1 ? `rejecting ${s.success.labels[0]}`
+    : s.success.rule === 'all' ? `rejecting ${s.success.labels.length === 2 ? 'both ' : 'all of '}${joinWords(s.success.labels)}`
+    : `rejecting at least one of ${joinWords(s.success.labels)}`;
+  const who = s.nTreat == null ? `${num(s.n)} patients per group` : `${num(s.n)} patients on control and ${num(s.nTreat)} on treatment (allocation ${fmtNum(s.ratio, 6)}:1, treatment to control)`;
+  const unit = s.nTreat == null ? 'per group' : 'on control';
+  let t = `With ${who}, the probability of ${goal} is ${pc(s.power)}, against a target of ${fmtNum(100 * s.target, 6)}%.`;
+  if (s.prev) t += ` With ${num(s.prev.n)} ${unit} it is ${pc(s.prev.power)}.`;
+  t += ` The power was estimated by simulating the procedure above with one-sided z-tests at α = ${a}, from ${num(s.nSim)} simulated trials (seed 2009; the same trials at every sample size).${two ? ' [The procedure above uses two-sided p-values. Check that one-sided tests at this α match the planned analysis.]' : ''}`;
+  t += ` The assumed standardised effects (the true difference divided by the standard deviation) are ${joinWords(s.effects.map(e => `${fmtNum(e.d, 6)} for ${e.label}${e.d === 0 ? ' (no effect)' : ''}`))}.`;
+  const part = s.effects.filter(e => e.share !== 100);
+  if (part.length) t += ` Some hypotheses are tested on part of the patients: ${joinWords(part.map(e => `${e.label} on ${fmtNum(e.share, 6)}%`))}.`;
+  if (s.effects.length > 1) t += typeof s.corr === 'number' ? ` The correlation between every pair of test statistics is assumed to be ${fmtNum(s.corr, 6)}.` : ` The correlations between the test statistics are assumed to be ${joinWords(s.corr.map(c => `${fmtNum(c.v, 6)} for ${c.a} and ${c.b}`))}.`;
+  const [lo, hi] = s.range, open = s.rangeOpen || [false, false];
+  t += lo === hi && !open[0] && !open[1] ? ' Simulation error does not change this sample size.'
+    : ` Allowing for simulation error, the sample size lies between ${open[0] ? 'at most ' : ''}${num(lo)} and ${num(hi)}${open[1] ? ' or more' : ''} ${unit}.`;
+  t += ' The calculation assumes known variances; with t-tests and small groups a few more patients are needed. [Increase the sample size to allow for dropout.]';
+  return t;
+}
 function sapText(G, opts = {}) {
   const fmtW = q => (Q.isExactShort(q) ? Q.exact(q) : Q.dec(q));
   const nm = n => (n.desc ? `${n.label} (${n.desc})` : n.label);
@@ -4426,6 +4455,9 @@ function sapText(G, opts = {}) {
     add('Choice of the graph', txt);
     cite('spiers2026', 'multigrain');
   }
+
+  /* 4c. Sample size (1.6.0): only when the page passes a current result from the Power tab's Sample size section */
+  if (opts.sampleSize) add('Sample size', sapSampleSize(opts.sampleSize, a, two));
 
   /* 5. Conclusions, interim analyses, reporting */
   add('Conclusions', 'A hypothesis rejected by this procedure will be declared statistically significant. No confirmatory conclusion will be drawn for a hypothesis that is not rejected. [The study will be considered positive if ...]');
@@ -6296,6 +6328,68 @@ function runLiteratureSelfTests() {
     }
     return true;
   });
+
+  /* ---------- Sample size (1.6.0) ---------- */
+  const ssCS = (m, r) => { const R = new Float64Array(m * m); for (let i = 0; i < m; i++) for (let j = 0; j < m; j++) R[i * m + j] = i === j ? 1 : r; return R; };
+  /* The pieces the Power tab hands to the simulation: float graph, Cholesky factor and tester (null for Bonferroni) */
+  const ssSetup = (G, test, R) => {
+    const m = G.nodes.length, fg = floatGraph(G), L = cholesky(R, m, true);
+    if (test === 'bonferroni') return { fg, L, tester: null };
+    const groups = [...new Set(G.nodes.map(n => n.group).filter(Boolean))].map(g => new Set(G.nodes.map((n, i) => (n.group === g ? i : -1)).filter(i => i >= 0)));
+    const ctx = { upscale: false, corrAt: test === 'parametric' ? (i, j) => R[i * m + j] : () => null, groups, rand: mulberry32(2011), cache: new Map() };
+    const cr = closedTestCritical(fg, G.alpha, test, ctx);
+    return { fg, L, tester: (p, out) => closedTestFast(m, cr.crit, p, G.alpha, test, ctx, out) };
+  };
+  /* Successes at n in a Power tab pass: the same generator, seed and sum as the search, run straight through */
+  const ssDirect = (s, d, f, n, nSim, success, alpha) => {
+    const m = d.length, tally = { n: 0, rej: Array(m).fill(0), any: 0, all: 0, total: 0, custom: 0 };
+    simulateChunk(s.fg, d.map((x, i) => x * Math.sqrt(n * f[i])), s.L, alpha, nSim, normalGen(mulberry32(2009)), tally, success, s.tester);
+    return success ? tally.custom : tally.any;
+  };
+  check('Sample size (1.6.0), one hypothesis: effect 0.5, 1:1, alpha 0.025, target 80%, 10,000 trials. The range allowed by simulation error holds 63, the smallest n from the exact power Φ(0.5√(n/2) − z(0.975)) (2((z(0.975) + z(0.8))/0.5)² = 62.8), and power at 63 is within 3 standard errors of 0.8013; power at lo, n − 1, n and hi equals a Power tab pass with the same means, trial for trial', () => {
+    const G = load(generatedTemplate('fixed', 1)), s = ssSetup(G, 'bonferroni', ssCS(1, 0));
+    const r = sampleSizeRun({ fg: s.fg, alpha: 0.025, L: s.L, tester: null, d: [0.5], f: [0.5], success: null, target: 0.8, nSim: 10000 });
+    if (!r.reached || !(r.range[0] <= 63 && 63 <= r.range[1])) return `n ${r.n}, range ${r.range}`;
+    const p63 = sampleSizePowerAt(r, 63), ex = 1 - pnormUpper(0.5 * Math.sqrt(31.5) - qnorm(0.975));
+    if (!(Math.abs(p63 - ex) < 3 * Math.sqrt(ex * (1 - ex) / 10000))) return `power at 63: ${p63} against ${ex}`;
+    for (const n of [r.lo, r.n - 1, r.n, r.hi]) { const c = ssDirect(s, [0.5], [0.5], n, 10000, null, 0.025); if (c !== r.cum[n - r.lo]) return `at n = ${n}: ${r.cum[n - r.lo]} successes against ${c} in a Power tab pass`; }
+    return (r.power >= 0.8 && r.prev && r.prev.power < 0.8) || `power ${r.power} at ${r.n}, ${r.prev && r.prev.power} at ${r.n - 1}`;
+  });
+  check('Sample size (1.6.0): on 16 graphs (Holm, fallback, random weights, an entangled graph, 2 to 4 hypotheses) with each test type (Bonferroni, weighted Simes, Simes within groups, parametric), random effects (some 0), shares, correlations and success rules (at least one; any or all of a chosen set), 1,000 trials: power at lo, the middle, n − 1, n and hi equals a Power tab pass with the same means, trial for trial; n is the smallest n in the bracket that reaches the target', () => {
+    let seed = 1606; const rnd = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
+    const tests = ['bonferroni', 'simes', 'simes-groups', 'parametric'];
+    for (let k = 0; k < 16; k++) {
+      const m = 2 + (k % 3), test = tests[k % 4];
+      let o = k === 15 ? entangledTemplateJSON('maurerFig2') : generatedTemplate(k % 2 ? 'fallback' : 'holm', m);
+      if (k % 5 === 4) { const w = o.nodes.map(() => 1 + Math.floor(rnd() * 3)), t = w.reduce((a, b) => a + b, 0); o.nodes.forEach((n, i) => { n.weight = `${w[i]}/${t}`; }); }
+      if (test === 'simes-groups') o.nodes.forEach((n, i) => { n.group = i < 2 ? 'A' : 'B'; });
+      const G = load(o), mm = G.nodes.length, R = ssCS(mm, Math.round(rnd() * 8) / 10);
+      const s = ssSetup(G, k === 15 ? 'bonferroni' : test, R);
+      const d = G.nodes.map((_, i) => (i === mm - 1 && mm > 2 && k % 4 === 3 ? 0 : 0.1 + rnd() * 0.4)), f = G.nodes.map(() => [0.5, 0.25, 2 / 3][Math.floor(rnd() * 3)]);
+      const success = k % 3 === 0 ? null : { idx: [0, 1].slice(0, 1 + (k % 2)), rule: k % 2 ? 'all' : 'any' };
+      const target = [0.6, 0.8, 0.9][k % 3];
+      const r = sampleSizeRun({ fg: s.fg, alpha: G.alpha, L: s.L, tester: s.tester, d, f, success, target, nSim: 1000 });
+      if (!r.reached) return `graph ${k}: target not reached by ${r.nMax}`;
+      for (const n of [r.lo, Math.floor((r.lo + r.hi) / 2), r.n - 1, r.n, r.hi]) {
+        if (n < r.lo || n > r.hi) continue;
+        const c = ssDirect(s, d, f, n, 1000, success, G.alpha);
+        if (c !== r.cum[n - r.lo]) return `graph ${k} (${test}), n = ${n}: ${r.cum[n - r.lo]} successes against ${c} in a Power tab pass`;
+      }
+      if (!(r.cum[r.n - r.lo] >= target * 1000 && (r.n === r.lo || r.cum[r.n - 1 - r.lo] < target * 1000))) return `graph ${k}: n ${r.n} is not the smallest`;
+      for (let j = 1; j < r.cum.length; j++) if (r.cum[j] < r.cum[j - 1]) return `graph ${k}: power falls between ${r.lo + j - 1} and ${r.lo + j}`;
+    }
+    return true;
+  });
+  check('Sample size (1.6.0): a target that cannot be reached (success needs every hypothesis and one has no effect) gives no n and the power at 1,000,000 per group; with large effects n is 1 and there is no n − 1; a negative effect, a share of 0 and targets of 0% and 100% are refused with a message', () => {
+    const G = load(generatedTemplate('holm', 2)), s = ssSetup(G, 'bonferroni', ssCS(2, 0.5));
+    const base = { fg: s.fg, alpha: 0.025, L: s.L, tester: null, f: [0.5, 0.5], nSim: 2000 };
+    const r = sampleSizeRun(Object.assign({}, base, { d: [0.5, 0], success: { idx: [0, 1], rule: 'all' }, target: 0.8 }));
+    if (r.reached || r.nMax !== 1000000 || !(r.power < 0.05)) return `reached ${r.reached}, nMax ${r.nMax}, power ${r.power}`;
+    const b = sampleSizeRun(Object.assign({}, base, { d: [8, 8], success: null, target: 0.9 }));
+    if (!(b.reached && b.n === 1 && b.prev === null)) return `large effects: n ${b.n}, prev ${JSON.stringify(b.prev)}`;
+    const refused = sp => { try { sampleSizeJob(Object.assign({}, base, sp)); return false; } catch (err) { return /effect|share|target/.test(err.message); } };
+    return (refused({ d: [-0.1, 0.5], target: 0.8 }) && refused({ d: [0.5, 0.5], f: [0.5, 0], target: 0.8 }) && refused({ d: [0.5, 0.5], target: 0 }) && refused({ d: [0.5, 0.5], target: 1 })) || 'a bad input was not refused';
+  });
   return res;
 }
 
@@ -6920,6 +7014,157 @@ function expectedGain(fg, powers, R, alpha, gain, n, seed = 2009) {
   simulateChunk(fg, mean, L, alpha, n, normalGen(mulberry32(seed)), tally, { gain });
   const mu = tally.gain / n, v = Math.max(0, tally.gain2 / n - mu * mu);
   return { mean: mu, se: Math.sqrt(v / Math.max(1, n - 1)), local: tally.rej.map(x => x / n), n };
+}
+
+/* ---------- Sample size (1.6.0; stage 4 plan, part B) ----------
+   The smallest number of patients per group, n, whose simulated power to succeed reaches the target. The mean of
+   each z statistic is d_i sqrt(n f_i): d_i is the standardised effect (0 for a true null) and f_i the factor that the
+   allocation ratio and the share of patients give (1:1 with every patient: 1/2). This is the mean of gMCP 0.8-17's
+   sampSize() (R/sampSize.R: mean = effSize * sqrt(n) * esf), with esf = sqrt(f_i). The trials are the Power tab's:
+   the same generator, seed and order of draws, and the same sum for each z statistic (simulateChunk), so a Power tab
+   run with these means at any n counts the same trials as successes.
+   Each test here (the graph's shortcut, Simes, parametric, Simes within groups, entangled graphs) rejects at least as
+   much when p-values fall, and with every d_i >= 0 the p-values can only fall as n grows. So each simulated trial has
+   a threshold: the smallest n at which it succeeds, or none up to nMax. Power at n is the share of trials whose
+   threshold is at most n, exactly, for every n at once, and it never falls as n grows.
+   A pilot of the first trials (up to 1,000) finds each threshold over 1 to nMax, by doubling or halving n from the
+   median so far and then bisection. Its quantiles, at the target minus 0.2 and plus 0.1, each widened by four
+   standard errors of the pilot, set a bracket [lo, hi] round the answer. Every trial is then tried at lo, then at hi,
+   and bisected only when it fails at lo and succeeds at hi, so power is exact at each n in [lo, hi]: about four tests
+   per trial in all. If the answer falls outside, the pass is repeated over 1 to nMax. spec: { fg, alpha, L (Cholesky factor, m x m), tester (null: the graph's shortcut), d[], f[],
+   success: { idx, rule } or null (at least one rejected), target, nSim, seed (2009), nMax (SS_NMAX) }.
+   step(budget) does about budget tests and returns true when finished; result is then set. */
+const SS_NMAX = 1000000;
+function sampleSizeJob(spec) {
+  const { fg, alpha, L, d, f } = spec, m = fg.m, tester = spec.tester || null;
+  const target = spec.target, N = spec.nSim, seed = spec.seed == null ? 2009 : spec.seed, nMax = spec.nMax || SS_NMAX;
+  if (!(target > 0 && target < 1)) throw new Error('The target power must be more than 0% and less than 100%.');
+  if (!(Number.isInteger(N) && N > 0)) throw new Error('The number of simulations must be a whole number above 0.');
+  if (!d || !f || d.length !== m || f.length !== m) throw new Error('Give an effect and a factor for each hypothesis.');
+  for (let i = 0; i < m; i++) {
+    if (!(Number.isFinite(d[i]) && d[i] >= 0)) throw new Error('Each standardised effect must be a number of 0 or more (0 for no effect).');
+    if (!(Number.isFinite(f[i]) && f[i] > 0)) throw new Error('Each share of patients must be a number above 0.');
+  }
+  const idx = spec.success && spec.success.idx && spec.success.idx.length ? spec.success.idx.slice() : null;
+  const all = !!(idx && spec.success.rule === 'all');
+  const need = Math.ceil(target * N - 1e-9);
+  const e = new Float64Array(m), p = new Float64Array(m), out = new Uint8Array(m);
+  let probes = 0;
+  /* Does the trial in e succeed with n patients per group? The z statistics are summed as in simulateChunk. */
+  const succeeds = n => {
+    probes++;
+    for (let i = 0; i < m; i++) {
+      let v = d[i] * Math.sqrt(n * f[i]);
+      for (let k = 0; k <= i; k++) v += L[i * m + k] * e[k];
+      p[i] = pnormUpper(v);
+    }
+    if (tester) tester(p, out); else runShortcut(fg, p, alpha, out);
+    if (!idx) { for (let i = 0; i < m; i++) if (out[i]) return true; return false; }
+    if (all) { for (const i of idx) if (!out[i]) return false; return true; }
+    for (const i of idx) if (out[i]) return true;
+    return false;
+  };
+  /* Bisection between lo (fails, or 0) and hi (succeeds) */
+  const bisect = (lo, hi) => {
+    while (hi - lo > 1) { const mid = lo + Math.floor((hi - lo) / 2); if (succeeds(mid)) hi = mid; else lo = mid; }
+    return hi;
+  };
+  /* The trial's threshold, censored to [a, b]: a when it succeeds at a, b + 1 when it fails at b */
+  const threshold = (a, b) => {
+    if (succeeds(a)) return a;
+    if (a === b || !succeeds(b)) return b + 1;
+    return bisect(a, b);
+  };
+  /* The exact threshold over 1 to nMax (nMax + 1 when the trial never succeeds), found by doubling or halving from
+     the guess g and then bisection */
+  const thresholdFrom = g => {
+    if (succeeds(g)) {
+      let hi = g, a = Math.floor(g / 2);
+      while (a >= 1 && succeeds(a)) { hi = a; a = Math.floor(a / 2); }
+      return bisect(a, hi);
+    }
+    let lo = g, b = Math.min(nMax, 2 * g);
+    while (b > lo && !succeeds(b)) { lo = b; b = Math.min(nMax, 2 * b); }
+    return b > lo ? bisect(lo, b) : nMax + 1;
+  };
+  const P = Math.min(N, 1000), pilot = new Int32Array(P);
+  let phase = 'pilot', done = 0, norm = normalGen(mulberry32(seed)), lo = 1, hi = nMax, hist = null, retried = false, guess = 1;
+  const job = { result: null, get probes() { return probes; }, get phase() { return phase; } };
+  const startMain = (a, b) => {
+    lo = a; hi = b; hist = new Int32Array(b - a + 2); done = 0; norm = normalGen(mulberry32(seed)); phase = 'main';
+  };
+  /* After the pilot: the bracket from its quantiles, widened by four standard errors of the pilot */
+  const bracket = () => {
+    const s = Array.from(pilot).sort((x, y) => x - y), sep = Math.sqrt(target * (1 - target) / P);
+    const q = lev => (lev <= 0 ? 1 : lev >= 1 ? s[P - 1] : s[Math.max(0, Math.ceil(lev * P) - 1)]);
+    let a = Math.max(1, q(target - 0.2 - 4 * sep) - 1), b = Math.min(nMax, q(target + 0.1 + 4 * sep));
+    if (b < a) b = a;
+    startMain(a, b);
+  };
+  const finish = () => {
+    const cum = new Int32Array(hi - lo + 1);
+    let c = 0;
+    for (let k = 0; k <= hi - lo; k++) { c += hist[k]; cum[k] = c; }
+    const at = n => cum[n - lo];
+    if (at(hi) < need && hi < nMax && !retried) { retried = true; startMain(1, nMax); return false; }
+    if (at(lo) >= need && lo > 1 && !retried) { retried = true; startMain(1, nMax); return false; }
+    const za = qnorm(1 - alpha), se = x => Math.sqrt(x * (1 - x) / N);
+    const meansAt = n => d.map((di, i) => di * Math.sqrt(n * f[i]));
+    const base = { target, nSim: N, need, lo, hi, cum: Array.from(cum), probes, perTrial: probes / (N + P) };
+    if (at(hi) < need) {
+      const pw = at(hi) / N;
+      job.result = Object.assign(base, { reached: false, nMax: hi, power: pw, se: se(pw) });
+      return true;
+    }
+    let n = lo; while (at(n) < need) n++;
+    const pw = at(n) / N, prev = n > lo ? { n: n - 1, power: at(n - 1) / N, se: se(at(n - 1) / N) } : null;
+    /* The n that simulation error allows: from where power plus 1.96 standard errors reaches the target to where
+       power minus 1.96 standard errors does */
+    let nL = lo; while (nL < hi && at(nL) / N + 1.96 * se(at(nL) / N) < target) nL++;
+    let nU = n; while (nU < hi && at(nU) / N - 1.96 * se(at(nU) / N) < target) nU++;
+    const mean = meansAt(n);
+    job.result = Object.assign(base, {
+      reached: true, n, power: pw, se: se(pw), prev, range: [nL, nU],
+      rangeOpen: [nL === lo && lo > 1, nU === hi && at(hi) / N - 1.96 * se(at(hi) / N) < target],
+      mean, alone: mean.map(x => pnormUpper(za - x))
+    });
+    return true;
+  };
+  job.step = budget => {
+    const stop = probes + Math.max(1, budget || Infinity);
+    while (probes < stop) {
+      if (phase === 'pilot') {
+        if (done >= P) { bracket(); continue; }
+        for (let i = 0; i < m; i++) e[i] = norm();
+        pilot[done] = thresholdFrom(guess);
+        done++;
+        /* The next guess: the median of the thresholds so far, renewed after 1, 2, 4, ..., 64 trials and then every 64 */
+        if ((done & (done - 1)) === 0 || done % 64 === 0) {
+          const s = Array.from(pilot.subarray(0, done)).sort((x, y) => x - y), med = s[Math.floor((done - 1) / 2)];
+          guess = Math.max(1, Math.min(nMax, med));
+        }
+      } else if (phase === 'main') {
+        if (done >= N) { if (finish()) { phase = 'done'; return true; } continue; }
+        for (let i = 0; i < m; i++) e[i] = norm();
+        let t;
+        if (done < P && !retried) t = Math.min(Math.max(pilot[done], lo), hi + 1);
+        else if (done < P && retried) t = pilot[done];
+        else t = threshold(lo, hi);
+        hist[t - lo]++;
+        done++;
+      } else return true;
+    }
+    return phase === 'done';
+  };
+  job.progress = () => (phase === 'pilot' ? done : phase === 'main' ? P + done : P + N) / (P + N);
+  return job;
+}
+/* Runs a sample size job to the end (Node, self-tests and the stress suite) */
+function sampleSizeRun(spec) { const j = sampleSizeJob(spec); while (!j.step(1e9)) { /* next pass */ } return j.result; }
+/* Power at n from a finished job's result, exact for lo <= n <= hi */
+function sampleSizePowerAt(r, n) {
+  if (n < r.lo || n > r.hi) return null;
+  return r.cum[n - r.lo] / r.nSim;
 }
 
 /* ---------- multigrain script writer ----------

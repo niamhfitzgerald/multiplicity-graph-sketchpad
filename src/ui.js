@@ -97,6 +97,10 @@ let greenRejected = false; // the statistician view (1.4.21): the Export tab's t
 let fileNameTyped = null; // the Export tab's File name box (1.4.18): what the user typed, or null to follow the title
 const hist = { past: [], future: [] };
 const SIM = { power: {}, rho: '0.5', useMatrix: false, corr: {}, n: 10000, success: { ids: [], rule: 'any' }, running: null, result: null, runs: [], error: '' };
+/* Sample size (1.6.0, stage 4 part B): the Power tab's section. Effects and shares by hypothesis id, as typed; the
+   allocation ratio (treatment to control) and the target power (%). Session state only: not saved with the graph, like
+   the Power tab's own inputs (decision K of plans/stage4-plan-2026-12-10.md). run: the search under way; result: the last one. */
+const SS = { d: {}, share: {}, ratio: '1', target: '80', run: null, result: null, error: '', used: '' };
 /* Optimise tab (multigrain stage): the gain function and its expected gain for the current graph. Session state only;
    the gain function is not saved with the graph (Spiers et al. 2026, p. 19: it may be commercially sensitive). */
 const OPT = { source: 'quick', quick: 'any', values: { reg: [], rule: 'all', scores: {}, anchor: '150' }, text: '', running: null, result: null, error: '',
@@ -1990,9 +1994,17 @@ function simInputChange(t) {
 }
 /* The simulation inputs as numbers: {pw, Rm, L, mean, capped}, or {error} */
 function simInputsCheck() {
-  const m = G.nodes.length;
   const pw = G.nodes.map(n => Number(simPower(n.id)));
   if (pw.some(x => !(x > 0 && x < 100))) return { error: 'Each power must be a percentage between 0 and 100, such as 80.' };
+  const c = simCorrCheck();
+  if (c.error) return c;
+  const za = qnorm(1 - G.alpha);
+  return { pw, Rm: c.Rm, L: c.L, mean: pw.map(x => za + qnorm(x / 100)), capped: c.capped };
+}
+/* The Power tab's correlations as a matrix and its Cholesky factor: {Rm, L, capped}, or {error}. Shared by the power
+   simulation and, from 1.6.0, the sample size search. */
+function simCorrCheck() {
+  const m = G.nodes.length;
   const Rm = new Float64Array(m * m);
   let capped = 0;
   for (let i = 0; i < m; i++) for (let j = 0; j < m; j++) {
@@ -2003,8 +2015,7 @@ function simInputsCheck() {
   }
   const L = cholesky(Rm, m, true);
   if (!L) return { error: 'Those correlations cannot all hold at once (the matrix is not positive semi-definite). Try values closer to 0. If one statistic is meant to be an exact combination of the others, as for a full population, a subgroup and its complement, enter the correlations to at least six decimal places.' };
-  const za = qnorm(1 - G.alpha);
-  return { pw, Rm, L, mean: pw.map(x => za + qnorm(x / 100)), capped };
+  return { Rm, L, capped };
 }
 function renderPowerPanel() {
   const el = $('tab-power');
@@ -2042,6 +2053,8 @@ function renderPowerPanel() {
         <div class="mx-scroll"><table class="t"><thead><tr><th scope="col">Run</th>${labels.map(l => `<th scope="col" class="num">${esc(l)}</th>`).join('')}<th scope="col" class="num">Any</th><th scope="col" class="num">All</th><th scope="col" class="num">Success</th></tr></thead><tbody>${SIM.runs.map((r, k) => `<tr><td><input id="rn-${k}" data-runname="${k}" value="${esc(r.name)}" aria-label="Run name" style="min-width:6em"></td>${labels.map(l => { const i = r.labels.indexOf(l); return `<td class="num">${i < 0 ? '–' : r.power[i]}</td>`; }).join('')}<td class="num">${r.any}</td><td class="num">${r.all}</td><td class="num">${r.custom || '–'}</td></tr>`).join('')}</tbody></table></div>
         <div class="row-actions"><button class="btn small" data-action="sim-clear">Clear comparison</button></div>`, `${SIM.runs.length} kept`);
     }
+    /* 1.6.0: the sample size section, closed by default */
+    h += det('det-ss', 'Sample size', ssSectionHTML(), SS.run ? 'searching' : SS.result && SS.result.r.reached ? `${SS.result.r.n.toLocaleString('en-GB')} per group${SS.result.inp.ratio !== 1 ? ' (control)' : ''}` : '');
     h += det('det-simr', `Check it in R with ${isEntangled(G) ? 'gMCP' : 'graphicalMCP'}`, `<pre class="code" id="simRCode">${esc(powerRCode())}</pre><div class="row-actions"><button class="btn small" data-action="sim-copy-r">Copy</button></div><p class="small muted">Check the argument names with <code>?graph_calculate_power</code> for your installed version.</p>`);
     el.innerHTML = h;
   });
@@ -2122,6 +2135,235 @@ function runSim() {
     else { SIM.running = null; SIM.result = { tally, sig, labels, pw: pwTxt, corrText, successText, testNote, gainText }; renderPowerPanel(); }
   };
   setTimeout(step, 0);
+}
+
+/* ---------- Sample size (1.6.0, stage 4 part B) ----------
+   The section "Sample size" at the foot of the Power tab. It finds the smallest n with sampleSizeJob() in core.js, on the
+   Power tab's simulated trials: its correlations, success rule and number of simulations, and the Test tab's test.
+   Effects are standardised (decision G). n is the control group; each treatment group is the allocation ratio times n,
+   so the factor of hypothesis i is share_i r / (1 + r) (decision F; Niamh, 15 December: the control group's n). */
+const ssEffect = id => (SS.d[id] != null ? SS.d[id] : '');
+const ssShare = id => (SS.share[id] != null ? SS.share[id] : '100');
+/* The section's inputs as numbers: {d, f, share, ratio, target}, or {error} */
+function ssInputs() {
+  const d = G.nodes.map(n => ssEffect(n.id).trim()), sh = G.nodes.map(n => ssShare(n.id).trim());
+  if (d.some(x => x === '')) return { error: 'Give each hypothesis an effect (0 for no effect).' };
+  const dn = d.map(Number);
+  if (dn.some(x => !(Number.isFinite(x) && x >= 0))) return { error: 'Each effect must be a number of 0 or more (0 for no effect).' };
+  const sn = sh.map(Number);
+  if (sn.some(x => !(x > 0 && x <= 100))) return { error: 'Each share of patients must be a percentage above 0 and at most 100.' };
+  const r = Number(SS.ratio);
+  if (!(r > 0 && Number.isFinite(r))) return { error: 'The allocation ratio must be a number above 0, such as 1 or 2.' };
+  const t = Number(SS.target);
+  if (!(t > 0 && t < 100)) return { error: 'The target power must be a percentage between 0 and 100, such as 80.' };
+  return { d: dn, share: sn, ratio: r, target: t / 100, f: sn.map(x => (x / 100) * r / (1 + r)) };
+}
+/* Everything a sample size result depends on */
+function ssSig() {
+  /* the labels too, since the R code and the SAP paragraph name the hypotheses (1.6.0 review) */
+  return JSON.stringify(G.nodes.map(n => n.label)) + simSig() + testType() + G.test.upscale + JSON.stringify(serializeTest(G.test) || '') + groupSig() + JSON.stringify([SIM.rho, SIM.useMatrix, SIM.useMatrix ? G.nodes.map(a => G.nodes.map(b => corrOf(a.id, b.id))) : null, SIM.success, SIM.n, G.nodes.map(n => [ssEffect(n.id), ssShare(n.id)]), SS.ratio, SS.target]);
+}
+/* The tester for the test chosen in the Test tab, with alpha and the test type fixed when the search starts */
+function ssTester(fg, m, alpha) {
+  if (isBonf()) return { tester: null, testNote: 'Bonferroni' + (G.test.upscale ? ' (upscale is ignored in the step-by-step Bonferroni test)' : '') };
+  if (m > 10) return { error: 'The sample size with a closed test is available for up to 10 hypotheses.' };
+  const prob = corrProblem();
+  if (prob && !/same as Bonferroni/.test(prob)) return { error: prob };
+  try {
+    const type = testType(), ctx = testCtx(), cr = closedTestCritical(fg, alpha, type, ctx);
+    return { tester: (p, out) => closedTestFast(m, cr.crit, p, alpha, type, ctx, out), testNote: TEST_TYPES[type] + ' closed test' };
+  } catch (err) { return { error: err.message }; }
+}
+/* n as words: one number per group at 1:1, else the control group and the treatment group (rounded up) */
+function ssGroups(n, ratio) {
+  if (ratio === 1) return `<b>${n.toLocaleString('en-GB')}</b> per group`;
+  return `<b>${n.toLocaleString('en-GB')}</b> on control and <b>${Math.ceil(ratio * n - 1e-9).toLocaleString('en-GB')}</b> on treatment`;
+}
+function runSampleSize() {
+  if (SS.run || hasErrors()) return;
+  SS.error = ''; SS.used = '';
+  const fail = msg => { SS.error = msg; renderPowerPanel(); };
+  const inp = ssInputs(); if (inp.error) return fail(inp.error);
+  const cc = simCorrCheck(); if (cc.error) return fail(cc.error);
+  const m = G.nodes.length, fg = floatGraph(G), alpha = G.alpha;
+  const tt = ssTester(fg, m, alpha); if (tt.error) return fail(tt.error);
+  const ids = G.nodes.map(n => n.id), sIdx = SIM.success.ids.map(id => ids.indexOf(id)).filter(i => i >= 0);
+  const success = sIdx.length ? { idx: sIdx, rule: SIM.success.rule } : null;
+  let job;
+  try { job = sampleSizeJob({ fg, alpha, L: cc.L, tester: tt.tester, d: inp.d, f: inp.f, success, target: inp.target, nSim: SIM.n }); }
+  catch (err) { return fail(err.message); }
+  const run = {
+    job, sig: ssSig(), ids, labels: G.nodes.map(n => n.label), inp, alpha, nSim: SIM.n, testNote: tt.testNote, success,
+    corr: SIM.useMatrix ? null : Number(SIM.rho), corrRows: G.nodes.map(x => G.nodes.map(y => (x.id === y.id ? 1 : Number(corrOf(x.id, y.id))))),
+    successText: success ? `${success.rule} of ${sIdx.map(i => G.nodes[i].label).join(', ')}` : 'at least one rejected',
+    corrText: (SIM.useMatrix ? 'set pair by pair' : `${Number(SIM.rho)} for every pair`) + corrCapText(cc.capped)
+  };
+  SS.run = run;
+  renderPowerPanel();
+  const step = () => {
+    if (SS.run !== run) return; /* stopped */
+    const t0 = performance.now();
+    let fin = false;
+    while (!(fin = job.step(200)) && performance.now() - t0 < 40) { /* about 40 ms of work, then let the page answer */ }
+    if (fin) {
+      SS.run = null;
+      SS.result = Object.assign({}, run, { job: null, r: job.result });
+      renderPowerPanel();
+      return;
+    }
+    const pr = $('ssProgress'); if (pr) pr.textContent = `Searching: ${Math.round(100 * job.progress())}% done`;
+    setTimeout(step, 0);
+  };
+  setTimeout(step, 0);
+}
+/* A small picture of power against n from lo to hi (exact for those trials at each n), with the target and n marked */
+function ssCurveSVG(R) {
+  const r = R.r, W = 360, H = 150, L = 46, Rt = 12, T = 10, B = 34;
+  const span = r.hi - r.lo, k = Math.min(span, 120), ns = [];
+  for (let j = 0; j <= k; j++) ns.push(r.lo + Math.round(j * span / Math.max(1, k)));
+  if (!ns.includes(r.n)) { ns.push(r.n); ns.sort((a, b) => a - b); }
+  const pw = ns.map(n => sampleSizePowerAt(r, n));
+  const y0 = Math.max(0, Math.floor(Math.min(...pw, r.target) * 10) / 10), y1 = Math.min(1, Math.ceil(Math.max(...pw, r.target) * 10) / 10 || 1);
+  const X = n => L + (span ? (n - r.lo) / span : 0.5) * (W - L - Rt), Y = v => T + (y1 > y0 ? (y1 - v) / (y1 - y0) : 0.5) * (H - T - B);
+  const pts = ns.map((n, j) => `${X(n).toFixed(1)},${Y(pw[j]).toFixed(1)}`).join(' ');
+  const pct = v => `${Math.round(100 * v)}%`;
+  const lab = `Power against patients per group, from ${r.lo.toLocaleString('en-GB')} to ${r.hi.toLocaleString('en-GB')}. Power reaches the target of ${fmtNum(100 * r.target)}% at ${r.n.toLocaleString('en-GB')}.`;
+  return `<svg class="ss-curve" viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="${esc(lab)}" style="max-width:${W}px;display:block">
+    <line x1="${L}" y1="${H - B}" x2="${W - Rt}" y2="${H - B}" style="stroke:var(--line-strong)"/><line x1="${L}" y1="${T}" x2="${L}" y2="${H - B}" style="stroke:var(--line-strong)"/>
+    <line x1="${L}" y1="${Y(r.target).toFixed(1)}" x2="${W - Rt}" y2="${Y(r.target).toFixed(1)}" style="stroke:var(--muted);stroke-dasharray:4 3"/>
+    <line x1="${X(r.n).toFixed(1)}" y1="${T}" x2="${X(r.n).toFixed(1)}" y2="${H - B}" style="stroke:var(--muted);stroke-dasharray:2 3"/>
+    <polyline points="${pts}" style="fill:none;stroke:var(--accent);stroke-width:2"/>
+    <circle cx="${X(r.n).toFixed(1)}" cy="${Y(sampleSizePowerAt(r, r.n)).toFixed(1)}" r="3.5" style="fill:var(--accent)"/>
+    <g style="fill:var(--muted);font-size:11px">
+      <text x="${L - 4}" y="${(Y(y1) + 4).toFixed(1)}" text-anchor="end">${pct(y1)}</text><text x="${L - 4}" y="${(Y(y0) + 4).toFixed(1)}" text-anchor="end">${pct(y0)}</text>
+      <text x="${L}" y="${H - B + 14}" text-anchor="start">${r.lo.toLocaleString('en-GB')}</text><text x="${W - Rt}" y="${H - B + 14}" text-anchor="end">${r.hi.toLocaleString('en-GB')}</text>
+      <text x="${X(r.n).toFixed(1)}" y="${H - B + 14}" text-anchor="middle" style="fill:var(--ink)">${r.n.toLocaleString('en-GB')}</text>
+      <text x="${((L + W - Rt) / 2).toFixed(1)}" y="${H - 4}" text-anchor="middle">Patients per group (control)</text>
+    </g></svg>`;
+}
+/* The section's body */
+function ssSectionHTML() {
+  const rows = G.nodes.map(n => {
+    const d = ssEffect(n.id), sh = ssShare(n.id), dv = Number(d), sv = Number(sh);
+    const dBad = d.trim() !== '' && !(Number.isFinite(dv) && dv >= 0), sBad = !(sv > 0 && sv <= 100);
+    return `<tr><th scope="row">${esc(n.label)}</th><td><input id="ssd-${n.id}" data-ssd="${n.id}" value="${esc(d)}" inputmode="decimal" class="${dBad ? 'bad' : ''}" aria-label="Standardised effect of ${esc(n.label)}" placeholder="0.3"></td><td><input id="sss-${n.id}" data-sss="${n.id}" value="${esc(sh)}" inputmode="decimal" class="${sBad ? 'bad' : ''}" aria-label="Share of patients for ${esc(n.label)}, percent"></td></tr>`;
+  }).join('');
+  let h = `<p class="small muted">The smallest number of patients per group that gives the target power to succeed, with this graph and the test set in the Test tab. Give each hypothesis its standardised effect: the true difference divided by the standard deviation, 0 for no effect. Patients is the share of the trial's patients that a hypothesis is tested on, such as 50 for a subgroup of half. The correlations, the success rule and the number of simulations are the ones above. The same simulated trials are used at every n, so power never falls as n grows. The simulation uses z-tests, so for small groups analysed with t-tests a few more patients are needed.</p>
+    <table class="t"><thead><tr><th scope="col">Hyp.</th><th scope="col">Effect</th><th scope="col">Patients (%)</th></tr></thead><tbody>${rows}</tbody></table>
+    <div class="form"><label for="ss-ratio">Allocation ratio, treatment to control <span class="hint">1 for equal groups; 2 for two on treatment for each on control</span><input class="txt" id="ss-ratio" value="${esc(SS.ratio)}" inputmode="decimal" style="max-width:8em"></label>
+    <label for="ss-target">Target power to succeed (%)<input class="txt" id="ss-target" value="${esc(SS.target)}" inputmode="decimal" style="max-width:8em"></label></div>
+    <div class="row-actions" style="align-items:center"><button class="btn primary" data-action="ss-run" ${SS.run || hasErrors() ? 'disabled' : ''}>${SS.run ? 'Searching…' : 'Find the sample size'}</button>${SS.run ? '<button class="btn" data-action="ss-stop">Stop</button>' : ''}</div>
+    <div id="ssProgress" class="progress" aria-live="polite">${SS.run ? `Searching: ${Math.round(100 * SS.run.job.progress())}% done` : ''}</div>`;
+  if (SS.error) h += `<p class="err-text" role="alert">✕ ${esc(SS.error)}</p>`;
+  const R = SS.result;
+  if (R) {
+    const r = R.r, pc = x => (100 * x).toFixed(1) + '%', se = x => (100 * x).toFixed(1);
+    if (R.sig !== ssSig()) h += '<div class="stale">! The graph, &alpha;, test, correlations, success rule or sample size settings have changed since this search. Search again to update.</div>';
+    h += `<h3>Sample size (${R.nSim.toLocaleString('en-GB')} simulated trials)</h3>`;
+    if (!r.reached) {
+      h += `<p><b>The target of ${fmtNum(100 * r.target)}% is not reached</b> with up to ${r.nMax.toLocaleString('en-GB')} per group. Power there is ${ssPct(r.power, r.target)}. Check the effects and the success rule: a hypothesis with no effect can almost never be rejected.</p>`;
+    } else {
+      const [nL, nU] = r.range;
+      h += `<dl class="facts"><dt>Patients</dt><dd>${ssGroups(r.n, R.inp.ratio)}</dd>
+        <dt>Power to succeed</dt><dd><b>${ssPct(r.power, r.target)}</b> <span class="muted">&plusmn; ${se(r.se)} (1 SE)</span></dd>
+        ${r.prev ? `<dt>With ${r.prev.n.toLocaleString('en-GB')}</dt><dd>${ssPct(r.prev.power, r.target)} <span class="muted">&plusmn; ${se(r.prev.se)} (1 SE)</span></dd>` : ''}
+        <dt>Allowing for simulation error</dt><dd>${nL === nU && !r.rangeOpen[0] && !r.rangeOpen[1] ? nL.toLocaleString('en-GB') : `${r.rangeOpen[0] ? 'up to ' : ''}${nL.toLocaleString('en-GB')} to ${nU.toLocaleString('en-GB')}${r.rangeOpen[1] ? ' or more' : ''}`}</dd></dl>
+        <table class="t"><thead><tr><th scope="col">Hyp.</th><th scope="col" class="num">Effect</th><th scope="col" class="num">Patients</th><th scope="col" class="num">Power alone at ${r.n.toLocaleString('en-GB')}</th></tr></thead><tbody>${R.labels.map((l, i) => `<tr><th scope="row">${esc(l)}</th><td class="num">${fmtNum(R.inp.d[i])}</td><td class="num">${fmtNum(R.inp.share[i])}%</td><td class="num">${pc(r.alone[i])}</td></tr>`).join('')}</tbody></table>
+        ${ssCurveSVG(R)}
+        <p class="small muted">Success: ${esc(R.successText)}. Test: ${esc(R.testNote)}. Correlation: ${esc(R.corrText)}. Seed 2009, the same trials at every n. The range is where power plus or minus 1.96 standard errors reaches the target.${R.inp.ratio !== 1 ? ' The treatment group is rounded up.' : ''}</p>
+        <div class="row-actions"><button class="btn small" data-action="ss-use" ${R.sig !== ssSig() ? 'disabled' : ''}>Use in the Power tab</button></div>
+        ${SS.used ? `<p class="small muted" role="status">${esc(SS.used)}</p>` : ''}
+        ${R.sig === ssSig() ? det('det-ssr', 'Check it in R', `<pre class="code" id="ssRCode">${esc(ssRCode(R))}</pre><div class="row-actions"><button class="btn small" data-action="ss-copy-r">Copy</button></div><p class="small muted">The SAP text in the Export tab now has a Sample size paragraph with this result.</p>`) : ''}`;
+    }
+  }
+  return h;
+}
+/* Fills the power-alone boxes with each hypothesis's power alone at the n found, so Run simulation shows the power of
+   each hypothesis at that n on the same trials */
+function ssUse() {
+  const R = SS.result;
+  if (!R || !R.r.reached || R.sig !== ssSig()) return;
+  /* 12 significant figures; a power alone that would round to 100 is written as 99.9999999999, since the box takes
+     values below 100 (1.6.0 review). Its mean is then still above 8.9, so the trials it changes are about 1 in 10^12. */
+  R.ids.forEach((id, i) => { const v = +(100 * R.r.alone[i]).toPrecision(12); SIM.power[id] = String(v < 100 ? v : 99.9999999999); });
+  SS.used = `The power-alone boxes now hold the values for ${R.r.n.toLocaleString('en-GB')} per group. Run the simulation to see each hypothesis's power there.`;
+  renderPowerPanel(); renderOptimisePanel();
+}
+/* The SAP text's Sample size paragraph gets the current result only (1.6.0, step 3): none while it is out of date or
+   was not reached */
+function ssForSap() {
+  const R = SS.result;
+  if (!R || !R.r.reached || R.sig !== ssSig()) return null;
+  const r = R.r, one = R.inp.ratio === 1;
+  const pairs = []; R.labels.forEach((a, i) => R.labels.forEach((b, j) => { if (j > i) pairs.push({ a, b, v: R.corrRows[i][j] }); }));
+  return {
+    n: r.n, nTreat: one ? null : Math.ceil(R.inp.ratio * r.n - 1e-9), ratio: R.inp.ratio, power: r.power, target: r.target,
+    prev: r.prev ? { n: r.prev.n, power: r.prev.power } : null, range: r.range, rangeOpen: r.rangeOpen,
+    effects: R.labels.map((label, i) => ({ label, d: R.inp.d[i], share: R.inp.share[i] })),
+    success: R.success ? { rule: R.success.rule, labels: R.success.idx.map(i => R.labels[i]) } : null,
+    corr: R.corr != null ? R.corr : pairs, nSim: R.nSim
+  };
+}
+/* A power as a percentage with one decimal, or more (up to four) when fewer would round a power below the target up to
+   it (Niamh, 15 December), or one at or above the target down below it (1.6.0 review). Used for the power to succeed in
+   the section and its R code; core.js has the same rule for the SAP paragraph (sapSampleSize). */
+function ssPct(x, target) {
+  let k = 1, t = (100 * x).toFixed(1);
+  while (k < 4 && (x < target ? Number(t) >= 100 * target : Number(t) < 100 * target)) t = (100 * x).toFixed(++k);
+  return t + '%';
+}
+/* R code to check a result (1.6.0, step 3): power at n and n - 1 with graphicalMCP's graph_calculate_power() (gMCP's
+   calcPower() for an entangled graph), printed whole; for the Bonferroni test also gMCP's own search, sampSize(), whose
+   argument names were read from the gMCP 0.8-17 source (R/sampSize.R) */
+function ssRCode(R) {
+  const r = R.r, m = G.nodes.length, a = fmtNum(R.alpha, 12), num = v => fmtNum(v, 12);
+  const vec = xs => `c(${xs.map(num).join(', ')})`;
+  const rows = R.corrRows.map(row => '    ' + row.map(v => String(v)).join(', ')).join(',\n');
+  const corr = `matrix(c(\n${rows}\n  ), nrow = ${m}, byrow = TRUE)`;
+  const sIdx = R.success ? R.success.idx : [], rule = R.success && R.success.rule === 'all' ? 'all' : 'any';
+  const pick = sIdx.length > 1 ? `x[c(${sIdx.map(i => i + 1).join(', ')})]` : sIdx.length ? `x[${sIdx[0] + 1}]` : 'x';
+  const sName = sIdx.length ? `${rule} of ${sIdx.map(i => R.labels[i]).join(', ')}` : '';
+  const sFn = sIdx.length ? `list(${rStr(sName)} = function(x) ${rule}(${pick}))` : '';
+  const unit = R.inp.ratio === 1 ? 'per group' : 'on control';
+  const pc = x => ssPct(x, r.target);
+  const head = `# Sample size check (Multiplicity Graph Sketchpad ${APP_VERSION}): power at the n found and at n - 1.
+# The Sketchpad gives ${r.n} ${unit}: ${pc(r.power)}${r.prev ? `, and ${pc(r.prev.power)} at ${r.prev.n}` : ''} (${R.nSim.toLocaleString('en-GB')} simulated trials, seed 2009).
+# R uses other random numbers, so its figures can differ by about two of the Sketchpad's standard errors
+# (shown in the Sample size section)${testType() === 'simes-groups' && !isEntangled(G) ? ", and graphicalMCP's Simes within groups can reject more (see above)" : ''}.
+# Each z statistic has mean d * sqrt(n * f): d is the standardised effect and f = share * ratio / (1 + ratio),
+# with n the control group. A hypothesis with no effect has d = 0.
+d <- ${vec(R.inp.d)}
+share <- ${vec(R.inp.share.map(v => v / 100))}
+ratio <- ${num(R.inp.ratio)}
+f <- share * ratio / (1 + ratio)
+alpha <- ${a}
+`;
+  const calls = `power_at(${r.n})\n${r.prev ? `power_at(${r.prev.n})\n` : ''}`;
+  if (isEntangled(G)) {
+    const base = exportGMCP(G).split('\ngraph\n')[0];
+    return `${base}\n\n${head}# gMCP's calcPower() (graphicalMCP has no entangled graph), Bonferroni: p = 1 - pnorm(z), one-sided;\n# gMCP rejects when p < level (strict), the Sketchpad when p <= level.\n${isBonf() ? '' : `# The Sketchpad used the ${TEST_TYPES[testType()].toLowerCase()} closed test, so its numbers can be higher than these.\n`}power_at <- function(n) {\n  set.seed(2009)\n  calcPower(weights = getWeights(graph), alpha = alpha * graph@weights, G = getMatrices(graph),\n    mean = d * sqrt(n * f),\n    corr.sim = ${corr.replace(/\n/g, '\n    ')},\n    n.sim = 1e5${sFn ? `,\n    f = ${sFn}` : ''})\n}\n${calls}`;
+  }
+  const base = exportGraphicalMCP(G).split('\ngraph\n')[0];
+  const x = graphicalMCPTest(G);
+  if (x.bad) return `${base}\n\n# The known correlations in the Test tab do not form complete blocks, so no power call can be written.\n# Fix the correlation matrix in the Test tab.\n`;
+  const test = x.type === 'bonferroni' ? '' : `${x.groups ? `    test_groups = ${x.groups},\n` : ''}    test_types = ${x.types},\n${x.corr ? `    test_corr = ${x.corr},\n` : ''}`;
+  let out = `${base}\n${x.pre || '\n'}${head}# graph_calculate_power() takes each hypothesis's power alone at the full alpha. pmin() keeps it below 1:\n# at exactly 1, graphicalMCP 0.3.0 simulates p = 0 and its Bonferroni test does not finish.\npower_at <- function(n) {\n  set.seed(2009)\n  graph_calculate_power(\n    graph,\n    alpha = alpha,\n    power_marginal = pmin(pnorm(d * sqrt(n * f) - qnorm(1 - alpha)), 1 - 1e-12),\n${test}    sim_corr = ${corr.replace(/\n/g, '\n    ')},\n    sim_n = 1e5${sFn ? `,\n    sim_success = ${sFn}` : ''}\n  )\n}\n${calls}${x.post}`;
+  if (x.type === 'bonferroni') {
+    const g = exportGMCP(G).split('\ngraph\n')[0].split('\n').filter(l => !/^# Written by/.test(l)).join('\n').trim();
+    out += `\n# gMCP's own search, sampSize() (gMCP 0.8-17; it needs Java). Its mean is effSize * sqrt(n) * esf,\n# so esf = sqrt(f). It uses its own random numbers and stops once power is within 0.001 of the target,\n# so its n can differ from the Sketchpad's by a few patients. Its help page marks its own example as\n# not yet working, so treat it as a rough check. This replaces graph above with gMCP's graph.\n${g}\nset.seed(2009)\nsampSize(graph, esf = sqrt(f), effSize = d,\n  powerReqFunc = function(x) ${rule}(${pick}),\n  target = ${num(r.target)},\n  corr.sim = ${corr},\n  alpha = alpha, n.sim = 1e5)\n`;
+  }
+  return out;
+}
+/* A change in one of the section's inputs. Returns true when it was one of them. */
+function ssInputChange(t) {
+  if (t.dataset.ssd) SS.d[t.dataset.ssd] = t.value.trim();
+  else if (t.dataset.sss) SS.share[t.dataset.sss] = t.value.trim();
+  else if (t.id === 'ss-ratio') SS.ratio = t.value.trim();
+  else if (t.id === 'ss-target') SS.target = t.value.trim();
+  else return false;
+  SS.error = ''; SS.used = '';
+  whenReleased(renderPowerPanel);
+  return true;
 }
 
 /* ---------- Optimise tab (multigrain stage, Spiers et al. 2026) ---------- */
@@ -2913,7 +3155,7 @@ async function showExport(kind) {
     exportPayload = exportBeamer(frames, G.title || 'Graphical multiple testing procedure');
     out.innerHTML = codeBlock('Beamer frame, one overlay per rejection', `${sbs ? sbsDesc + ' Every overlay is the panel set at that step, with each component graph\'s own level under its hypotheses. ' : ''}${frames.length} overlay${frames.length === 1 ? '' : 's'}: the initial graph${frames.length > 1 ? ` and ${frames.length - 1} rejection${frames.length > 2 ? 's' : ''}` : ''}. ${mode === 'test' && T && T.closed && T.done ? 'A closed test has no rejection order, so the second overlay shows the final result.' : mode === 'test' && T && T.step && !T.closed ? 'Follows the steps you have taken in Test mode.' : !isBonf() ? (mode === 'test' && manual ? touchWords('What if has no steps yet. Click a hypothesis on the drawing to reject it.') : mode === 'test' && T && T.closed && !T.done ? 'The closed test is still running. Export again when it has finished to add a frame with its result.' : 'A closed test has no rejection order. Run the test in the Test tab to add a frame with its result.') : 'Follows the automatic run of the Bonferroni graph on the entered p-values.'} ${G.title ? 'The frame title is the graph\'s title. ' : ''}Works with the Metropolis theme. Add the \\usetikzlibrary line to the preamble.`, exportPayload, sbs ? '-components-steps.tex' : '-steps.tex', 'text/x-tex');
   } else if (kind === 'sap') {
-    const sap = sapText(G);
+    const sap = sapText(G, { sampleSize: ssForSap() });
     const textAll = sapPlainText(sap) + '\n\n' + sap.tables.map(tableToTSV).join('\n\n') + '\n\n' + sapRefsText(sap);
     exportPayload = textAll;
     sapHTML = sapParasHTML(sap) + sap.tables.map(tableToHTML).join('') + sapRefsHTML(sap);
@@ -4116,6 +4358,7 @@ $('tab-test').addEventListener('click', e => {
 $('tab-power').addEventListener('change', e => {
   const t = e.target;
   if (simInputChange(t)) return;
+  if (ssInputChange(t)) return;
   if (t.id === 'sim-n') { SIM.n = Number(t.value); }
   else if (t.name === 'sim-rule') { SIM.success.rule = t.value; renderPowerPanel(); }
   else if (t.dataset.succ) {
@@ -4129,6 +4372,10 @@ $('tab-power').addEventListener('click', e => {
   if (!b || b.disabled) return;
   const act = b.dataset.action;
   if (act === 'sim-run') runSim();
+  else if (act === 'ss-run') runSampleSize();
+  else if (act === 'ss-stop') { SS.run = null; renderPowerPanel(); }
+  else if (act === 'ss-use') ssUse();
+  else if (act === 'ss-copy-r' && SS.result) copyText(ssRCode(SS.result), b, 'ssRCode');
   else if (act === 'sim-keep' && SIM.result) {
     const t = SIM.result.tally, n = t.n, pct = x => (100 * x / n).toFixed(1) + '%';
     SIM.runs.push({ name: `Run ${SIM.runs.length + 1}`, labels: SIM.result.labels, power: t.rej.map(pct), any: pct(t.any), all: pct(t.all), custom: SIM.result.successText ? pct(t.custom) : '' });
@@ -4211,7 +4458,7 @@ $('tab-export').addEventListener('click', e => {
     const cs = citeSentence(G), what = { text: [citeText(), 'citeText'], bib: [citeBibTeX(), 'citeBib'], sentence: [cs.text, 'citeSentence'], refs: [cs.refs.join('\n'), 'citeRefs'] }[b.dataset.what];
     if (what) copyText(what[0], b, what[1]);
   }
-  else if (act === 'copy-sap-text') { const sp = sapText(G); copyRich(sapPlainText(sp) + '\n\n' + sapRefsText(sp), sapParasHTML(sp) + sapRefsHTML(sp), b, 'sapText'); }
+  else if (act === 'copy-sap-text') { const sp = sapText(G, { sampleSize: ssForSap() }); copyRich(sapPlainText(sp) + '\n\n' + sapRefsText(sp), sapParasHTML(sp) + sapRefsHTML(sp), b, 'sapText'); }
   else if (act === 'copy-sap-tables') copyRich(sapText(G).tables.map(tableToTSV).join('\n\n'), sapText(G).tables.map(tableToHTML).join(''), b, 'sapTable0');
   else if (act === 'copy-sap-all') copyRich(exportPayload, sapHTML, b, 'sapText');
   else if (act === 'download') download(fileFor(b.dataset.end), b.dataset.mime, exportPayload, b);
@@ -4460,6 +4707,7 @@ $('helpBtn').addEventListener('click', () => openModal('Help and shortcuts', tou
     <li><b>Adjusted p-values</b> and <b>pasting all p-values at once</b> sit under the p-value table.</li>
     <li><b>Simultaneous confidence intervals</b> (shown with Plain language off, Bonferroni test only): last in the Test tab. Enter each hypothesis's estimate and standard error, then run the test to see bounds that agree with its decisions.</li>
     <li><b>Power:</b> the Power tab simulates how often each hypothesis is rejected, and lets you keep runs to compare designs.</li>
+    <li><b>Sample size</b> (shown with Plain language off): near the foot of the Power tab, above Check it in R. Enter each hypothesis's standardised effect, the share of patients it is tested on, the allocation ratio and the target power, then press Find the sample size.</li>
     <li><b>Compare:</b> keep a copy of the graph, change it, and the Compare tab shows both pictures, the weights and transitions that differ, the test result on the same p-values and the power on the same simulated trials.</li>
     <li><b>Optimise</b> (shown with Plain language off): say what each set of claims is worth (a gain function: quick rules, build from values, or write your own), and lock the parts of the graph that must not change. The tab then writes an R script for the multigrain package. Run it in R, open the file it saves, and the tab compares multigrain's expected gain with a fresh estimate and the starting graph.</li>
     <li><b>Matrix tab:</b> edit w and G as numbers, or import R code. In Test mode it shows the graph after each step.</li>
@@ -4554,6 +4802,8 @@ const REFERENCES = [
   ['Guilbaud2009', 'Guilbaud O (2009). Alternative confidence regions for Bonferroni-based closed-testing procedures that are not alpha-exhaustive. Biometrical Journal 51(4):721–735. doi:10.1002/bimj.200800113', 'For a graph that is not alpha-exhaustive, confidence regions that can be sharper for rejected hypotheses than the Test tab\'s bounds (not computed here).'],
   ['SchmidtBrannath2015', 'Schmidt S, Brannath W (2015). Informative simultaneous confidence intervals for the fallback procedure. Biometrical Journal 57(4):712–719. doi:10.1002/bimj.201400183', 'Table 2: the worked bounds for the fallback procedure that the self-tests reproduce, and where Guilbaud (2009) gives more.'],
   ['BrannathKlugeScharpenberg2026', 'Brannath W, Kluge L, Scharpenberg M (2026). Informative simultaneous confidence intervals for graphical test procedures. Statistical Methods in Medical Research 35(1):101–117. doi:10.1177/09622802251393666', 'Intervals that do not stick at the null value after a rejection, at the cost of slightly different decisions. Not covered here.'],
+  ['SennBretz2007', 'Senn S, Bretz F (2007). Power and sample size when multiple endpoints are considered. Pharmaceutical Statistics 6(3):161–170. doi:10.1002/pst.301', 'Power to reject at least one hypothesis with several endpoints or doses. The sample size for two doses against a shared control (p. 169) checks the Power tab\'s sample size.'],
+  ['LafayeDeMicheaux2014', 'Lafaye de Micheaux P, Liquet B, Marque S, Riou J (2014). Power and sample size determination in clinical trials with multiple primary continuous correlated endpoints. Journal of Biopharmaceutical Statistics 24(2):378–397. doi:10.1080/10543406.2013.860156', 'Sample sizes for three correlated endpoints with the Bonferroni and the parametric test (Table 1, p. 390), used to check the Power tab\'s sample size.'],
   ['XiBretz2019', 'Xi D, Bretz F (2019). Symmetric graphs for equally weighted tests, with application to the Hochberg procedure. Statistics in Medicine 38(27):5268–5282. doi:10.1002/sim.8375', 'Section 5.1 and Fig. 5: parallel gatekeeping with truncated Holm as an entangled graph (template). The paper tests it with the truncated Hochberg and Hochberg procedures, each a closed test with its own intersection test (p. 5271, eq. 1). The app\'s weighted Simes closure on the same graph is a Hommel-type test. It gives the paper\'s result for the section 5.1 example.'],
   ['XiTamhane2014', 'Xi D, Tamhane AC (2014). A general multistage procedure for k-out-of-n gatekeeping. Statistics in Medicine 33(8):1321–1335. doi:10.1002/sim.6028', 'The k-truncated Holm procedure for k-out-of-n gatekeeping (eqs. 6 and 8, p. 1324). The at least k of m template equals it for k = 1 and k = m − 1.'],
   ['Mielke2021', 'Mielke J, Jones B, Posch M, König F (2021). Testing procedures for claiming success on at least k out of m hypotheses with an application to biosimilar development. Statistics in Biopharmaceutical Research 13(1):106–112. doi:10.1080/19466315.2020.1730233', 'A Rüger-based stepwise procedure for at least k of m (not a graph).'],
@@ -4643,8 +4893,9 @@ function aboutHTML() {
     <li>Parametric adjusted p-values are exact for blocks of two to four correlated hypotheses. For blocks of five or more they are Monte Carlo estimates (512-point lattice, 12 random shifts), and the standard error is shown with the result. For a regulatory submission, confirm them in R with graphicalMCP or gMCP using the exported code.</li>
     <li>Closed tests are available for up to 12 hypotheses. The step-by-step view, adjusted p-values and power simulation for the Bonferroni graph have no such limit (power up to 10 for closed tests).</li>
     <li>Entangled graphs (Maurer and Bretz, 2013, Statistics in Medicine): gMCP tests them with Bonferroni only and rejects when p is strictly below the level, so a p-value equal to its level is the one case where the two differ. The Simes and parametric closed tests on an entangled graph follow p. 1746 of the paper (the full closure on the Algorithm 2 weights). gMCP does not run them, so confirm those by hand from the intersection weights in the exported code.</li>
-    <li>Not covered: trimmed Simes tests, group sequential designs (Maurer and Bretz, 2013, Statistics in Biopharmaceutical Research), adaptive designs (Klinglmueller, Posch and Koenig, 2014), simultaneous confidence intervals other than the Test tab&rsquo;s bounds for the Bonferroni graph (Guilbaud, 2008, 2009, 2018; Brannath, Kluge and Scharpenberg, 2026) and sample size. Nor are co-primary endpoints, where every endpoint must succeed and no split of alpha is needed (Dmitrienko and D’Agostino, 2018, p. 2116), or evidence combined across several trials (Bretz, Maurer and Xi, 2019). graphicalMCP (version 0.3.0) tests a graph at each look of a group sequential design (<code>graph_test_shortcut_gsd</code>). gMCP has experimental functions for an adaptive interim analysis (<code>doInterim</code>, <code>secondStageTest</code>), and a function for sample size (<code>sampSize</code>).</li>
+    <li>Not covered: trimmed Simes tests, group sequential designs (Maurer and Bretz, 2013, Statistics in Biopharmaceutical Research), adaptive designs (Klinglmueller, Posch and Koenig, 2014) and simultaneous confidence intervals other than the Test tab&rsquo;s bounds for the Bonferroni graph (Guilbaud, 2008, 2009, 2018; Brannath, Kluge and Scharpenberg, 2026). Nor are co-primary endpoints, where every endpoint must succeed and no split of alpha is needed (Dmitrienko and D’Agostino, 2018, p. 2116), or evidence combined across several trials (Bretz, Maurer and Xi, 2019). graphicalMCP (version 0.3.0) tests a graph at each look of a group sequential design (<code>graph_test_shortcut_gsd</code>). gMCP has experimental functions for an adaptive interim analysis (<code>doInterim</code>, <code>secondStageTest</code>).</li>
     <li>Simultaneous confidence intervals (Test tab, Plain language off): one-sided bounds compatible with the Bonferroni graph (Strassburger and Bretz, 2008, eq. 10; Bretz et al., 2009, section 3.2). A rejected hypothesis&rsquo;s bound is its null value, unless every hypothesis is rejected. The p-values decide the test; the estimates and standard errors give the bounds. Not for the Simes or parametric tests, two-sided p-values or entangled graphs. For a graph that is not alpha-exhaustive, Guilbaud (2009) can give sharper bounds for rejected hypotheses (Schmidt and Brannath, 2015, Table 2). The exported R code uses gMCP&rsquo;s <code>simConfint</code> where it gives these bounds, and works them out by hand otherwise.</li>
+    <li>Sample size (Power tab, Plain language off): the smallest number of patients per group whose simulated power to succeed reaches a target, with the test set in the Test tab and the Power tab&rsquo;s correlations, success rule and simulated trials. Effects are standardised. Each test statistic has mean d&radic;(n f), as in gMCP&rsquo;s <code>sampSize</code>, where f is the share of patients times r/(1 + r) for an allocation ratio r and n is the control group. The tests are z-tests (known variances), so with t-tests and small groups a few more patients are needed. Checked against Lafaye de Micheaux et al. (2014, Table 1) and Senn and Bretz (2007, p. 169). The exported R code gives the power at n and n &minus; 1 with graphicalMCP (gMCP&rsquo;s <code>calcPower</code> for an entangled graph), and for the Bonferroni test also gMCP&rsquo;s own search, <code>sampSize</code>.</li>
     <li>Two-sided p-values can be entered for the Bonferroni and Simes tests. The parametric test refuses them. For the Bonferroni graph, two-sided p-values with a check of the direction of the effect amount to one-sided testing at &alpha;/2. For the closed Simes test they do not. An effect in the harmful direction can help other hypotheses to be rejected, so use one-sided p-values for claims of benefit (Asikanius et al., 2026, p. 11). For two-sided statements, run the graph twice on one-sided p-values, once for benefit and once for harm, each at &alpha;/2 (Asikanius et al., 2026, pp. 9–10).</li>
     <li>With the Simes or parametric tests, a graph that is not alpha-exhaustive does not guarantee its order of testing. A hypothesis can be rejected while the hypotheses that pass weight to it are not.</li>
     <li>The hypotheses are assumed to satisfy the free combination condition (Holm, 1979). If some combinations of true and false hypotheses are impossible (restricted hypotheses), the procedures still control the familywise error rate but may be conservative (Bretz et al., 2011, p. 895; Brannath and Bretz, 2010). The tool does not exploit such restrictions.</li>
