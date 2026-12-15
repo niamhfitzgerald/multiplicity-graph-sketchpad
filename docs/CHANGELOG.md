@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.5.2 (2026-12-15)
+
+One fault found in the release checks for 1.5.1 (11 December; Niamh's choice, a fix in 1.5.2). No test result, bound, weight or level the app shows has changed.
+
+- Test tab, **Simultaneous confidence intervals**: a change to an estimate, a standard error, a null value, the direction, the distribution or the degrees of freedom now turns the Undo button on straight away. Up to 1.5.1 each change made an undo step but left the Undo and Redo buttons as they were. On a fresh page Undo stayed grey (Ctrl+Z still worked), and Redo could stay on with nothing to redo.
+- Tests: browser check 133. Self-tests: 194.
+
 ## 1.5.1 (2026-12-10)
 
 Two points from the independent review of 1.5.0 (Niamh's choices, 10 December). No test result, bound, weight or level the app shows has changed.
