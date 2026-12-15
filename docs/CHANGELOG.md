@@ -1,5 +1,23 @@
 # Changelog
 
+## 1.6.0 (2026-12-15)
+
+Sample size for a graph (stage 4 plan of 10 December 2026, part B). No test result, weight, level or power the app shows has changed.
+
+- Power tab, with Plain language unticked: a new closed section, **Sample size**, above the R code. It finds the smallest number of patients per group whose simulated power to succeed reaches a target, with the test set in the Test tab (Bonferroni, weighted Simes, Simes within groups or parametric, and entangled graphs) and the Power tab's correlations, success rule and number of simulations.
+  - For each hypothesis, enter its standardised effect (0 for no effect) and the share of patients it is tested on. Enter the allocation ratio, treatment to control, and the target power. With a ratio other than 1, n is the control group and each treatment group is the ratio times n, rounded up.
+  - Each test statistic has mean d√(n f), with f the share of patients times r/(1 + r), as in gMCP's `sampSize()` (mean `effSize * sqrt(n) * esf`, with esf = √f).
+  - The search runs on the Power tab's own simulated trials (seed 2009), the same at every n. Every test the Power tab runs rejects at least as much when p-values fall, so power never falls as n grows, and the smallest n is exact for those trials. A progress line and a Stop button show while it runs.
+  - The result gives n, the power to succeed at n and at n − 1 with standard errors, a range of n that allows for simulation error, each hypothesis's power on its own at n, and a small chart of power against n. Power below the target is never rounded up to it (79.995%, not 80.0%).
+  - **Use in the Power tab** fills the power-alone boxes for that n, so Run simulation counts exactly the same successes. A power alone that would round to 100% is written as 99.9999999999, since the box takes values below 100.
+  - A negative effect, a share of 0, a ratio of 0 or less and a target outside 0 to 100% are refused with a message. A target that cannot be reached by 1,000,000 per group says so. Closed tests work for up to 10 hypotheses.
+  - The inputs are not saved with the graph or in its link, like the Power tab's own inputs. A change to the graph (a renamed hypothesis too), the test or a setting marks the result as out of date.
+- R code, in the section: graphicalMCP's `graph_calculate_power()` at n and n − 1 with the test, correlations and success rule (gMCP's `calcPower()` for an entangled graph), printed whole. `power_marginal` is kept just below 1 with `pmin()`, since at exactly 1 graphicalMCP 0.3.0 simulates p = 0 and its Bonferroni test does not finish. For the Bonferroni test also gMCP's `sampSize()`, with a comment that it needs Java, uses its own random numbers and is a rough check.
+- SAP text: after a search, a **Sample size** paragraph before the conclusions. It names n, the target, the power at n and n − 1, the success rule, the effects, any share below 100%, the ratio, the correlation, the number of simulated trials, the seed, z-tests and the range. With two-sided p-values it adds a bracket to check that one-sided tests match the planned analysis. Without a current search the SAP text is unchanged.
+- About: sample size leaves "Not covered", with a line on what the Power tab gives. New references: Senn and Bretz (2007), Lafaye de Micheaux et al. (2014). Help lists the new section.
+- Checks: the search against the exact z power for one hypothesis (n 63, 234 and 393), against Lafaye de Micheaux et al. (2014, Table 1, p. 390; Bonferroni and parametric at correlations 0, 0.5 and 0.9, printed for two-sided 0.05) and Senn and Bretz (2007, p. 169; 14 per group), and on 60 random graphs against a direct count. In R, graphicalMCP 0.3.0 and gMCP 0.8-17 agree within two standard errors, and gMCP's `sampSize()` gives the same n on the example graph (177 per group).
+- Tests: three self-tests, six engine checks, browser checks 134 to 136. Self-tests: 197.
+
 ## 1.5.2 (2026-12-15)
 
 One fault found in the release checks for 1.5.1 (11 December; Niamh's choice, a fix in 1.5.2). No test result, bound, weight or level the app shows has changed.
