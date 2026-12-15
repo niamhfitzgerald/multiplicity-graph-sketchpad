@@ -4055,15 +4055,16 @@ $('tab-test').addEventListener('change', e => {
     renderCanvas(); renderTestPanel();
   } else if (t.dataset.ci) {
     /* 1.5.0: the interval inputs change the bounds only, not the test. Each change is an undo step, as for a
-       description, and goes into the share link. */
+       description, and goes into the share link. 1.5.2: only the Test tab is redrawn here, so the toolbar is
+       updated too, or Undo and Redo would show the state before the change. */
     const n = nodeById(t.dataset.id);
     if (!n) return;
     const v = t.value.trim();
-    if ((n[t.dataset.ci] || '') !== v) { checkpoint(); if (v) n[t.dataset.ci] = v; else delete n[t.dataset.ci]; }
+    if ((n[t.dataset.ci] || '') !== v) { checkpoint(); if (v) n[t.dataset.ci] = v; else delete n[t.dataset.ci]; updateToolbar(); }
     whenReleased(renderTestPanel); scheduleHash();
   } else if (t.id === 'ci-dir' || t.id === 'ci-dist' || t.id === 'ci-df') {
     const k = t.id.slice(3), v = t.value.trim();
-    if ((ciSettings()[k] || '') !== v) { checkpoint(); G.ci = Object.assign({}, ciSettings(), { [k]: v }); }
+    if ((ciSettings()[k] || '') !== v) { checkpoint(); G.ci = Object.assign({}, ciSettings(), { [k]: v }); updateToolbar(); }
     whenReleased(renderTestPanel); scheduleHash();
   }
 });
