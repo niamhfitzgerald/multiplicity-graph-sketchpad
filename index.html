@@ -712,8 +712,8 @@ table.t td:first-child { white-space: nowrap; }
 <script>
 'use strict';
 /* Version shown in About, the footer and the exports. Bump on every published change. */
-const APP_VERSION = '1.6.0';
-const APP_DATE = '2026-12-15';
+const APP_VERSION = '1.6.1';
+const APP_DATE = '2026-12-16';
 /* Public home of the source; shown in About when set. Repository name: multiplicity-graph-sketchpad. */
 const REPO_URL = 'https://github.com/niamhfitzgerald/multiplicity-graph-sketchpad';
 /* The author's LinkedIn profile; the header byline and About link to it. */
@@ -5002,7 +5002,7 @@ function sapSampleSize(s, a, two) {
     : s.success.labels.length === 1 ? `rejecting ${s.success.labels[0]}`
     : s.success.rule === 'all' ? `rejecting ${s.success.labels.length === 2 ? 'both ' : 'all of '}${joinWords(s.success.labels)}`
     : `rejecting at least one of ${joinWords(s.success.labels)}`;
-  const who = s.nTreat == null ? `${num(s.n)} patients per group` : `${num(s.n)} patients on control and ${num(s.nTreat)} on treatment (allocation ${fmtNum(s.ratio, 6)}:1, treatment to control)`;
+  const who = s.nTreat == null ? `${num(s.n)} patients per group` : `${num(s.n)} patients on control and ${num(s.nTreat)} on each treatment arm (allocation ${fmtNum(s.ratio, 6)}:1, treatment to control)`;
   const unit = s.nTreat == null ? 'per group' : 'on control';
   let t = `With ${who}, the probability of ${goal} is ${pc(s.power)}, against a target of ${fmtNum(100 * s.target, 6)}%.`;
   if (s.prev) t += ` With ${num(s.prev.n)} ${unit} it is ${pc(s.prev.power)}.`;
@@ -10329,10 +10329,10 @@ function ssTester(fg, m, alpha) {
     return { tester: (p, out) => closedTestFast(m, cr.crit, p, alpha, type, ctx, out), testNote: TEST_TYPES[type] + ' closed test' };
   } catch (err) { return { error: err.message }; }
 }
-/* n as words: one number per group at 1:1, else the control group and the treatment group (rounded up) */
+/* n as words: one number per group at 1:1, else the control group and each treatment arm (rounded up; "each" from 1.6.1, Niamh's choice) */
 function ssGroups(n, ratio) {
   if (ratio === 1) return `<b>${n.toLocaleString('en-GB')}</b> per group`;
-  return `<b>${n.toLocaleString('en-GB')}</b> on control and <b>${Math.ceil(ratio * n - 1e-9).toLocaleString('en-GB')}</b> on treatment`;
+  return `<b>${n.toLocaleString('en-GB')}</b> on control and <b>${Math.ceil(ratio * n - 1e-9).toLocaleString('en-GB')}</b> on each treatment arm`;
 }
 function runSampleSize() {
   if (SS.run || hasErrors()) return;
