@@ -1,5 +1,26 @@
 # Changelog
 
+## 1.7.0 (2026-12-16)
+
+A new test type, **Simes within groups, Bonferroni between** (plan of 16 December 2026). It sits beside Simes within groups, which is unchanged. No result the app gave before has changed.
+
+- Test tab, **Test type**: the new entry, fourth of five. For each intersection hypothesis, it applies the weighted Simes test within each group and combines the groups by Bonferroni (Bretz et al., 2011, eq. 8, p. 907). The adjusted p-values follow Lu (2016, eqs. 2 and 3, p. 4042). A hypothesis with no group is tested by Bonferroni. Groups are set as before, in each hypothesis's panel, and changing a group restarts the test.
+  - It never rejects less than Simes within groups, which uses the Simes test only when every hypothesis of an intersection is in one group (gMCP's `simes.on.subsets.test`). It never rejects more than the weighted Simes test.
+  - Example: simple successive I, groups {H1, H2} and {H3, H4}, p = (0.012, 0.010, 0.001, 0.001), α = 0.015. The new test rejects all four (adjusted p 0.012); Simes within groups rejects none.
+- Power tab, Sample size and Compare use the new test when it is chosen, with each graph's own groups.
+- Warnings: a negative correlation counts only within a group, and the two-sided line says "in a group", as for Simes within groups.
+- R code for graphicalMCP (Test tab, Power tab and Sample size): `test_groups` with `"simes"` for each group and `"bonferroni"` for hypotheses with no group, and a comment naming the test. This is graphicalMCP's own test, so there is no warning note.
+- R code for gMCP: gMCP 0.8-17 has no such test (Lu, 2016, p. 4041), so the code builds the graph with no test call and points to the graphicalMCP code. The Export tab's description says so.
+- SAP text: the procedure sentence names the test and says the positive dependence is needed within each group. A Technical details paragraph describes eq. 8, the level, Lu's adjusted p-values and the condition within each group. Lu (2016) is in the references. The sentence for a paper is as for the other Simes tests.
+- Plain language: the sentence on how the closed test works says each group is checked with a Simes test, and that the results within each group must not be negatively related.
+- Beamer frames: the first caption reads "Tested as a closed test with weighted Simes tests within groups, combined by Bonferroni, for every intersection hypothesis."
+- Export tab, graphicalMCP description: with the new test it says the call uses `test_groups`, graphicalMCP's own version of the test, so the results match. With Simes within groups it now names graphicalMCP's grouped test as the Sketchpad's Simes within groups, Bonferroni between. Up to 1.6.1 it was called "stronger than the Sketchpad's".
+- About: the notes on Bretz et al. (2011) and Lu (2016) name the new option. Lu (2016) has its DOI.
+- Saved files and share links keep the new test. Version 1.6.1 or earlier opens such a file with the Bonferroni test, since it does not know the type. The user guide says so.
+- Checks: Lu's worked example (p. 4042: the 15 intersection p-values and the adjusted p-values 0.02, 0.01, 0.022, 0.022); the separating example; a Holm for four example that separates all four Simes and Bonferroni options; on random graphs, the order weighted Simes ≤ new test ≤ Simes within groups ≤ Bonferroni for every intersection. An independent implementation agrees to 1e-12 on 500 random graphs, with and without upscale. The familywise error rate under the global null stays at alpha with negative correlation between groups. In R, graphicalMCP 0.3.0's `graph_test_closure()` with `test_groups` gives the same adjusted p-values to 1e-9 on 300 random graphs, and the exported code gives them too. graphicalMCP's `graph_calculate_power()` agrees with the Power tab within simulation error.
+- An independent review checked the method against both papers and found no error. Its points on the SAP sentence, the checks, the plain-language sentence, the Export tab description, the entangled gMCP comment and the beamer caption are taken.
+- Tests: five self-tests, seven engine checks, three browser checks. Self-tests: 202.
+
 ## 1.6.1 (2026-12-16)
 
 One wording point from the 1.6.0 review (Niamh's choice, 16 December). No number the app shows has changed.
