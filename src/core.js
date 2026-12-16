@@ -1,7 +1,7 @@
 'use strict';
 /* Version shown in About, the footer and the exports. Bump on every published change. */
-const APP_VERSION = '1.6.0';
-const APP_DATE = '2026-12-15';
+const APP_VERSION = '1.6.1';
+const APP_DATE = '2026-12-16';
 /* Public home of the source; shown in About when set. Repository name: multiplicity-graph-sketchpad. */
 const REPO_URL = 'https://github.com/niamhfitzgerald/multiplicity-graph-sketchpad';
 /* The author's LinkedIn profile; the header byline and About link to it. */
@@ -4290,7 +4290,7 @@ function sapSampleSize(s, a, two) {
     : s.success.labels.length === 1 ? `rejecting ${s.success.labels[0]}`
     : s.success.rule === 'all' ? `rejecting ${s.success.labels.length === 2 ? 'both ' : 'all of '}${joinWords(s.success.labels)}`
     : `rejecting at least one of ${joinWords(s.success.labels)}`;
-  const who = s.nTreat == null ? `${num(s.n)} patients per group` : `${num(s.n)} patients on control and ${num(s.nTreat)} on treatment (allocation ${fmtNum(s.ratio, 6)}:1, treatment to control)`;
+  const who = s.nTreat == null ? `${num(s.n)} patients per group` : `${num(s.n)} patients on control and ${num(s.nTreat)} on each treatment arm (allocation ${fmtNum(s.ratio, 6)}:1, treatment to control)`;
   const unit = s.nTreat == null ? 'per group' : 'on control';
   let t = `With ${who}, the probability of ${goal} is ${pc(s.power)}, against a target of ${fmtNum(100 * s.target, 6)}%.`;
   if (s.prev) t += ` With ${num(s.prev.n)} ${unit} it is ${pc(s.prev.power)}.`;

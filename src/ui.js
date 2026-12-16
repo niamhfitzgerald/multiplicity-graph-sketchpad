@@ -2174,10 +2174,10 @@ function ssTester(fg, m, alpha) {
     return { tester: (p, out) => closedTestFast(m, cr.crit, p, alpha, type, ctx, out), testNote: TEST_TYPES[type] + ' closed test' };
   } catch (err) { return { error: err.message }; }
 }
-/* n as words: one number per group at 1:1, else the control group and the treatment group (rounded up) */
+/* n as words: one number per group at 1:1, else the control group and each treatment arm (rounded up; "each" from 1.6.1, Niamh's choice) */
 function ssGroups(n, ratio) {
   if (ratio === 1) return `<b>${n.toLocaleString('en-GB')}</b> per group`;
-  return `<b>${n.toLocaleString('en-GB')}</b> on control and <b>${Math.ceil(ratio * n - 1e-9).toLocaleString('en-GB')}</b> on treatment`;
+  return `<b>${n.toLocaleString('en-GB')}</b> on control and <b>${Math.ceil(ratio * n - 1e-9).toLocaleString('en-GB')}</b> on each treatment arm`;
 }
 function runSampleSize() {
   if (SS.run || hasErrors()) return;
