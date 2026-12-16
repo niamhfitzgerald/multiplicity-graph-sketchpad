@@ -2836,8 +2836,10 @@ check(`Simes within groups, Bonferroni between (1.7.0) against graphicalMCP 0.3.
 
 /* 1.7.0 step 2: the Test tab's own graphicalMCP code, run as written. Lu (2016, p. 4042), the separating case, the same
    graph with H4 in no group, and the first 60 random graphs above. The gMCP code has no test call for this test: it
-   must still build the graph. */
-check(`Simes within groups, Bonferroni between (1.7.0): the Test tab's graphicalMCP code, run in R as exported, gives the app's adjusted p-values to 1e-9 and its rejections, on Lu (2016, p. 4042), the separating case, that graph with H4 in no group, and 60 random graphs; the gMCP code runs and builds the graph, with no test call${gmcpInstalled ? '' : ' (skipped: no Rscript or graphicalMCP)'}`, () => {
+   must still build the graph. gMCP needs Java, so the automatic checks' R job has no gMCP (checks.yml): there the gMCP
+   code is read but not run. Up to the first 1.7.0 upload the R script loaded gMCP regardless, and that job failed. */
+const gMCPPkgInstalled = haveR && (() => { try { return cp.execSync('Rscript -e "cat(requireNamespace(\'gMCP\', quietly = TRUE))"', { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).includes('TRUE'); } catch (e) { return false; } })();
+check(`Simes within groups, Bonferroni between (1.7.0): the Test tab's graphicalMCP code, run in R as exported, gives the app's adjusted p-values to 1e-9 and its rejections, on Lu (2016, p. 4042), the separating case, that graph with H4 in no group, and 60 random graphs; the gMCP code has no test call${gMCPPkgInstalled ? ', and runs in R and builds the graph' : ' (it is not run: no gMCP in R)'}${gmcpInstalled ? '' : ' (skipped: no Rscript or graphicalMCP)'}`, () => {
   if (!gmcpInstalled) return true;
   const path = require('path'), dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mgs-mixexp-'));
   const lu = grp => { const G = toG(C.templateJSON('successiveI')); G.nodes.forEach((n, i) => { n.group = grp[i]; }); return G; };
@@ -2862,7 +2864,7 @@ check(`Simes within groups, Bonferroni between (1.7.0): the Test tab's graphical
   for (const k of [0, 1, 2]) { const g = fs.readFileSync(path.join(dir, `gmcp${k}.R`), 'utf8'); if (!g.includes('# No test call: gMCP 0.8-17 has no test for') || /gMCP\(graph, pvalues|gMCP\.extended\(/.test(g)) return `case ${k}: gMCP code has a test call`; }
   const d = dir.replace(/\\/g, '/');
   const runner = path.join(dir, 'run.R');
-  fs.writeFileSync(runner, `suppressMessages(library(graphicalMCP))\nsuppressMessages(library(gMCP))\nfor (k in 0:${cases.length - 1}) {\n  v <- tryCatch(source(file.path("${d}", paste0("case", k, ".R")), local = new.env())$value, error = function(e) NULL)\n  if (is.null(v)) { cat("CASE", k, "ERROR\\n"); next }\n  cat("CASE", k, sprintf("%.12f", v$outputs$adjusted_p), as.integer(v$outputs$rejected), "\\n")\n}\nfor (k in 0:2) {\n  v <- tryCatch(source(file.path("${d}", paste0("gmcp", k, ".R")), local = new.env())$value, error = function(e) conditionMessage(e))\n  cat("GMCP", k, class(v)[1], "\\n")\n}\n`);
+  fs.writeFileSync(runner, `suppressMessages(library(graphicalMCP))\n${gMCPPkgInstalled ? 'suppressMessages(library(gMCP))\n' : ''}for (k in 0:${cases.length - 1}) {\n  v <- tryCatch(source(file.path("${d}", paste0("case", k, ".R")), local = new.env())$value, error = function(e) NULL)\n  if (is.null(v)) { cat("CASE", k, "ERROR\\n"); next }\n  cat("CASE", k, sprintf("%.12f", v$outputs$adjusted_p), as.integer(v$outputs$rejected), "\\n")\n}\n${gMCPPkgInstalled ? `for (k in 0:2) {\n  v <- tryCatch(source(file.path("${d}", paste0("gmcp", k, ".R")), local = new.env())$value, error = function(e) conditionMessage(e))\n  cat("GMCP", k, class(v)[1], "\\n")\n}\n` : ''}`);
   let out;
   try { out = cp.execSync(`Rscript "${runner}"`, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 600000 }); }
   catch (e) { return 'R failed: ' + (e.stderr || e.stdout || String(e)).slice(-400); }
@@ -2879,7 +2881,8 @@ check(`Simes within groups, Bonferroni between (1.7.0): the Test tab's graphical
     }
   }
   const gm = out.split('\n').filter(l => l.startsWith('GMCP '));
-  if (gm.length !== 3 || gm.some(l => l.trim().split(/\s+/)[2] !== 'graphMCP')) return 'gMCP code: ' + gm.join(' | ');
+  if (gMCPPkgInstalled && (gm.length !== 3 || gm.some(l => l.trim().split(/\s+/)[2] !== 'graphMCP'))) return 'gMCP code: ' + gm.join(' | ');
+  if (!gMCPPkgInstalled && gm.length) return 'gMCP code was run without gMCP';
   return true;
 });
 
