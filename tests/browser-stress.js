@@ -6551,6 +6551,210 @@ async function step(name, fn) {
     if (out) return out;
   });
 
+  await step('Simes within groups, Bonferroni between (1.7.0): the Test type menu has it as the fourth of five entries, after Simes within groups; its help line cites Bretz et al. (2011, eq. 8, p. 907) and Lu (2016) and names the groups; on simple successive I with groups {H1, H2} and {H3, H4}, p = (0.012, 0.010, 0.001, 0.001) and alpha 0.015, Run test rejects all four with adjusted p 0.012 (Simes within groups rejects none); moving H2 into the second group clears the result, and Run test then rejects none, adjusted p 0.02 (H1 and H2 no longer share a group)', async () => {
+    let out = '';
+    const errs = [];
+    const ctx = await b.newContext({ viewport: { width: 1400, height: 1000 } });
+    ctx.setDefaultTimeout(20000);
+    try {
+      const q = await ctx.newPage();
+      q.on('pageerror', e => errs.push(e.message));
+      await q.goto(FILE); await q.waitForTimeout(500);
+      await q.evaluate(() => { loadGraph(templateJSON('successiveI')); G.alpha = 0.015; G.nodes.forEach((n, i) => { n.group = 'AABB'[i]; n.p = ['0.012', '0.010', '0.001', '0.001'][i]; }); afterChange(); setTab('test'); renderAll(); });
+      await q.waitForTimeout(150);
+      const d = q.locator('#det-testtype'); if (!(await d.evaluate(x => x.open))) { await d.locator('summary').click(); await q.waitForTimeout(80); }
+      const opts = await q.evaluate(() => [...document.querySelectorAll('#testType option')].map(o => o.textContent));
+      if (opts[3] !== 'Simes within groups, Bonferroni between' || opts[2] !== 'Simes within groups' || opts.length !== 5) out += `menu ${JSON.stringify(opts)}. `;
+      const run = async () => { await q.evaluate(async () => { document.querySelector('#tab-test [data-action="run"]').click(); for (let w = 0; w < 200 && ctRunning; w++) await new Promise(r => setTimeout(r, 50)); await new Promise(r => setTimeout(r, 50)); }); };
+      await q.selectOption('#testType', 'simes-groups'); await q.waitForTimeout(150);
+      await run();
+      const g = await q.evaluate(() => CT && { type: CT.type, rej: CT.rejected.join() });
+      if (!g || g.type !== 'simes-groups' || g.rej !== 'false,false,false,false') out += `Simes within groups: ${JSON.stringify(g)}. `;
+      await q.evaluate(() => { if (mode === 'test') document.querySelector('[data-action="exit-test"]').click(); });
+      await q.waitForTimeout(100);
+      const d2 = q.locator('#det-testtype'); if (!(await d2.evaluate(x => x.open))) { await d2.locator('summary').click(); await q.waitForTimeout(80); }
+      await q.selectOption('#testType', 'simes-mixture'); await q.waitForTimeout(150);
+      const help = await q.locator('#det-testtype').innerText();
+      if (!/Bretz et al\., 2011, eq\. 8, p\. 907/.test(help) || !/Lu \(2016, eqs\. 2 and 3\)/.test(help) || !/Groups: A, B\./.test(help)) out += `help: ${help.replace(/\s+/g, ' ').slice(0, 300)}. `;
+      await run();
+      const m1 = await q.evaluate(() => CT && { type: CT.type, adj: CT.adj.map(x => x.toFixed(4)).join(' '), rej: CT.rejected.join(), card: (document.querySelector('.result-card') || {}).innerText || '' });
+      if (!m1 || m1.type !== 'simes-mixture' || m1.adj !== '0.0120 0.0120 0.0120 0.0120' || m1.rej !== 'true,true,true,true') out += `eq. 8: ${JSON.stringify(m1)}. `;
+      const da = q.locator('#det-adj'); if ((await da.count()) && !(await da.evaluate(x => x.open))) { await da.locator('summary').first().click(); await q.waitForTimeout(80); }
+      if (m1 && !/Simes within groups, Bonferroni between closed test/.test(await da.innerText())) out += 'the adjusted p-values heading does not name the test. ';
+      await q.evaluate(() => {
+        setTab('graph'); setSel({ type: 'node', id: G.nodes[1].id });
+        const dd = document.getElementById('det-ndesc'); if (dd) dd.open = true;
+        const el = document.getElementById('node-group'); el.value = 'B'; el.dispatchEvent(new Event('change', { bubbles: true }));
+      });
+      await q.waitForTimeout(200);
+      const st = await q.evaluate(() => ({ closed: !!(T && T.closed), ct: !!(CT && CT.sig === testSig()), groups: G.nodes.map(n => n.group).join('') }));
+      if (st.groups !== 'ABBB' || st.closed || st.ct) out += `after moving H2: ${JSON.stringify(st)}. `;
+      await q.evaluate(() => setTab('test')); await run();
+      const m2 = await q.evaluate(() => CT && { adj: CT.adj.map(x => x.toFixed(4)).join(' '), rej: CT.rejected.join() });
+      if (!m2 || m2.adj !== '0.0200 0.0200 0.0200 0.0200' || m2.rej !== 'false,false,false,false') out += `after moving H2, Run test: ${JSON.stringify(m2)}. `;
+    } finally { await ctx.close(); }
+    if (errs.length) out += `page errors ${JSON.stringify([...new Set(errs)].slice(0, 2))}. `;
+    if (out) return out;
+  });
+
+  await step('Simes within groups, Bonferroni between (1.7.0), the exports: on simple successive I (H1, H2 primary, H3 secondary, H4 in no group) the Export tab\'s graphicalMCP code has test_groups list(c(1, 2), c(3), c(4)) with "simes", "simes", "bonferroni" and no NOTE, and its description names the new test; the gMCP code has no test call and says to use the graphicalMCP code; the SAP text describes eq. 8 and lists Lu (2016); How to cite gives (Bretz et al., 2009, 2011); the Power tab\'s R code has the same test groups; a saved file and a share link reopen with the test chosen; About gives the new notes; for an entangled graph the Power tab\'s R code names the test', async () => {
+    let out = '';
+    const errs = [];
+    const ctx = await b.newContext({ viewport: { width: 1400, height: 1000 } });
+    ctx.setDefaultTimeout(20000);
+    try {
+      const q = await ctx.newPage();
+      q.on('pageerror', e => errs.push(e.message));
+      await q.goto(FILE); await q.waitForTimeout(500);
+      await q.evaluate(() => { setPlain(false, true); loadGraph(templateJSON('successiveI')); G.nodes[3].group = ''; G.nodes.forEach((n, i) => { n.p = ['0.01', '0.005', '0.015', '0.022'][i]; }); afterChange(); setTab('test'); renderAll(); });
+      await q.waitForTimeout(150);
+      const d = q.locator('#det-testtype'); if (!(await d.evaluate(x => x.open))) { await d.locator('summary').click(); await q.waitForTimeout(80); }
+      await q.selectOption('#testType', 'simes-mixture'); await q.waitForTimeout(150);
+      const pv = await q.evaluate(() => pVector(G));
+      const exportText = async kind => { await q.click('#tabbtn-export'); await q.waitForTimeout(80); await q.click(`#tab-export .export-grid [data-export="${kind}"]`); await q.waitForTimeout(200); return q.locator('#exportOut').innerText(); };
+      /* graphicalMCP */
+      const gr = await exportText('graphicalmcp');
+      const call = `graph_test_closure(graph, p = ${pv}, alpha = 0.025,\n  test_groups = list(c(1, 2), c(3), c(4)), test_types = c("simes", "simes", "bonferroni"))`;
+      if (!gr.includes(call)) out += `graphicalMCP code has no grouped call: ${gr.slice(-500)}. `;
+      if (!gr.includes('# Simes within groups, Bonferroni between (Bretz et al. 2011, eq. 8; Lu 2016)')) out += 'graphicalMCP code has no comment naming the test. ';
+      if (gr.includes('# NOTE: graphicalMCP applies')) out += 'graphicalMCP code has the Simes within groups NOTE. ';
+      if (!gr.includes("The call uses test_groups, which is graphicalMCP's own Simes within groups, Bonferroni between test, so its results match the Sketchpad's.")) out += 'graphicalMCP description. ';
+      /* Simes within groups keeps the description that points to the NOTE */
+      await q.evaluate(() => { G.test.type = 'simes-groups'; afterChange(); });
+      const grg = await exportText('graphicalmcp');
+      if (!grg.includes("For Simes within groups, read the note in the code: graphicalMCP's grouped Simes test is the Sketchpad's Simes within groups, Bonferroni between, which can reject more.") || !grg.includes('# NOTE: graphicalMCP applies')) out += 'Simes within groups graphicalMCP description or NOTE. ';
+      await q.evaluate(() => { G.test.type = 'simes-mixture'; afterChange(); });
+      /* gMCP */
+      const gm = await exportText('gmcp');
+      if (!gm.includes('gMCP has no Simes within groups, Bonferroni between test, so there is no test call: use the graphicalMCP code for the test.')) out += 'gMCP description. ';
+      if (!gm.includes('# No test call: gMCP 0.8-17 has no test for "Simes within groups, Bonferroni between"') || /gMCP\(graph, pvalues|gMCP\.extended\(/.test(gm)) out += `gMCP code: ${gm.slice(-500)}. `;
+      /* SAP text */
+      const sap = await exportText('sap');
+      for (const w of ['with weighted Simes tests within groups of hypotheses, combined between groups by the Bonferroni inequality (Bretz et al., 2011, eq. 8; Lu, 2016)', 'The procedure assumes positively dependent test statistics within each group;', 'Each intersection hypothesis H_J will be tested with a Bonferroni mixture of weighted Simes tests (Bretz et al., 2011, section 3.3, eq. 8; Lu, 2016, section 2)', '(groups: primary; secondary); a hypothesis that belongs to no group forms a group of its own.', 'Lu K (2016). Graphical approaches using a Bonferroni mixture of weighted Simes tests.'])
+        if (!sap.includes(w)) out += `SAP text lacks "${w.slice(0, 60)}". `;
+      /* How to cite */
+      await exportText('cite');
+      const sent = await q.locator('#citeSentence').innerText();
+      if (!sent.includes('(Bretz et al., 2009, 2011).')) out += `sentence for a paper: ${sent}. `;
+      /* Power tab R code */
+      await q.click('#tabbtn-power'); await q.waitForTimeout(100);
+      const sr = q.locator('#det-simr'); if (!(await sr.evaluate(x => x.open))) { await sr.locator('summary').click(); await q.waitForTimeout(80); }
+      const pr = await q.locator('#simRCode').innerText();
+      if (!pr.includes('  test_groups = list(c(1, 2), c(3), c(4)),\n  test_types = c("simes", "simes", "bonferroni"),\n') || !pr.includes('# Simes within groups, Bonferroni between (Bretz et al. 2011, eq. 8; Lu 2016)') || pr.includes('# NOTE: graphicalMCP applies')) out += `Power tab R code: ${pr.slice(0, 900)}. `;
+      /* a saved file and a share link */
+      const rt = await q.evaluate(() => {
+        const f = JSON.stringify(serializeGraph(G)), l = encodeShare(G);
+        loadGraph(templateJSON('holm')); G.test = defaultTest(); loadFromText(f); const a = testType();
+        loadGraph(templateJSON('holm')); G.test = defaultTest(); loadFromText('#' + l); const c2 = testType();
+        setTab('test'); renderAll();
+        return { a, c2, sel: document.getElementById('testType') ? document.getElementById('testType').value : '(closed)' };
+      });
+      if (rt.a !== 'simes-mixture' || rt.c2 !== 'simes-mixture') out += `reopened: ${JSON.stringify(rt)}. `;
+      await q.waitForTimeout(100);
+      const d3 = q.locator('#det-testtype'); if (!(await d3.evaluate(x => x.open))) { await d3.locator('summary').click(); await q.waitForTimeout(80); }
+      if ((await q.locator('#testType').inputValue()) !== 'simes-mixture') out += 'the Test type menu after reopening. ';
+      /* About */
+      await q.evaluate(() => document.getElementById('aboutBtn').click()); await q.waitForTimeout(150);
+      const ab = await q.locator('#modalBody').innerText();
+      if (!ab.includes('Its Bonferroni mixture of Simes tests (eq. 8, p. 907) is the Simes within groups, Bonferroni between option here, and what graphicalMCP uses.') || !ab.includes('eqs. 2 and 3 (p. 4042), used by the Simes within groups, Bonferroni between option.')) out += 'About notes. ';
+      await q.keyboard.press('Escape'); await q.waitForTimeout(150);
+      /* an entangled graph: the Power tab's gMCP code names the test */
+      await q.evaluate(() => { loadGraph(entangledTemplateJSON('maurerFig2')); G.test = { type: 'simes-mixture', upscale: false, corr: {} }; afterChange(); renderAll(); });
+      await q.click('#tabbtn-power'); await q.waitForTimeout(100);
+      const sr2 = q.locator('#det-simr'); if (!(await sr2.evaluate(x => x.open))) { await sr2.locator('summary').click(); await q.waitForTimeout(80); }
+      const er = await q.locator('#simRCode').innerText();
+      if (!er.includes('# The Power tab is using the Simes within groups, Bonferroni between closed test, so its numbers can be higher than these.\n')) out += `entangled Power tab R code: ${er.slice(-500)}. `;
+    } finally { await ctx.close(); }
+    if (errs.length) out += `page errors ${JSON.stringify([...new Set(errs)].slice(0, 2))}. `;
+    if (out) return out;
+  });
+
+  await step('Simes within groups, Bonferroni between (1.7.0), the Power tab, Sample size, Compare and the warnings: a negative correlation warns only within a group, and the two-sided line says "in a group"; on the same simulated trials the Power tab rejects each hypothesis at least as often as Simes within groups and at most as often as weighted Simes, and names the test; a group change marks the run out of date; Sample size finds the engine\'s n and no more than Simes within groups needs; Compare tests and simulates both graphs with each graph\'s own groups', async () => {
+    let out = '';
+    const errs = [];
+    const ctx = await b.newContext({ viewport: { width: 1400, height: 1000 } });
+    ctx.setDefaultTimeout(20000);
+    try {
+      const q = await ctx.newPage();
+      q.on('pageerror', e => errs.push(e.message));
+      await q.goto(FILE); await q.waitForTimeout(500);
+      const setType = async t => {
+        await q.evaluate(() => { if (mode === 'test') { const x = document.querySelector('[data-action="exit-test"]'); if (x) x.click(); } setTab('test'); renderAll(); }); await q.waitForTimeout(100);
+        const d = q.locator('#det-testtype'); if (!(await d.evaluate(x => x.open))) { await d.locator('summary').click(); await q.waitForTimeout(80); }
+        await q.selectOption('#testType', t); await q.waitForTimeout(120);
+      };
+      const warns = async () => { await q.evaluate(() => { setTab('test'); renderAll(); }); await q.waitForTimeout(100); return (await q.locator('#tab-test [data-warn="closed"]').allInnerTexts()).join(' | '); };
+      await q.evaluate(() => { setPlain(false, true); KEPT = []; saveKept(); loadGraph(templateJSON('successiveI')); G.nodes.forEach((n, i) => { n.group = 'AABB'[i]; }); afterChange(); renderAll(); });
+      await setType('simes-mixture');
+      /* warnings, one-sided: a negative pair across the groups is not counted, one within a group is */
+      await q.evaluate(() => { const id = G.nodes.map(n => n.id); SIM.useMatrix = true; SIM.rho = '0.3'; SIM.corr = {}; G.nodes.forEach((a, i) => G.nodes.forEach((b2, j) => { if (j > i) SIM.corr[pairKey(a.id, b2.id)] = '0.3'; })); SIM.corr[pairKey(id[0], id[2])] = '-0.3'; });
+      let w = await warns();
+      if (/Negative correlation/.test(w)) out += `a negative pair across groups warns: "${w}". `;
+      await q.evaluate(() => { const id = G.nodes.map(n => n.id); SIM.corr[pairKey(id[0], id[2])] = '0.3'; SIM.corr[pairKey(id[0], id[1])] = '-0.3'; });
+      w = await warns();
+      if (!/H1 and H2, −0\.3 \(Power tab\)/.test(w) || !/needs non-negative correlations/.test(w)) out += `a negative pair within a group: "${w}". `;
+      /* two-sided: groups of two give no line, a group of three gives the softer line with "in a group" */
+      await q.evaluate(() => { SIM.useMatrix = false; SIM.rho = '-0.2'; G.sided = 'two'; afterChange(); });
+      w = await warns(); if (/Negative correlation|correlation is/.test(w)) out += `two-sided, groups of two: "${w}". `;
+      await q.evaluate(() => { G.nodes.forEach((n, i) => { n.group = 'AAAB'[i]; }); afterChange(); });
+      w = await warns(); if (!/three or more hypotheses in a group, control under negative correlation is not proved/.test(w)) out += `two-sided, a group of three: "${w}". `;
+      /* the Power tab: the same trials under the three Simes options */
+      await q.evaluate(() => { G.sided = 'one'; G.nodes.forEach((n, i) => { n.group = 'AABB'[i]; SIM.power[n.id] = ['60', '60', '90', '90'][i]; }); SIM.rho = '0.3'; SIM.n = 20000; afterChange(); });
+      const power = {};
+      for (const t of ['simes-groups', 'simes-mixture', 'simes']) {
+        await setType(t);
+        await q.evaluate(() => setTab('power')); await q.waitForTimeout(80);
+        await q.click('[data-action="sim-run"]'); await q.waitForFunction(() => SIM.result && !SIM.running, null, { timeout: 120000 }); await q.waitForTimeout(100);
+        power[t] = await q.evaluate(() => ({ rej: SIM.result.tally.rej.slice(), any: SIM.result.tally.any, all: SIM.result.tally.all, text: document.getElementById('tab-power').innerText }));
+      }
+      const g = power['simes-groups'], x = power['simes-mixture'], sm = power.simes;
+      if (!x.text.includes('Test: Simes within groups, Bonferroni between closed test.')) out += 'the Power tab does not name the test. ';
+      for (let i = 0; i < 4; i++) if (!(g.rej[i] <= x.rej[i] && x.rej[i] <= sm.rej[i])) out += `H${i + 1}: ${g.rej[i]}, ${x.rej[i]}, ${sm.rej[i]} trials. `;
+      if (!(g.any <= x.any && x.any <= sm.any && g.all <= x.all && x.all <= sm.all)) out += `at least one or all out of order: ${JSON.stringify([g.any, x.any, sm.any, g.all, x.all, sm.all])}. `;
+      if (!x.rej.some((v, i) => v > g.rej[i])) out += 'the new test never rejects more than Simes within groups here. ';
+      await setType('simes-mixture');
+      await q.evaluate(() => setTab('power')); await q.click('[data-action="sim-run"]'); await q.waitForFunction(() => SIM.result && !SIM.running, null, { timeout: 120000 });
+      if ((await q.evaluate(() => SIM.result.tally.rej.join())) !== x.rej.join()) out += 'a second run gives other numbers. ';
+      await q.evaluate(() => { G.nodes[1].group = 'B'; afterChange(); renderAll(); setTab('power'); }); await q.waitForTimeout(100);
+      if (!(await q.locator('#tab-power .stale').count())) out += 'a group change does not mark the Power tab run out of date. ';
+      await q.evaluate(() => { G.nodes[1].group = 'A'; afterChange(); renderAll(); });
+      /* Sample size */
+      await q.evaluate(() => { SIM.n = 5000; G.nodes.forEach((n, i) => { SS.d[n.id] = ['0.3', '0.25', '0.2', '0.15'][i]; SS.share[n.id] = '100'; }); SS.ratio = '1'; SS.target = '80'; setTab('power'); renderAll(); });
+      const ds = q.locator('#det-ss'); if (!(await ds.evaluate(x2 => x2.open))) { await ds.locator('summary').click(); await q.waitForTimeout(80); }
+      await q.click('[data-action="ss-run"]'); await q.waitForFunction(() => !SS.run, null, { timeout: 180000 }); await q.waitForTimeout(100);
+      const ss = await q.evaluate(() => {
+        const R = SS.result; if (!R) return { err: SS.error };
+        const L = simCorrCheck().L, fg = floatGraph(G), m = G.nodes.length, cx = testCtx();
+        const tester = t => { const cr = closedTestCritical(fg, G.alpha, t, cx); return (p, o) => closedTestFast(m, cr.crit, p, G.alpha, t, cx, o); };
+        const run = t => sampleSizeRun({ fg, alpha: G.alpha, L, tester: tester(t), d: [0.3, 0.25, 0.2, 0.15], f: [0.5, 0.5, 0.5, 0.5], success: null, target: 0.8, nSim: 5000 });
+        const e = run('simes-mixture'), eg = run('simes-groups');
+        return { n: R.r.n, power: R.r.power, e: e.n, ep: e.power, eg: eg.n, facts: document.querySelector('#det-ss').innerText };
+      });
+      if (ss.err || ss.n !== ss.e || ss.power !== ss.ep) out += `Sample size ${JSON.stringify(ss).slice(0, 300)}. `;
+      else {
+        if (!(ss.n <= ss.eg)) out += `Sample size: ${ss.n} with the new test, ${ss.eg} with Simes within groups. `;
+        if (!ss.facts.includes('Test: Simes within groups, Bonferroni between closed test.')) out += 'Sample size does not name the test. ';
+      }
+      /* Compare: B is the same graph kept with groups {H1, H3} and {H2, H4}; A has {H1, H2} and {H3, H4} */
+      await q.evaluate(() => { SIM.n = 2000; G.alpha = 0.015; G.nodes.forEach((n, i) => { n.group = 'ABAB'[i]; n.p = ['0.012', '0.010', '0.001', '0.001'][i]; }); afterChange(); setTab('compare'); renderAll(); });
+      await q.waitForTimeout(100);
+      await q.fill('#cmpKeepName', 'Groups across'); await q.click('[data-action="cmp-keep"]'); await q.waitForTimeout(150);
+      await q.evaluate(() => { G.nodes.forEach((n, i) => { n.group = 'AABB'[i]; }); afterChange(); setTab('compare'); renderAll(); });
+      await q.waitForTimeout(100);
+      await q.selectOption('#cmpWith', 'kept:0'); await q.waitForTimeout(200);
+      const dt = q.locator('#det-cmp-test'); if (!(await dt.evaluate(x2 => x2.open))) { await dt.locator('summary').click(); await q.waitForTimeout(80); }
+      await q.click('[data-action="cmp-test"]'); await q.waitForFunction(() => CMP.test && !CMP.running, null, { timeout: 20000 }); await q.waitForTimeout(100);
+      const ct = await q.locator('#det-cmp-test').innerText();
+      if (!/A rejects 4, B rejects 0\./.test(ct) || !ct.includes('with the Simes within groups, Bonferroni between test')) out += `Compare, Test both: ${ct.slice(0, 400)}. `;
+      const dp = q.locator('#det-cmp-power'); if (!(await dp.evaluate(x2 => x2.open))) { await dp.locator('summary').click(); await q.waitForTimeout(80); }
+      await q.click('[data-action="cmp-power"]'); await q.waitForFunction(() => CMP.power && !CMP.running, null, { timeout: 60000 }); await q.waitForTimeout(100);
+      const cpw = await q.locator('#det-cmp-power').innerText();
+      if (!cpw.includes('Simes within groups, Bonferroni between closed test')) out += `Compare, power: ${cpw.slice(0, 400)}. `;
+    } finally { await ctx.close(); }
+    if (errs.length) out += `page errors ${JSON.stringify([...new Set(errs)].slice(0, 2))}. `;
+    if (out) return out;
+  });
+
   for (const r of results) console.log((r.ok ? 'PASS ' : 'FAIL ') + r.name + ` (${r.ms} ms)` + (r.ok ? '' : '\n      ' + r.detail));
   console.log(`\n${results.length - fails}/${results.length} browser checks passed`);
   console.log('page errors:', errors.length ? errors : 'none');

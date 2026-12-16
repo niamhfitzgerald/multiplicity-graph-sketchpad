@@ -2769,6 +2769,283 @@ check('Sample size (1.6.0), the SAP text: with no sample size it is unchanged, w
   return true;
 });
 
+/* ---------- Simes within groups, Bonferroni between (1.7.0; Bretz et al. 2011, eq. 8; Lu 2016) ---------- */
+/* Random graphs with fractional weights, written the same way for the app and for R, and random groups (a hypothesis
+   may have no group). Its own generator, so the cases above keep their random numbers. */
+const mixCases = (() => {
+  const r = C.mulberry32(20261216), out = [];
+  for (let t = 0; t < 300; t++) {
+    const m = 2 + Math.floor(r() * 5), wi = Array.from({ length: m }, () => Math.floor(r() * 5));
+    let sw = wi.reduce((a, b) => a + b, 0); if (!sw) { wi[0] = 1; sw = 1; }
+    const T = [];
+    for (let i = 0; i < m; i++) {
+      const row = Array.from({ length: m }, (_, j) => (j === i ? 0 : Math.floor(r() * 4))), rs = row.reduce((a, b) => a + b, 0);
+      T.push(row.map(v => (v ? `${v}/${rs}` : '0')));
+    }
+    const p = Array.from({ length: m }, () => Math.round(r() * 600) / 10000 + (r() < 0.2 ? 0.0001 : 0));
+    const lab = Array.from({ length: m }, () => Math.floor(r() * 4));
+    const groups = [1, 2, 3].map(g => lab.map((l, i) => (l === g ? i : -1)).filter(i => i >= 0)).filter(a => a.length);
+    out.push({ m, w: wi.map(v => `${v}/${sw}`), T, p, groups, rest: lab.map((l, i) => (l ? -1 : i)).filter(i => i >= 0) });
+  }
+  return out;
+})();
+const mixGraph = c => toG({ format: 'multiplicity-graph', alpha: 0.025, nodes: c.w.map((w, i) => ({ id: String(i), label: 'H' + (i + 1), weight: w, x: i * 60, y: 0, p: '' })), edges: c.T.flatMap((row, i) => row.map((v, j) => (v !== '0' ? { from: String(i), to: String(j), weight: v } : null)).filter(Boolean)) });
+check('Simes within groups, Bonferroni between (1.7.0): the power path (closedTestCritical and closedTestFast) rejects exactly what the full closed test rejects, on 300 random graphs of 2 to 6 hypotheses with random groups, 20 random p-value sets each, at alpha 0.025, with and without upscale', () => {
+  const r = C.mulberry32(77);
+  for (const [k, c] of mixCases.entries()) {
+    const fg = C.floatGraph(mixGraph(c));
+    for (const upscale of [false, true]) {
+      const ctx = { upscale, groups: c.groups.map(a => new Set(a)) }, cr = C.closedTestCritical(fg, 0.025, 'simes-mixture', ctx), out = new Uint8Array(c.m);
+      for (let q = 0; q < 20; q++) {
+        const p = Array.from({ length: c.m }, () => Math.min(1, r() * r() * 0.1));
+        C.closedTestFast(c.m, cr.crit, p, 0.025, 'simes-mixture', ctx, out);
+        const full = C.closedTest(fg, p, 0.025, 'simes-mixture', ctx).rejected;
+        if (full.some((x, i) => x !== !!out[i])) return `case ${k}, upscale ${upscale}, p = ${p.join(', ')}: full ${full.join()}, fast ${Array.from(out).join()}`;
+      }
+    }
+  }
+  return true;
+});
+check(`Simes within groups, Bonferroni between (1.7.0) against graphicalMCP 0.3.0's graph_test_closure() with test_groups (test_types "simes" for each group, "bonferroni" for the hypotheses with no group): the same adjusted p-values to 1e-9 and the same rejections at alpha 0.025, on the 300 random graphs above (Bretz et al. 2011, eq. 8; Lu 2016, eqs. 2 and 3)${gmcpInstalled ? '' : ' (not run: needs Rscript and graphicalMCP)'}`, () => {
+  if (!gmcpInstalled) return true;
+  const path = require('path'), dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mgs-mix-')), rv = a => `c(${a.join(', ')})`;
+  const lines = ['suppressMessages(library(graphicalMCP))'];
+  mixCases.forEach((c, k) => {
+    const gl = c.groups.map(g => rv(g.map(i => i + 1))), ty = c.groups.map(() => '"simes"');
+    if (c.rest.length) { gl.push(rv(c.rest.map(i => i + 1))); ty.push('"bonferroni"'); }
+    lines.push(`g <- graph_create(${rv(c.w)}, matrix(${rv(c.T.flat())}, nrow = ${c.m}, byrow = TRUE))`);
+    lines.push(`r <- graph_test_closure(g, p = ${rv(c.p)}, alpha = 0.025, test_groups = list(${gl.join(', ')}), test_types = ${rv(ty)})`);
+    lines.push(`cat("CASE ${k}", sprintf("%.12f", r$outputs$adjusted_p), as.integer(r$outputs$rejected), "\\n")`);
+  });
+  const f = path.join(dir, 'mix.R'); fs.writeFileSync(f, lines.join('\n') + '\n');
+  let out;
+  try { out = cp.execSync(`Rscript "${f}"`, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 600000 }); }
+  catch (e) { return 'R failed: ' + (e.stderr || e.stdout || String(e)).slice(-400); }
+  const res = out.split('\n').filter(l => l.startsWith('CASE '));
+  if (res.length !== mixCases.length) return `${res.length} results for ${mixCases.length} cases`;
+  for (const l of res) {
+    const v = l.trim().split(/\s+/), k = +v[1], c = mixCases[k], adj = v.slice(2, 2 + c.m).map(Number), rej = v.slice(2 + c.m, 2 + 2 * c.m).map(x => x === '1');
+    const app = C.closedTest(C.floatGraph(mixGraph(c)), c.p, 0.025, 'simes-mixture', { upscale: false, groups: c.groups.map(a => new Set(a)) });
+    for (let i = 0; i < c.m; i++) {
+      if (!near(Math.min(1, app.adj[i]), Math.min(1, adj[i]), 1e-9)) return `case ${k}, H${i + 1}: app ${app.adj[i]}, graphicalMCP ${adj[i]}`;
+      if (app.rejected[i] !== rej[i]) return `case ${k}, H${i + 1}: app rejects ${app.rejected[i]}, graphicalMCP ${rej[i]}`;
+    }
+  }
+  return true;
+});
+
+/* 1.7.0 step 2: the Test tab's own graphicalMCP code, run as written. Lu (2016, p. 4042), the separating case, the same
+   graph with H4 in no group, and the first 60 random graphs above. The gMCP code has no test call for this test: it
+   must still build the graph. */
+check(`Simes within groups, Bonferroni between (1.7.0): the Test tab's graphicalMCP code, run in R as exported, gives the app's adjusted p-values to 1e-9 and its rejections, on Lu (2016, p. 4042), the separating case, that graph with H4 in no group, and 60 random graphs; the gMCP code runs and builds the graph, with no test call${gmcpInstalled ? '' : ' (skipped: no Rscript or graphicalMCP)'}`, () => {
+  if (!gmcpInstalled) return true;
+  const path = require('path'), dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mgs-mixexp-'));
+  const lu = grp => { const G = toG(C.templateJSON('successiveI')); G.nodes.forEach((n, i) => { n.group = grp[i]; }); return G; };
+  const cases = [
+    { G: lu(['A', 'A', 'B', 'B']), p: [0.01, 0.005, 0.015, 0.022], alpha: 0.025, want: [0.02, 0.01, 0.022, 0.022] },
+    { G: lu(['A', 'A', 'B', 'B']), p: [0.012, 0.010, 0.001, 0.001], alpha: 0.015, want: [0.012, 0.012, 0.012, 0.012] },
+    { G: lu(['A', 'A', 'B', '']), p: [0.012, 0.010, 0.001, 0.001], alpha: 0.015 }
+  ];
+  for (const c of mixCases.slice(0, 60)) {
+    const G = mixGraph(c);
+    c.groups.forEach((g, k) => g.forEach(i => { G.nodes[i].group = 'G' + (k + 1); }));
+    cases.push({ G, p: c.p, alpha: 0.025 });
+  }
+  cases.forEach((c, k) => {
+    c.G.alpha = c.alpha; c.G.nodes.forEach((n, i) => { n.p = String(c.p[i]); });
+    c.G.test = { type: 'simes-mixture', upscale: false, corr: {} };
+    const names = c.G.nodes.map(n => n.group).filter(Boolean);
+    c.app = C.closedTest(C.floatGraph(c.G), c.p, c.alpha, 'simes-mixture', { upscale: false, groups: [...new Set(names)].map(g => new Set(c.G.nodes.map((n, i) => (n.group === g ? i : -1)).filter(i => i >= 0))) });
+    fs.writeFileSync(path.join(dir, `case${k}.R`), C.exportGraphicalMCP(c.G));
+    if (k < 3) fs.writeFileSync(path.join(dir, `gmcp${k}.R`), C.exportGMCP(c.G));
+  });
+  for (const k of [0, 1, 2]) { const g = fs.readFileSync(path.join(dir, `gmcp${k}.R`), 'utf8'); if (!g.includes('# No test call: gMCP 0.8-17 has no test for') || /gMCP\(graph, pvalues|gMCP\.extended\(/.test(g)) return `case ${k}: gMCP code has a test call`; }
+  const d = dir.replace(/\\/g, '/');
+  const runner = path.join(dir, 'run.R');
+  fs.writeFileSync(runner, `suppressMessages(library(graphicalMCP))\nsuppressMessages(library(gMCP))\nfor (k in 0:${cases.length - 1}) {\n  v <- tryCatch(source(file.path("${d}", paste0("case", k, ".R")), local = new.env())$value, error = function(e) NULL)\n  if (is.null(v)) { cat("CASE", k, "ERROR\\n"); next }\n  cat("CASE", k, sprintf("%.12f", v$outputs$adjusted_p), as.integer(v$outputs$rejected), "\\n")\n}\nfor (k in 0:2) {\n  v <- tryCatch(source(file.path("${d}", paste0("gmcp", k, ".R")), local = new.env())$value, error = function(e) conditionMessage(e))\n  cat("GMCP", k, class(v)[1], "\\n")\n}\n`);
+  let out;
+  try { out = cp.execSync(`Rscript "${runner}"`, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 600000 }); }
+  catch (e) { return 'R failed: ' + (e.stderr || e.stdout || String(e)).slice(-400); }
+  const res = out.split('\n').filter(l => l.startsWith('CASE '));
+  if (res.length !== cases.length) return `${res.length} results for ${cases.length} cases: ${out.slice(-300)}`;
+  for (const l of res) {
+    const v = l.trim().split(/\s+/), k = +v[1], c = cases[k], m = c.p.length;
+    if (v[2] === 'ERROR') return `case ${k}: the exported code stopped in R`;
+    const adj = v.slice(2, 2 + m).map(Number), rej = v.slice(2 + m, 2 + 2 * m).map(x => x === '1');
+    for (let i = 0; i < m; i++) {
+      if (!near(Math.min(1, c.app.adj[i]), Math.min(1, adj[i]), 1e-9)) return `case ${k}, H${i + 1}: app ${c.app.adj[i]}, exported code ${adj[i]}`;
+      if (c.want && !near(adj[i], c.want[i], 1e-9)) return `case ${k}, H${i + 1}: exported code ${adj[i]}, published ${c.want[i]}`;
+      if (c.app.rejected[i] !== rej[i]) return `case ${k}, H${i + 1}: app rejects ${c.app.rejected[i]}, exported code ${rej[i]}`;
+    }
+  }
+  const gm = out.split('\n').filter(l => l.startsWith('GMCP '));
+  if (gm.length !== 3 || gm.some(l => l.trim().split(/\s+/)[2] !== 'graphMCP')) return 'gMCP code: ' + gm.join(' | ');
+  return true;
+});
+
+/* 1.7.0 step 3: the Power tab's path (simulateChunk with closedTestFast, seed 2009, 100,000 trials) against graphicalMCP
+   0.3.0's graph_calculate_power() with test_groups. The fields power$power_local, power$power_at_least_1 and
+   power$power_all were read with str() on graphicalMCP's result (16 December). Each graphicalMCP and app figure has its
+   own random numbers, so they may differ by simulation error: the check allows 4.5 standard errors of the difference. */
+function mixPowerSim(G, test, groups, pw, rho, alpha) {
+  const m = G.nodes.length, fg = C.floatGraph(G);
+  const R = new Float64Array(m * m); for (let i = 0; i < m; i++) for (let j = 0; j < m; j++) R[i * m + j] = i === j ? 1 : rho;
+  const L = C.cholesky(R, m, true), mean = pw.map(x => C.qnorm(1 - alpha) + C.qnorm(x));
+  const cx = { upscale: false, corrAt: () => null, groups: groups.map(a => new Set(a)), rand: C.mulberry32(2011), cache: new Map() };
+  const cr = C.closedTestCritical(fg, alpha, test, cx);
+  const tally = { n: 0, rej: Array(m).fill(0), any: 0, all: 0, total: 0, custom: 0, gain: 0, gain2: 0 };
+  C.simulateChunk(fg, mean, L, alpha, 100000, C.normalGen(C.mulberry32(2009)), tally, null, (p, out) => C.closedTestFast(m, cr.crit, p, alpha, test, cx, out));
+  return [...tally.rej.map(x => x / tally.n), tally.any / tally.n, tally.all / tally.n];
+}
+check(`Simes within groups, Bonferroni between (1.7.0): the Power tab's simulation agrees with graphicalMCP 0.3.0's graph_calculate_power() with test_groups (each hypothesis, at least one, all), within 4.5 standard errors, on simple successive I with two groups (power 0.6, 0.6, 0.9, 0.9, correlation 0.3), with H3 and H4 in no group (0.5, 0.5, 0.95, 0.95, correlation 0) and on a random graph of five hypotheses (0.8 each, correlation 0.5); on the first two, Simes within groups gives lower power than graphicalMCP by more than that${gmcpInstalled ? '' : ' (skipped: no Rscript or graphicalMCP)'}`, () => {
+  if (!gmcpInstalled) return true;
+  const path = require('path'), dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mgs-mixpow-')), rv = a => `c(${a.join(', ')})`;
+  const lu = toG(C.templateJSON('successiveI'));
+  const rc = mixCases.find(c => c.m === 5 && c.groups.length >= 2);
+  /* the weights as exact fractions; simple successive I as in the Test tab's export */
+  const luW = ['1/2', '1/2', '0', '0'], luT = [['0', '0', '1', '0'], ['0', '0', '0', '1'], ['0', '1', '0', '0'], ['1', '0', '0', '0']];
+  const cases = [
+    { G: lu, W: luW, T: luT, groups: [[0, 1], [2, 3]], pw: [0.6, 0.6, 0.9, 0.9], rho: 0.3, sep: true },
+    { G: lu, W: luW, T: luT, groups: [[0, 1]], pw: [0.5, 0.5, 0.95, 0.95], rho: 0, sep: true },
+    { G: mixGraph(rc), W: rc.w, T: rc.T, groups: rc.groups, pw: [0.8, 0.8, 0.8, 0.8, 0.8], rho: 0.5 }
+  ];
+  if (C.exportGraphicalMCP(lu).indexOf('hypotheses = c(1/2, 1/2, 0, 0),\n  transitions = matrix(c(\n    0, 0, 1, 0,\n    0, 0, 0, 1,\n    0, 1, 0, 0,\n    1, 0, 0, 0\n') < 0) return 'simple successive I is not the graph written here';
+  const lines = ['suppressMessages(library(graphicalMCP))'];
+  cases.forEach((c, k) => {
+    const m = c.G.nodes.length;
+    const inG = new Set(c.groups.flat()), rest = c.G.nodes.map((_, i) => i).filter(i => !inG.has(i));
+    const gl = c.groups.map(g => rv(g.map(i => i + 1))), ty = c.groups.map(() => '"simes"');
+    if (rest.length) { gl.push(rv(rest.map(i => i + 1))); ty.push('"bonferroni"'); }
+    lines.push(`g <- graph_create(${rv(c.W)}, matrix(${rv(c.T.flat())}, nrow = ${m}, byrow = TRUE))`);
+    lines.push(`set.seed(2009)\nr <- graph_calculate_power(g, alpha = 0.025, power_marginal = ${rv(c.pw)}, test_groups = list(${gl.join(', ')}), test_types = ${rv(ty)},\n  sim_corr = matrix(${c.rho}, ${m}, ${m}) + diag(${1 - c.rho}, ${m}), sim_n = 1e5)`);
+    lines.push(`cat("CASE ${k}", sprintf("%.6f", c(r$power$power_local, r$power$power_at_least_1, r$power$power_all)), "\\n")`);
+  });
+  const f = path.join(dir, 'pow.R'); fs.writeFileSync(f, lines.join('\n') + '\n');
+  let out;
+  try { out = cp.execSync(`Rscript "${f}"`, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 600000 }); }
+  catch (e) { return 'R failed: ' + (e.stderr || e.stdout || String(e)).slice(-400); }
+  const res = out.split('\n').filter(l => l.startsWith('CASE '));
+  if (res.length !== cases.length) return `${res.length} results for ${cases.length} cases: ${out.slice(-300)}`;
+  const se = q => Math.sqrt(2 * Math.max(q * (1 - q), 1e-4) / 1e5);
+  for (const l of res) {
+    const v = l.trim().split(/\s+/), k = +v[1], c = cases[k], r = v.slice(2).map(Number);
+    const app = mixPowerSim(c.G, 'simes-mixture', c.groups, c.pw, c.rho, 0.025);
+    if (r.length !== app.length) return `case ${k}: ${r.length} figures from R, ${app.length} from the app`;
+    for (let i = 0; i < app.length; i++) if (Math.abs(app[i] - r[i]) > 4.5 * se(r[i])) return `case ${k}, figure ${i + 1}: app ${app[i].toFixed(4)}, graphicalMCP ${r[i].toFixed(4)}`;
+    if (c.sep) {
+      const grp = mixPowerSim(c.G, 'simes-groups', c.groups, c.pw, c.rho, 0.025);
+      if (!grp.some((x, i) => r[i] - x > 4.5 * se(r[i]))) return `case ${k}: Simes within groups is not told apart from graphicalMCP (${grp.map(x => x.toFixed(4)).join(', ')} against ${r.map(x => x.toFixed(4)).join(', ')})`;
+    }
+  }
+  return true;
+});
+
+/* 1.7.0 review, finding 3: checks of the new test that need no R. Each has its own generator, so the cases of the
+   checks above are unchanged. */
+/* An independent eq. 8 closed test, written from Bretz et al. (2011): the weights of each intersection by removing the
+   hypotheses not in it one at a time (Algorithm 1, p. 896), then eq. 8 (p. 907) with the p-value of Lu (2016, eq. 2,
+   p. 4042), the adjusted p-value by eq. 3. No code of the app's is used. */
+function eq8Independent(w0, g0, p, groupOf, upscale) {
+  const m = w0.length, adj = new Array(m).fill(0);
+  for (let mask = 1; mask < (1 << m); mask++) {
+    let w = w0.slice(), g = g0.map(r => r.slice());
+    const live = new Array(m).fill(true);
+    for (let j = 0; j < m; j++) {
+      if (mask & (1 << j)) continue;
+      const nw = w.slice(), ng = g.map(r => r.slice());
+      for (let l = 0; l < m; l++) if (live[l] && l !== j) nw[l] = w[l] + w[j] * g[j][l];
+      for (let l = 0; l < m; l++) for (let k = 0; k < m; k++) {
+        if (!live[l] || !live[k] || l === j || k === j || l === k) continue;
+        const den = 1 - g[l][j] * g[j][l];
+        ng[l][k] = den > 1e-15 ? (g[l][k] + g[l][j] * g[j][k]) / den : 0;
+      }
+      live[j] = false; nw[j] = 0; for (let l = 0; l < m; l++) { ng[j][l] = 0; ng[l][j] = 0; }
+      w = nw; g = ng;
+    }
+    const idx = []; for (let i = 0; i < m; i++) if (mask & (1 << i)) idx.push(i);
+    let wt = idx.map(i => w[i]);
+    const sum = wt.reduce((a, b) => a + b, 0);
+    if (upscale && sum > 0) wt = wt.map(x => x / sum);
+    const parts = new Map();
+    idx.forEach((i, k) => { const key = groupOf[i] == null ? 'own' + i : 'g' + groupOf[i]; if (!parts.has(key)) parts.set(key, []); parts.get(key).push(k); });
+    let pJ = Infinity;
+    for (const ks of parts.values()) {
+      ks.sort((a, b) => p[idx[a]] - p[idx[b]]);
+      let cum = 0;
+      for (const k of ks) { cum += wt[k]; if (cum > 0) pJ = Math.min(pJ, p[idx[k]] / cum); }
+    }
+    pJ = Math.min(1, pJ);
+    for (const i of idx) adj[i] = Math.max(adj[i], pJ);
+  }
+  return adj;
+}
+check('Simes within groups, Bonferroni between (1.7.0 review): an independent closed test written from Bretz et al. (2011, Algorithm 1 and eq. 8) and Lu (2016, eqs. 2 and 3), sharing no code with the app, gives the app\'s adjusted p-values to 1e-12 and its rejections (away from exact ties with alpha), on 500 random graphs of 2 to 6 hypotheses with groups of one, hypotheses in no group, tied p-values, alpha from 0.01 to 0.2, with and without upscale', () => {
+  const r = C.mulberry32(170001), ri2 = (a, b) => a + Math.floor(r() * (b - a + 1));
+  for (let t = 0; t < 500; t++) {
+    const m = ri2(2, 6), wi = Array.from({ length: m }, () => ri2(0, 4));
+    let sw = wi.reduce((a, b) => a + b, 0); if (!sw) { wi[0] = 1; sw = 1; }
+    /* the transitions as whole numbers per row: exact fractions for the app, the same values as decimals for the check */
+    const o = { format: 'multiplicity-graph', alpha: 0.025, nodes: wi.map((v, i) => ({ id: String(i), label: 'H' + (i + 1), weight: `${v}/${sw}`, x: i * 60, y: 0, p: '' })), edges: [] };
+    const Tint = [];
+    for (let i = 0; i < m; i++) {
+      const row = Array.from({ length: m }, (_, j) => (j === i ? 0 : ri2(0, 3))), rs = row.reduce((a, b) => a + b, 0);
+      Tint.push(row); row.forEach((v, j) => { if (v) o.edges.push({ from: String(i), to: String(j), weight: `${v}/${rs}` }); });
+    }
+    const Tf = Tint.map(row => { const rs = row.reduce((a, b) => a + b, 0); return row.map(v => (v ? v / rs : 0)); });
+    const G = toG(o), fg = C.floatGraph(G);
+    const groupOf = Array.from({ length: m }, () => { const v = ri2(0, 3); return v ? v : null; });
+    const groups = [1, 2, 3].map(gv => new Set(groupOf.map((x, i) => (x === gv ? i : -1)).filter(i => i >= 0))).filter(x => x.size);
+    const p = Array.from({ length: m }, () => Math.round(r() * r() * 80) / 1000);
+    const alpha = [0.01, 0.025, 0.05, 0.1, 0.2][ri2(0, 4)];
+    for (const upscale of [false, true]) {
+      const app = C.closedTest(fg, p, alpha, 'simes-mixture', { upscale, groups });
+      const ind = eq8Independent(wi.map(v => v / sw), Tf, p, groupOf, upscale);
+      for (let i = 0; i < m; i++) {
+        if (!near(Math.min(1, app.adj[i]), ind[i], 1e-12)) return `graph ${t}, upscale ${upscale}, H${i + 1}: app ${app.adj[i]}, independent ${ind[i]}`;
+        if (Math.abs(ind[i] - alpha) > 1e-9 * alpha && app.rejected[i] !== (ind[i] <= alpha)) return `graph ${t}, upscale ${upscale}, H${i + 1}: app rejects ${app.rejected[i]}, independent adjusted p ${ind[i]} at alpha ${alpha}`;
+      }
+    }
+  }
+  return true;
+});
+check('Simes within groups, Bonferroni between (1.7.0 review): the familywise error rate under the global null, 200,000 simulated trials each, one-sided z statistics correlated 0.5 within a group and -0.2 between groups: simple successive I and Holm for four with groups {H1, H2} and {H3, H4}, at most alpha 0.025 plus three standard errors', () => {
+  const R = new Float64Array(16); for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) R[i * 4 + j] = i === j ? 1 : (Math.floor(i / 2) === Math.floor(j / 2) ? 0.5 : -0.2);
+  const L = C.cholesky(R, 4, true);
+  for (const [name, o] of [['simple successive I', C.templateJSON('successiveI')], ['Holm for four', C.generatedTemplate('holm', 4)]]) {
+    const G = toG(o), fg = C.floatGraph(G), alpha = 0.025;
+    const cx = { upscale: false, corrAt: () => null, groups: [new Set([0, 1]), new Set([2, 3])], rand: C.mulberry32(2011), cache: new Map() };
+    const cr = C.closedTestCritical(fg, alpha, 'simes-mixture', cx);
+    const tally = { n: 0, rej: Array(4).fill(0), any: 0, all: 0, total: 0, custom: 0, gain: 0, gain2: 0 };
+    C.simulateChunk(fg, [0, 0, 0, 0], L, alpha, 200000, C.normalGen(C.mulberry32(170002)), tally, null, (p, out) => C.closedTestFast(4, cr.crit, p, alpha, 'simes-mixture', cx, out));
+    const fwer = tally.any / tally.n, se = Math.sqrt(alpha * (1 - alpha) / tally.n);
+    if (!(fwer <= alpha + 3 * se)) return `${name}: familywise error rate ${fwer.toFixed(5)} (SE ${se.toFixed(5)})`;
+    if (!(fwer > alpha / 3)) return `${name}: familywise error rate ${fwer.toFixed(5)} is far below alpha, so the simulation may not have run`;
+  }
+  return true;
+});
+check('Simes within groups, Bonferroni between (1.7.0 review): Sample size on 20 random graphs (Holm, fallback and fixed sequence for 2 to 5 hypotheses, random groups with hypotheses in no group, random effects, shares, correlations, success rules and targets, 2,000 trials): power at n counts exactly the successes of a Power tab pass at eight values of n, never falls as n grows, and n is the smallest that reaches the target', () => {
+  const r = C.mulberry32(170003), ri2 = (a, b) => a + Math.floor(r() * (b - a + 1));
+  for (let k = 0; k < 20; k++) {
+    const m = 2 + (k % 4), o = C.generatedTemplate(['holm', 'fallback', 'fixed'][k % 3], m);
+    o.nodes.forEach(n => { n.group = ['', 'A', 'B'][ri2(0, 2)]; });
+    const G = toG(o), mm = G.nodes.length, R = ssCS(mm, ri2(0, 9) / 10), s = ssSetup(G, 'simes-mixture', R);
+    const d = G.nodes.map((_, i) => (i === mm - 1 && mm > 2 && k % 3 === 0 ? 0 : 0.05 + r() * 0.5)), f = G.nodes.map(() => [0.5, 0.25, 2 / 3, 0.4][ri2(0, 3)]);
+    const success = k % 4 === 0 ? null : { idx: [0, 1].slice(0, 1 + (k % 2)), rule: k % 3 === 1 ? 'all' : 'any' };
+    const target = [0.5, 0.8, 0.9, 0.95][k % 4];
+    const spec = { fg: s.fg, alpha: G.alpha, L: s.L, tester: s.tester, d, f, success, target, nSim: 2000 };
+    const res = C.sampleSizeRun(spec);
+    if (!res.reached) return `graph ${k}: not reached`;
+    for (const n of [res.lo, res.n - 1, res.n, res.hi, ri2(res.lo, res.hi), ri2(res.lo, res.hi), ri2(res.lo, res.hi), ri2(res.lo, res.hi)]) {
+      if (n < res.lo || n > res.hi) continue;
+      const c = ssDirect(s, d, f, n, 2000, success, G.alpha);
+      if (c !== res.cum[n - res.lo]) return `graph ${k}, n = ${n}: ${res.cum[n - res.lo]} successes against ${c} in a Power tab pass`;
+    }
+    for (let j = 1; j < res.cum.length; j++) if (res.cum[j] < res.cum[j - 1]) return `graph ${k}: power falls at ${res.lo + j}`;
+    if (!(res.cum[res.n - res.lo] >= res.need && (res.n === res.lo || res.cum[res.n - 1 - res.lo] < res.need))) return `graph ${k}: n ${res.n} is not the smallest`;
+  }
+  return true;
+});
+
 /* ---------- report ---------- */
 Promise.all(results.map(r => r)).then(async () => {
   // resolve promise-returning checks
