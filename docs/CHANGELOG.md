@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.6.1 (2026-12-16)
+
+One wording point from the 1.6.0 review (Niamh's choice, 16 December). No number the app shows has changed.
+
+- Power tab, **Sample size**, and the SAP text's **Sample size** paragraph: with an allocation ratio other than 1, the treatment group now reads "on each treatment arm", for example "134 on control and 268 on each treatment arm". Up to 1.6.0 it read "on treatment", which could be taken as the total over several arms against a shared control. The number was always per arm.
+- User guide: the same words in the Sample Size section.
+- Tests: browser checks 134 and 135 and the engine's SAP check read the new words. Self-tests: 197.
+
 ## 1.6.0 (2026-12-15)
 
 Sample size for a graph (stage 4 plan of 10 December 2026, part B). No test result, weight, level or power the app shows has changed.

@@ -1,6 +1,6 @@
 # Multiplicity Graph Sketchpad User Guide
 
-Niamh Fitzgerald · version 1.6.0
+Niamh Fitzgerald · version 1.6.1
 
 The Sketchpad draws, tests and explains graphical multiple testing procedures (Bretz et al., 2009) in the browser. Nothing you enter leaves your computer. Visits to the live page are counted without cookies (GoatCounter). This guide covers how to use the Sketchpad.
 
@@ -129,7 +129,7 @@ At the foot of the Power tab, just above the R code, is a closed section, **Samp
 6. Enter the **Target power to succeed (%)**, such as 80 or 90.
 7. Press **Find the sample size**. A line shows how far the search has gone. Press **Stop** to end it.
 
-The result gives the number of patients per group (with a ratio other than 1, the number on control and the number on treatment, rounded up), the power to succeed there and with one patient fewer, and a range that allows for simulation error. A table gives each hypothesis's power on its own, and a small chart shows power against the number of patients.
+The result gives the number of patients per group (with a ratio other than 1, the number on control and the number on each treatment arm, rounded up), the power to succeed there and with one patient fewer, and a range that allows for simulation error. A table gives each hypothesis's power on its own, and a small chart shows power against the number of patients.
 
 - **Use in the Power tab** puts each hypothesis's power on its own at that number into the Power tab's boxes. Run simulation then shows each hypothesis's power there, on the same simulated trials.
 - **Check it in R** gives R code that works out the power at that number and with one patient fewer. With the Bonferroni test it also gives gMCP's own search, which needs Java.
