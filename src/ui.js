@@ -1220,9 +1220,11 @@ function openImport() {
 let orderRuns = [];
 let orderSig = '';
 function testSig() { return simSig() + '|' + G.nodes.map(n => n.p || '').join(',') + '|' + JSON.stringify(serializeTest(G.test) || '') + groupSig(); }
-/* the groups, for Simes within groups, the only test that reads them (1.4.34). Up to 1.4.33 a group changed after a
-   closed test or a power run left the old result as if it were for the new groups. */
-function groupSig() { return testType() === 'simes-groups' ? '|' + JSON.stringify(G.nodes.map(n => n.group || '')) : ''; }
+/* the groups, for the two tests that read them: Simes within groups (1.4.34) and, from 1.7.0, Simes within groups,
+   Bonferroni between. Up to 1.4.33 a group changed after a closed test or a power run left the old result as if it
+   were for the new groups. */
+function groupTest(t = testType()) { return t === 'simes-groups' || t === 'simes-mixture'; }
+function groupSig() { return groupTest() ? '|' + JSON.stringify(G.nodes.map(n => n.group || '')) : ''; }
 function testType() { return (G.test || defaultTest()).type; }
 function isBonf() { return testType() === 'bonferroni'; }
 function testCorrAt(i, j) { const a = G.nodes[i].id, b = G.nodes[j].id; const v = G.test.corr[a < b ? a + '|' + b : b + '|' + a]; return v == null ? null : v; }
@@ -1534,7 +1536,7 @@ function closedWarnings() {
     const fmtR = v => String(v).replace('-', '−');
     const allSame = !SIM.useMatrix && neg.length > 1 && neg.every(x => x.where === 'Power tab');
     const what = allSame ? `The Power tab correlation is ${fmtR(neg[0].v)} for every pair.` : `Negative correlation entered: ${neg.slice(0, 3).map(x => `${esc(x.a)} and ${esc(x.b)}, ${fmtR(x.v)} (${x.where})`).join('; ')}${neg.length > 3 ? `; and ${neg.length - 3} more` : ''}.`;
-    if (two) out.push(`${what} With two-sided p-values and three or more hypotheses${testType() === 'simes-groups' ? ' in a group' : ''}, control under negative correlation is not proved in general. No excess has been found for normal statistics.`);
+    if (two) out.push(`${what} With two-sided p-values and three or more hypotheses${groupTest() ? ' in a group' : ''}, control under negative correlation is not proved in general. No excess has been found for normal statistics.`);
     else out.push(`${what} The weighted Simes test needs non-negative correlations between the test statistics. With negative correlations it can exceed &alpha; (Samuel-Cahn, 1996; Block, Savits and Wang, 2008, Example 1). Check the values, or use the Bonferroni or parametric test.`);
   }
   return out.map(t => `<p class="warn-line" data-warn="closed"><span class="ic" aria-hidden="true">!</span><span><b>Warning:</b> ${t}</span></p>`).join('');
@@ -1555,6 +1557,7 @@ function testTypeSection() {
   if (type === 'bonferroni') body += '<p class="small muted">Weighted Bonferroni tests: the graph can be run step by step (the shortcut of Bretz et al., 2009). No assumption is made about the correlation between the tests. The p-values only need to be valid (one-sided or two-sided).</p>';
   else if (type === 'simes') body += '<p class="small muted">Weighted Simes test for every intersection (Bretz et al., 2011, section 3.3). It is never less powerful than Bonferroni, and it is guaranteed to control the error rate when the test statistics are positively regression dependent (PRDS), for example one-sided tests with multivariate normal statistics and non-negative correlations (Bretz et al., 2011, section 3.3; Benjamini and Heller, 2007). Under negative dependence it can exceed the level (Samuel-Cahn, 1996; Block, Savits and Wang, 2008, Example 1; Brannath et al., 2009). A weaker form of positive dependence is not always enough: Gou and Tamhane (2018, p. 361) give a positively quadrant dependent example in which the Simes test rejects with probability 0.07375 at α = 0.05. It runs as a closed test, since the closed Simes test is not consonant for more than two hypotheses (Hommel et al., 2007). So there is no step-by-step view. On an equal-weight Holm graph the closed Simes test is Hommel\'s procedure (Hommel, 1988; Bretz et al., 2011, p. 906). Hochberg\'s step-up procedure is not built in. It equals Hommel\'s for two hypotheses and never rejects more (Hochberg, 1988; Dmitrienko, Tamhane and Bretz, 2009, p. 67).</p>';
   else if (type === 'simes-groups') body += `<p class="small muted">Weighted Simes test when every hypothesis of an intersection belongs to the same group, plain weighted Bonferroni otherwise (gMCP's <code>simes.on.subsets.test</code>). This is weaker than Simes within each group with Bonferroni between groups (Bretz et al., 2011, eq. 8), which graphicalMCP uses. The Simes condition then only has to hold within a group. ${groups.length ? `Groups: ${groups.map(esc).join(', ')}.` : 'No groups are set: give each hypothesis a group in its panel.'}</p>`;
+  else if (type === 'simes-mixture') body += `<p class="small muted">Weighted Simes test within each group of an intersection, with the groups combined by Bonferroni (Bretz et al., 2011, eq. 8, p. 907). The adjusted p-values follow Lu (2016, eqs. 2 and 3). The Simes condition only has to hold within each group. A hypothesis with no group is tested by Bonferroni. This test never rejects less than Simes within groups, and never more than the weighted Simes test. graphicalMCP runs it with <code>test_groups</code>; gMCP has no such test (Lu, 2016, p. 4041). ${groups.length ? `Groups: ${groups.map(esc).join(', ')}.` : 'No groups are set: give each hypothesis a group in its panel.'}</p>`;
   else {
     const prob = corrProblem();
     body += `<p class="small muted">Weighted parametric test (Xi et al., 2017, section 4.3, eq. 6). Within each block of hypotheses with known correlations, the test uses the multivariate normal distribution of the one-sided test statistics, with a separate constant for each block. Blocks are combined by Bonferroni. On an equally weighted Holm graph whose hypotheses form one block, this is the step-down Dunnett test (Koenig et al., 2025, p. 4). gMCP uses one common constant for all blocks instead (Bretz et al., 2011, eq. 3), so its results can differ slightly. It assumes that Φ⁻¹(1 − p) is multivariate normal under the null with the correlations entered here, so the p-values must be one-sided. Leave a pair blank when its correlation is unknown; known pairs must form complete blocks.</p>
@@ -1944,10 +1947,12 @@ function simCorrProblem() {
   const bad = corrConflict(ids.map((_, i) => i), (i, j) => Math.min(val(i, j), 0.999999));
   return bad ? corrConflictText(bad.map(i => G.nodes[i].label), bad.length === m) : '';
 }
-/* Negative correlations that matter for a Simes test: from the Power tab and from the Test tab matrix. For Simes within groups, only pairs in the same group. */
+/* Negative correlations that matter for a Simes test: from the Power tab and from the Test tab matrix. For Simes within groups,
+   and from 1.7.0 for Simes within groups, Bonferroni between, only pairs in the same group: both use the Simes test only
+   within a group (Bretz et al., 2011, p. 907, needs positive regression dependence only within each set). */
 function simesNegatives() {
   const t = testType();
-  if (t !== 'simes' && t !== 'simes-groups') return [];
+  if (t !== 'simes' && !groupTest(t)) return [];
   const out = [], seen = new Set();
   const counts = (a, b) => t === 'simes' || (a.group && a.group === b.group);
   G.nodes.forEach((a, i) => G.nodes.forEach((b, j) => {
@@ -2077,7 +2082,7 @@ function powerRCode() {
     const base = exportGMCP(G).split('\ngraph\n')[0];
     const mean = G.nodes.map(n => fmtNum(qnorm(1 - G.alpha) + qnorm(Number(simPower(n.id)) / 100), 6)).join(', ');
     /* 1.4.10: say so when the Power tab is simulating a closed test, since these are Bonferroni numbers */
-    const closedNote = isBonf() ? '' : `# The Power tab is using the ${{ simes: 'weighted Simes', 'simes-groups': 'Simes within groups', parametric: 'parametric' }[testType()]} closed test, so its numbers can be higher than these.\n`;
+    const closedNote = isBonf() ? '' : `# The Power tab is using the ${{ simes: 'weighted Simes', 'simes-groups': 'Simes within groups', 'simes-mixture': 'Simes within groups, Bonferroni between', parametric: 'parametric' }[testType()]} closed test, so its numbers can be higher than these.\n`;
     const gSucc = sFn ? `\n# Success as defined in the Power tab: ${sName}. Each function in f gets one simulated\n# trial's results (1 for a rejected hypothesis, in the order of the graph).\n` : '';
     return `${base}\n\n# Bonferroni power with gMCP's calcPower(): z ~ N(mean, corr.sim) and p = 1 - pnorm(z), one-sided.\n# mean = qnorm(1 - alpha) + qnorm(power) gives each hypothesis its marginal power at level alpha.\n# gMCP rejects when p < level (strict); the Sketchpad uses p <= level. The closed tests of the Sketchpad\n# (Simes, parametric) have no calcPower() equivalent for an entangled graph.\n${closedNote}${gSucc}set.seed(2009)\ncalcPower(weights = getWeights(graph), alpha = ${fmtNum(G.alpha, 12)} * graph@weights, G = getMatrices(graph),\n  mean = c(${mean}),\n  corr.sim = matrix(c(\n${rows}\n  ), nrow = ${m}, byrow = TRUE),\n  n.sim = 1e5${sFn ? `,\n  f = ${sFn}` : ''})\n`;
   }
@@ -2341,7 +2346,7 @@ alpha <- ${a}
   const calls = `power_at(${r.n})\n${r.prev ? `power_at(${r.prev.n})\n` : ''}`;
   if (isEntangled(G)) {
     const base = exportGMCP(G).split('\ngraph\n')[0];
-    return `${base}\n\n${head}# gMCP's calcPower() (graphicalMCP has no entangled graph), Bonferroni: p = 1 - pnorm(z), one-sided;\n# gMCP rejects when p < level (strict), the Sketchpad when p <= level.\n${isBonf() ? '' : `# The Sketchpad used the ${TEST_TYPES[testType()].toLowerCase()} closed test, so its numbers can be higher than these.\n`}power_at <- function(n) {\n  set.seed(2009)\n  calcPower(weights = getWeights(graph), alpha = alpha * graph@weights, G = getMatrices(graph),\n    mean = d * sqrt(n * f),\n    corr.sim = ${corr.replace(/\n/g, '\n    ')},\n    n.sim = 1e5${sFn ? `,\n    f = ${sFn}` : ''})\n}\n${calls}`;
+    return `${base}\n\n${head}# gMCP's calcPower() (graphicalMCP has no entangled graph), Bonferroni: p = 1 - pnorm(z), one-sided;\n# gMCP rejects when p < level (strict), the Sketchpad when p <= level.\n${isBonf() ? '' : `# The Sketchpad used the ${testType() === 'simes-mixture' ? TEST_TYPES[testType()] : TEST_TYPES[testType()].toLowerCase()} closed test, so its numbers can be higher than these.\n`}power_at <- function(n) {\n  set.seed(2009)\n  calcPower(weights = getWeights(graph), alpha = alpha * graph@weights, G = getMatrices(graph),\n    mean = d * sqrt(n * f),\n    corr.sim = ${corr.replace(/\n/g, '\n    ')},\n    n.sim = 1e5${sFn ? `,\n    f = ${sFn}` : ''})\n}\n${calls}`;
   }
   const base = exportGraphicalMCP(G).split('\ngraph\n')[0];
   const x = graphicalMCPTest(G);
@@ -2812,7 +2817,7 @@ function stepFrames(panels) {
     /* A closed test has no rejection sequence: one overlay for the initial graph and one for the result. */
     const rej = G.nodes.filter(n => T.rejected.has(n.id)), not = G.nodes.filter(n => !T.rejected.has(n.id));
     rej.forEach((n, k) => { rejected.set(n.id, k + 1); const r = T.rejected.get(n.id); if (r && r.wvec) rejVec.set(n.id, r.wvec); });
-    states[0].caption = `Initial graph (weights). Tested as a closed test with ${TEST_TYPES[testType()]} tests for every intersection hypothesis.`;
+    states[0].caption = `Initial graph (weights). Tested as a closed test with ${testType() === 'simes-mixture' ? 'weighted Simes tests within groups, combined by Bonferroni,' : TEST_TYPES[testType()] + ' tests'} for every intersection hypothesis.`;
     push(st, rejected, `${TEST_TYPES[testType()]} closed test at α = ${fmtNum(G.alpha)}: rejected ${rej.length ? joinWords(rej.map(n => n.label)) : 'nothing'}${not.length ? `; not rejected ${joinWords(not.map(n => n.label))}` : ''}.`);
     return states.map(({ st: s, rejected: rj, caption }) => {
       const vm = s.ent ? entVM(s, rj) : {
@@ -2839,7 +2844,7 @@ function stepFrames(panels) {
     /* A closed test that has not been run (Design mode, or Test mode before Run test): no frames follow the Bonferroni graph,
        since the result is the closed test's (1.4.24). Run test adds the frame with the result (the branch above). */
     /* What if explores the Bonferroni graph, so its first frame keeps that caption */
-    if (!(mode === 'test' && manual)) states[0].caption = `Initial graph (weights). Tested as a closed test with ${TEST_TYPES[testType()]} tests for every intersection hypothesis.`;
+    if (!(mode === 'test' && manual)) states[0].caption = `Initial graph (weights). Tested as a closed test with ${testType() === 'simes-mixture' ? 'weighted Simes tests within groups, combined by Bonferroni,' : TEST_TYPES[testType()] + ' tests'} for every intersection hypothesis.`;
   } else {
     let k = 0;
     for (;;) {
@@ -3134,10 +3139,10 @@ async function showExport(kind) {
     out.innerHTML = codeBlock('TikZ', (steps ? stepsDesc + ' One scope per panel. ' : sbs ? sbsDesc + ' One scope per panel. ' : stepsWanted ? stepsMissingText() + ' So this is the graph on its own. ' : '') + 'Same positions and curvature as the canvas (1 cm = 60 px). Paste into a LaTeX or beamer document.' + (!sbs && vm.all ? ' All view: one line style per component and a key below the picture.' : ''), exportPayload, steps ? '-all-steps.tex' : sbs ? '-components.tex' : '.tex', 'text/x-tex');
   } else if (kind === 'graphicalmcp') {
     exportPayload = exportGraphicalMCP(G);
-    out.innerHTML = codeBlock('R code for graphicalMCP', isEntangled(G) ? 'graphicalMCP has no entangled graph object. The code builds each component and gives the intersection weights of the whole procedure, with a Bonferroni closed test by hand when every hypothesis has a p-value.' : 'Initial graph, plus the test call when every hypothesis has a p-value. For the parametric test, each block of known correlations becomes a test group. For Simes within groups, read the note in the code, since graphicalMCP\'s grouped Simes test is stronger than the Sketchpad\'s.', exportPayload, '.R', 'text/plain');
+    out.innerHTML = codeBlock('R code for graphicalMCP', !isEntangled(G) && testType() === 'simes-mixture' ? 'Initial graph, plus the test call when every hypothesis has a p-value. The call uses test_groups, which is graphicalMCP\'s own Simes within groups, Bonferroni between test, so its results match the Sketchpad\'s.' : isEntangled(G) ? 'graphicalMCP has no entangled graph object. The code builds each component and gives the intersection weights of the whole procedure, with a Bonferroni closed test by hand when every hypothesis has a p-value.' : 'Initial graph, plus the test call when every hypothesis has a p-value. For the parametric test, each block of known correlations becomes a test group. For Simes within groups, read the note in the code: graphicalMCP\'s grouped Simes test is the Sketchpad\'s Simes within groups, Bonferroni between, which can reject more.', exportPayload, '.R', 'text/plain');
   } else if (kind === 'gmcp') {
     exportPayload = exportGMCP(G);
-    out.innerHTML = codeBlock('R code for gMCP', isEntangled(G) ? 'Builds each component with matrix2graph() and joins them as an entangledMCP object. gMCP tests an entangled graph with Bonferroni only, so the code also prints the intersection weights to check a closed test by hand.' : 'Builds the graph with matrix2graph(), and tests it when every hypothesis has a p-value.', exportPayload, '-gMCP.R', 'text/plain');
+    out.innerHTML = codeBlock('R code for gMCP', isEntangled(G) ? 'Builds each component with matrix2graph() and joins them as an entangledMCP object. gMCP tests an entangled graph with Bonferroni only, so the code also prints the intersection weights to check a closed test by hand.' : testType() === 'simes-mixture' ? 'Builds the graph with matrix2graph(). gMCP has no Simes within groups, Bonferroni between test, so there is no test call: use the graphicalMCP code for the test.' : 'Builds the graph with matrix2graph(), and tests it when every hypothesis has a p-value.', exportPayload, '-gMCP.R', 'text/plain');
   } else if (kind === 'json') {
     exportPayload = JSON.stringify(G.opt && G.opt.share ? serializeGraph(G) : stripOptimisation(serializeGraph(G)), null, 2);
     out.innerHTML = optShareSwitch('the file') + codeBlock('Graph file (JSON)', 'Keeps labels, exact weights, positions, curvature, p-values, &alpha; and the Test tab&rsquo;s interval inputs. Open it again with "Open a saved graph".', exportPayload, '.json', 'application/json');
@@ -4106,7 +4111,7 @@ $('tab-graph').addEventListener('change', e => {
     if (testWaits(t, n.group || '')) return;
     /* for Simes within groups a finished test starts again, as after a p-value (1.4.34); What if explores the Bonferroni
        graph, which reads no groups, so it is kept */
-    checkpoint(); n.group = t.value.trim(); if (testType() === 'simes-groups' && !manual) resetTest(); whenReleased(renderAll); scheduleHash();
+    checkpoint(); n.group = t.value.trim(); if (groupTest() && !manual) resetTest(); whenReleased(renderAll); scheduleHash();
   } else if (t.id === 'node-p' && n) {
     if (testWaits(t, n.p || '')) return;
     n.p = t.value.trim();
@@ -4740,7 +4745,7 @@ $('selftestBtn').addEventListener('click', () => { closeMenu(); showSelfTest(); 
 const REFERENCES = [
   ['Bretz2009', 'Bretz F, Maurer W, Brannath W, Posch M (2009). A graphical approach to sequentially rejective multiple test procedures. Statistics in Medicine 28(4):586–604. doi:10.1002/sim.3495', 'The graphical approach: weights, transition matrix, the update algorithm and adjusted p-values. Everything in Design and the Bonferroni test. Section 3.2 (pp. 595–596): the simultaneous confidence bounds in the Test tab.'],
   ['MaurerBretzPosch2022', 'Maurer W, Bretz F, Posch M (2022). Rationale for the update algorithm of the graphical approach to sequentially rejective multiple test procedures. Pharmaceutical Statistics 21(4):757–763. doi:10.1002/pst.2227', 'Why the update rule (Algorithm 1 of Bretz et al., 2009) takes the form it does; the weights as absorption probabilities of a Markov chain (section 4.3).'],
-  ['Bretz2011', 'Bretz F, Posch M, Glimm E, Klinglmüller F, Maurer W, Rohmeyer K (2011). Graphical approaches for multiple comparison procedures using weighted Bonferroni, Simes, or parametric tests. Biometrical Journal 53(6):894–913. doi:10.1002/bimj.201000239', 'Graph as the weighting strategy of a closed test; weighted Simes and parametric intersection tests; the free combination condition (p. 895). Its Bonferroni mixture of Simes tests (eq. 8) is what graphicalMCP uses. The Simes within groups option here follows gMCP instead.'],
+  ['Bretz2011', 'Bretz F, Posch M, Glimm E, Klinglmüller F, Maurer W, Rohmeyer K (2011). Graphical approaches for multiple comparison procedures using weighted Bonferroni, Simes, or parametric tests. Biometrical Journal 53(6):894–913. doi:10.1002/bimj.201000239', 'Graph as the weighting strategy of a closed test; weighted Simes and parametric intersection tests; the free combination condition (p. 895). Its Bonferroni mixture of Simes tests (eq. 8, p. 907) is the Simes within groups, Bonferroni between option here, and what graphicalMCP uses. The Simes within groups option follows gMCP instead.'],
   ['Bretz2013', 'Bretz F, Posch M, Glimm E, Klinglmueller F, Maurer W, Rohmeyer K (2013). Author\'s reply. Biometrical Journal 55(2):266. doi:10.1002/bimj.201200256', 'Why the parametric test needs one-sided p-values: two-sided tests cannot be built from one-sided ones by halving the level.'],
   ['Westfall2013', 'Westfall PH, Bretz F, Tobias RD (2013). Directional error rates of closed testing procedures. Statistics in Biopharmaceutical Research 5(4):345–355. doi:10.1080/19466315.2013.818575', 'A rejection of a two-sided null hypothesis does not by itself give the direction of the effect: claiming it also needs control of sign errors, which closed tests do not always give (p. 346). Behind the Test tab warning on two-sided p-values with the Bonferroni step-through.'],
   ['Xi2017', 'Xi D, Glimm E, Maurer W, Bretz F (2017). A unified framework for weighted parametric multiple test procedures. Biometrical Journal 59(5):918–931. doi:10.1002/bimj.201600233', 'The parametric test used here: adjusted p-values within blocks of known correlation, Bonferroni between blocks.'],
@@ -4818,7 +4823,7 @@ const REFERENCES = [
   ['Cavender2027', 'Cavender MA, Jastreboff AM, Cheng AYY, et al. (2027). Design and baseline characteristics of the CagriSema cardiovascular outcomes trial (REDEFINE 3). American Heart Journal 304:107626. doi:10.1016/j.ahj.2026.107626', 'Fig. 2 (p. 5): the noninferiority at two margins, then superiority on six endpoints template.'],
   ['Maher2026', 'Maher TM, Martinez F, Kreuter M, et al. (2026). Protocol and rationale for a randomised, double-blind, placebo-controlled phase 3 trial of admilparant (BMS-986278), an oral lysophosphatidic acid receptor 1 antagonist, in patients with idiopathic pulmonary fibrosis: ALOFT-IPF. BMJ Open Respiratory Research 13:e004324. doi:10.1136/bmjresp-2026-004324', 'Online supplemental figure 1b: the two doses, a primary and two key secondary endpoints template.'],
   ['Klinglmueller2014', 'Klinglmueller F, Posch M, Koenig F (2014). Adaptive graph-based multiple testing procedures. Pharmaceutical Statistics 13(6):345–356. doi:10.1002/pst.1640', 'Graphical procedures in adaptive designs with an interim analysis (not covered here).'],
-  ['Lu2016', 'Lu K (2016). Graphical approaches using a Bonferroni mixture of weighted Simes tests. Statistics in Medicine 35(22):4041–4055.', 'Adjusted p-values for the Bonferroni mixture of Simes tests (Bretz et al., 2011, eq. 8).'],
+  ['Lu2016', 'Lu K (2016). Graphical approaches using a Bonferroni mixture of weighted Simes tests. Statistics in Medicine 35(22):4041–4055. doi:10.1002/sim.6985', 'Adjusted p-values for the Bonferroni mixture of Simes tests (Bretz et al., 2011, eq. 8): eqs. 2 and 3 (p. 4042), used by the Simes within groups, Bonferroni between option. Its worked example (p. 4042) is a self-test. It notes that gMCP lacks this test (p. 4041).'],
   ['FDA2022', 'US Food and Drug Administration (2022). Multiple Endpoints in Clinical Trials: Guidance for Industry. October 2022.', 'Regulatory context; graphical approaches in the Appendix, section 8.'],
   ['EMA2002', 'European Medicines Agency, CPMP (2002). Points to consider on multiplicity issues in clinical trials. CPMP/EWP/908/99.', 'Regulatory context: strong control, prespecification in the protocol or analysis plan.'],
   ['EMA2017', 'European Medicines Agency, CHMP (2017). Guideline on multiplicity issues in clinical trials (draft). EMA/CHMP/44762/2017.', 'Draft to replace the 2002 Points to Consider. Hierarchical testing in sections 5.1 and 6.2. The procedure must be in the protocol. It does not name graphical approaches.'],

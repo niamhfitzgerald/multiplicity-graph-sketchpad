@@ -1,6 +1,6 @@
 'use strict';
 /* Version shown in About, the footer and the exports. Bump on every published change. */
-const APP_VERSION = '1.6.1';
+const APP_VERSION = '1.7.0';
 const APP_DATE = '2026-12-16';
 /* Public home of the source; shown in About when set. Repository name: multiplicity-graph-sketchpad. */
 const REPO_URL = 'https://github.com/niamhfitzgerald/multiplicity-graph-sketchpad';
@@ -1659,6 +1659,7 @@ function exportGMCPEntangled(G) {
   s += `\n# Intersection weights of the whole procedure (Algorithm 2, p. 1745); the Sketchpad's table is below for comparison\ngenerateWeights(graph)\n${entWeightTableR(G)}max(abs(generateWeights(graph) - sketchpad_weights))\n`;
   if (pv) {
     if (t.type === 'bonferroni') s += `\n# NOTE: for an entangled graph gMCP rejects when p < level (strict), the Sketchpad when p <= level; they differ\n# only if a p-value equals its level exactly. gMCP gives no adjusted p-values for entangled graphs${t.upscale ? ',\n# and ignores upscale = TRUE for them' : ''}.\ngMCP(graph, pvalues = ${pv}, alpha = ${fmtNum(G.alpha, 12)})\n`;
+    else if (t.type === 'simes-mixture') s += `\n# No test call: gMCP 0.8-17 has no Simes within groups, Bonferroni between test (Lu 2016, p. 4041), and it\n# tests an entangled graph with Bonferroni only. The Sketchpad runs the closed test on the intersection weights\n# above (Maurer and Bretz, 2013, p. 1745); check it by hand with sketchpad_weights, or test the Bonferroni\n# version with gMCP(graph, pvalues = ${pv}, alpha = ${fmtNum(G.alpha, 12)}).\n`;
     else if (t.type === 'simes' || t.type === 'simes-groups') s += `\n# No test call: gMCP 0.8-17 stops with "Simes test is not yet supported for entangled graphs". The Sketchpad\n# runs the closed test on the intersection weights above (Maurer and Bretz, 2013, p. 1745); check it by hand\n# with sketchpad_weights, or test the Bonferroni version with gMCP(graph, pvalues = ${pv}, alpha = ${fmtNum(G.alpha, 12)}).\n`;
     else s += `\n# No test call: gMCP's parametric test does not support entangled graphs ("parametric case does not support\n# multiple graphs yet"). Check the closed test by hand with sketchpad_weights, or test the Bonferroni version\n# with gMCP(graph, pvalues = ${pv}, alpha = ${fmtNum(G.alpha, 12)}).\n`;
   }
@@ -1680,7 +1681,7 @@ function exportGraphicalMCPEntangled(G) {
   if (pv && m <= 8) {
     s += `\np <- ${pv}\nalpha <- ${fmtNum(G.alpha, 12)}\nin_set <- sketchpad_weights[, 1:m] == 1\nw <- sketchpad_weights[, m + (1:m)]\n`;
     s += `# Bonferroni closed test: an intersection is rejected when some member has p <= weight * alpha; H_i is rejected\n# when every intersection containing it is rejected. This equals the step-by-step procedure (Maurer and Bretz,\n# 2013, p. 1745).\nrej_int <- apply(in_set & (matrix(p, nrow(w), m, byrow = TRUE) <= w * alpha), 1, any)\nrejected <- sapply(1:m, function(i) all(rej_int[in_set[, i]]))\nnames(rejected) <- hyp_names\nrejected\n`;
-    if (t.type !== 'bonferroni') s += `# The Sketchpad's test type here is ${t.type === 'parametric' ? 'parametric' : 'Simes'}: replace the Bonferroni test of each intersection with that test on the same weights.\n`;
+    if (t.type !== 'bonferroni') s += `# The Sketchpad's test type here is ${t.type === 'parametric' ? 'parametric' : t.type === 'simes-mixture' ? 'Simes within groups, Bonferroni between' : 'Simes'}: replace the Bonferroni test of each intersection with that test on the same weights.\n`;
   } else if (pv) s += `\n# Enter up to 8 hypotheses to get the closed test by hand here.\n`;
   else s += `\n# Enter a p-value for every hypothesis to add the closed test by hand here.\n`;
   return s;
@@ -1694,13 +1695,16 @@ function graphicalMCPTest(G) {
   const out = { type: t.type, pre: '', groups: null, types: null, corr: null, bad: false, post: '' };
   if (t.type === 'bonferroni') return out;
   if (t.type === 'simes') out.types = '"simes"';
-  else if (t.type === 'simes-groups') {
+  else if (t.type === 'simes-groups' || t.type === 'simes-mixture') {
+    /* 1.7.0: "Simes within groups, Bonferroni between" is the test graphicalMCP runs with these arguments (Bretz et al.
+       2011, eq. 8; Lu 2016), so it gets the same call without the NOTE */
     const groups = [...new Set(G.nodes.map(n => n.group).filter(Boolean))];
     const gl = groups.map(g => `c(${G.nodes.map((n, i) => (n.group === g ? i + 1 : null)).filter(Boolean).join(', ')})`);
     const rest = G.nodes.map((n, i) => (n.group ? null : i + 1)).filter(Boolean);
     const types = groups.map(() => '"simes"');
     if (rest.length) { gl.push(`c(${rest.join(', ')})`); types.push('"bonferroni"'); }
-    out.pre = `\n# NOTE: graphicalMCP applies the weighted Simes test within each test group and combines the\n# groups by Bonferroni (Bretz et al. 2011, eq. 8; Lu 2016). The Sketchpad's "Simes within groups"\n# follows gMCP's simes.on.subsets.test instead: Simes only when every hypothesis of an intersection\n# is in one group, plain Bonferroni otherwise. graphicalMCP's test is at least as powerful, so it can\n# reject more than the Sketchpad; the two agree whenever every intersection lies within one group.\n`;
+    if (t.type === 'simes-groups') out.pre = `\n# NOTE: graphicalMCP applies the weighted Simes test within each test group and combines the\n# groups by Bonferroni (Bretz et al. 2011, eq. 8; Lu 2016). The Sketchpad's "Simes within groups"\n# follows gMCP's simes.on.subsets.test instead: Simes only when every hypothesis of an intersection\n# is in one group, plain Bonferroni otherwise. graphicalMCP's test is at least as powerful, so it can\n# reject more than the Sketchpad; the two agree whenever every intersection lies within one group.\n`;
+    else out.pre = `\n# Simes within groups, Bonferroni between (Bretz et al. 2011, eq. 8; Lu 2016): the weighted Simes test\n# within each test group, with the groups combined by Bonferroni. A hypothesis with no group is tested\n# by Bonferroni.\n`;
     out.groups = `list(${gl.join(', ')})`; out.types = `c(${types.join(', ')})`;
   } else {
     /* graphicalMCP wants one parametric test group per block of known correlations, each with its own
@@ -1739,7 +1743,7 @@ function exportGraphicalMCP(G) {
     if (ci && !ci.partial) s += ciGraphicalMCP(G, ci, pv);
     else if (x.type === 'bonferroni') s += `\ngraph_test_shortcut(graph, p = ${pv}, alpha = ${fmtNum(G.alpha, 12)})\n${ci ? CI_PARTIAL_R : ''}`;
     else if (x.type === 'simes') s += `\n${call}, test_types = ${x.types})\n`;
-    else if (x.type === 'simes-groups') s += `${x.pre}${call},\n  test_groups = ${x.groups}, test_types = ${x.types})\n`;
+    else if (x.type === 'simes-groups' || x.type === 'simes-mixture') s += `${x.pre}${call},\n  test_groups = ${x.groups}, test_types = ${x.types})\n`;
     else if (x.bad) s += x.pre;
     else s += `${x.pre}${call},\n  test_groups = ${x.groups},\n  test_types = ${x.types},\n  test_corr = ${x.corr})\n`;
     s += x.post;
@@ -1775,6 +1779,9 @@ function exportGMCP(G) {
     else if (t.type === 'simes-groups') {
       const groups = [...new Set(G.nodes.map(n => n.group).filter(Boolean))];
       s += `\n${GMCP_EXTENDED_NOTE}gMCP.extended(graph, pvalues = ${pv}, alpha = ${fmtNum(G.alpha, 12)}, test = simes.on.subsets.test,\n  subsets = list(${groups.map(g => `c(${G.nodes.map((n, i) => (n.group === g ? i + 1 : null)).filter(Boolean).join(', ')})`).join(', ')})${t.upscale ? ', upscale = TRUE' : ''})\n`;
+    } else if (t.type === 'simes-mixture') {
+      /* 1.7.0 (Niamh's choice, 16 December): gMCP 0.8-17 has no such test (Lu, 2016, p. 4041), so no test call */
+      s += `\n# No test call: gMCP 0.8-17 has no test for "Simes within groups, Bonferroni between" (Bretz et al.\n# 2011, eq. 8; Lu 2016, p. 4041). Its simes.on.subsets.test uses the Simes test only when every hypothesis\n# of an intersection is in one group, so it can reject less. Use the graphicalMCP code, which runs this test\n# with test_groups. The graph above can still be checked here, for example with generateWeights(graph).\n`;
     } else {
       s += `\n# Parametric test. NA marks an unknown correlation.\n# NOTE: gMCP finds one constant for all blocks of known correlation in an intersection (Bretz et al. 2011,\n# eq. 3; w.dunnet in gMCP). The Sketchpad, like graphicalMCP, finds a separate constant for each block\n# (Xi et al. 2017, eq. 6). Results can differ slightly when an intersection has two or more blocks with weight.\ncorrelation <- matrix(c(\n${corrRowsR(G).map(r => '  ' + r.join(', ')).join(',\n')}\n), nrow = ${m}, byrow = TRUE)\ngMCP(graph, pvalues = ${pv}, alpha = ${fmtNum(G.alpha, 12)}, test = "parametric", correlation = correlation, upscale = ${t.upscale ? 'TRUE' : 'FALSE'})\n`;
     }
@@ -3964,6 +3971,7 @@ function runAllSelfTests() {
       ['bonferroni', ord, '(Bretz et al., 2009).', ['bretz2009']],
       ['simes', ord, '(Bretz et al., 2009, 2011).', ['bretz2009', 'bretz2011']],
       ['simes-groups', ord, '(Bretz et al., 2009, 2011).', ['bretz2009', 'bretz2011']],
+      ['simes-mixture', ord, '(Bretz et al., 2009, 2011).', ['bretz2009', 'bretz2011']],
       ['parametric', ord, '(Bretz et al., 2009, 2011; Xi et al., 2017).', ['bretz2009', 'bretz2011', 'xi2017']],
       ['bonferroni', ent, '(Bretz et al., 2009; Maurer and Bretz, 2013).', ['bretz2009', 'maurerbretz2013a']],
       ['simes', ent, '(Bretz et al., 2009, 2011; Maurer and Bretz, 2013).', ['bretz2009', 'bretz2011', 'maurerbretz2013a']]
@@ -4180,6 +4188,7 @@ function plainGraphText(G, nameOf) {
     });
     if (!closed && graphHasArrows(G)) out.push(REDRAWN_WORDS(' in each graph'));
     if (!closed) out.push('Handing allowance on is what lets a question with a very small p-value be claimed later, even though it started with no share. The order in which successes are found makes no difference to the final answer.');
+    else if (tt === 'simes-mixture') out.push('These shares are not compared with the p-values one question at a time. Instead every combination of questions is checked together. The questions in each group are checked with a Simes test, using that group\'s part of the shares, and the combination is confirmed if any group passes. A Simes test can confirm a group when all of its p-values are fairly small even if none is below its own share. A question is claimed only when every combination that includes it passes the check. This relies on the test results within each group not being negatively related to one another.');
     else if (tt === 'parametric') out.push('These shares are not compared with the p-values one question at a time. Instead every combination of questions is checked together, using how strongly the test results are correlated to make the shares go further, and a question is claimed only when every combination that includes it passes the check. This needs the stated correlations to be right and the p-values to be one-sided.');
     else out.push('These shares are not compared with the p-values one question at a time. Instead every combination of questions is checked together with a Simes test, which can confirm a combination when all of its p-values are fairly small even if none is below its own share, and a question is claimed only when every combination that includes it passes the check. This relies on the test results not being negatively related to one another.');
     return out;
@@ -4200,6 +4209,7 @@ function plainGraphText(G, nameOf) {
   out.push(...passes);
   if (!closed && graphHasArrows(G)) out.push(REDRAWN_WORDS(''));
   if (!closed) out.push('Handing allowance on is what lets a question with a very small p-value be claimed later, even though it started with no share. The order in which successes are found makes no difference to the final answer.');
+  else if (tt === 'simes-mixture') out.push('These shares are not compared with the p-values one question at a time. Instead every combination of questions is checked together. The questions in each group are checked with a Simes test, using that group\'s part of the shares, and the combination is confirmed if any group passes. A Simes test can confirm a group when all of its p-values are fairly small even if none is below its own share. A question is claimed only when every combination that includes it passes the check. This relies on the test results within each group not being negatively related to one another.');
   else if (tt === 'parametric') out.push('These shares are not compared with the p-values one question at a time. Instead every combination of questions is checked together, using how strongly the test results are correlated to make the shares go further, and a question is claimed only when every combination that includes it passes the check. This needs the stated correlations to be right and the p-values to be one-sided.');
   else out.push('These shares are not compared with the p-values one question at a time. Instead every combination of questions is checked together with a Simes test, which can confirm a combination when all of its p-values are fairly small even if none is below its own share, and a question is claimed only when every combination that includes it passes the check. This relies on the test results not being negatively related to one another.');
   return out;
@@ -4359,11 +4369,12 @@ function sapText(G, opts = {}) {
     proc = `${rate}, using the graphical approach of Bretz et al. (2009). The testing strategy is shown in Figure [X]. The procedure is equivalent to a closed testing procedure with weighted Bonferroni tests, and controls the family-wise error rate for any dependence between the test statistics.`;
     cite('bretz2009');
   } else {
-    const what = tt === 'parametric' ? 'weighted parametric tests (Xi et al., 2017)' : tt === 'simes' ? 'weighted Simes tests (Benjamini and Hochberg, 1997)' : 'weighted Simes tests within groups of hypotheses and weighted Bonferroni tests otherwise';
-    proc = `${rate}, using a closed testing procedure (Marcus et al., 1976) with ${what}, with weights defined by the ${ent ? 'entangled graph (Bretz et al., 2009, 2011; Maurer and Bretz, 2013, p. 1746)' : 'graph (Bretz et al., 2009, 2011)'}.${ent ? entIntro : ' The testing strategy is shown in Figure [X].'} ${tt === 'parametric' ? 'The procedure assumes that the test statistics are multivariate normal within blocks of hypotheses with known correlations' : 'The procedure assumes positively dependent test statistics'}; the assumptions and the test of each intersection hypothesis are given under Technical details.`;
+    const what = tt === 'parametric' ? 'weighted parametric tests (Xi et al., 2017)' : tt === 'simes' ? 'weighted Simes tests (Benjamini and Hochberg, 1997)' : tt === 'simes-mixture' ? 'weighted Simes tests within groups of hypotheses, combined between groups by the Bonferroni inequality (Bretz et al., 2011, eq. 8; Lu, 2016)' : 'weighted Simes tests within groups of hypotheses and weighted Bonferroni tests otherwise';
+    proc = `${rate}, using a closed testing procedure (Marcus et al., 1976) with ${what}, with weights defined by the ${ent ? 'entangled graph (Bretz et al., 2009, 2011; Maurer and Bretz, 2013, p. 1746)' : 'graph (Bretz et al., 2009, 2011)'}.${ent ? entIntro : ' The testing strategy is shown in Figure [X].'} ${tt === 'parametric' ? 'The procedure assumes that the test statistics are multivariate normal within blocks of hypotheses with known correlations' : tt === 'simes-mixture' ? 'The procedure assumes positively dependent test statistics within each group' : 'The procedure assumes positively dependent test statistics'}; the assumptions and the test of each intersection hypothesis are given under Technical details.`;
     cite('bretz2009', 'bretz2011', 'marcus1976');
     if (ent) cite('maurerbretz2013a');
     if (tt === 'parametric') cite('xi2017'); else cite('bh1997');
+    if (tt === 'simes-mixture') cite('lu2016');
   }
   add('Error rate and procedure', proc);
 
@@ -4488,7 +4499,11 @@ function sapText(G, opts = {}) {
       const cond = `The weighted Simes test controls its level when the test statistics are positively regression dependent on the subset of true null hypotheses (PRDS; Bretz et al., 2011, section 3.3, citing Kling, 2005). This holds, for example, for one-sided tests whose statistics are multivariate normal with non-negative correlations (Benjamini and Yekutieli, 2001, section 3.1; Benjamini and Heller, 2007). For one-sided tests it may exceed its level under negative correlation (Samuel-Cahn, 1996; Block, Savits and Wang, 2008, Example 1).${two ? ' The p-values here are two-sided, so the condition concerns the absolute values of the test statistics. It holds for two normal statistics with any correlation (Samuel-Cahn, 1996) and for equicorrelated normal statistics (Sarkar, 1998, Proposition 3.2), but is not established for general correlation matrices.' : ''} The assumption is considered to hold here because [justification].`;
       if (two) cite('sarkar1998');
       cite('by2001', 'bheller2007', 'samuelcahn1996', 'block2008');
-      if (tt === 'simes') {
+      if (tt === 'simes-mixture') {
+        /* 1.7.0: Bretz et al. (2011, section 3.3, eq. 8, p. 907) and Lu (2016, section 2, eqs. 1 to 3, p. 4042). Both
+           need the Simes conditions only within each set of the partition. */
+        tech = `Each intersection hypothesis H_J will be tested with a Bonferroni mixture of weighted Simes tests (Bretz et al., 2011, section 3.3, eq. 8; Lu, 2016, section 2), using the weights w_j(J) derived from the graph.${scale} The hypotheses in J are split by group (${groups.length ? 'groups: ' + groups.join('; ') : '[no groups are defined]'}); a hypothesis that belongs to no group forms a group of its own. Write J_h for the hypotheses of J in group h. H_J is rejected if, for some group h and some j in J_h, p_j is at most α times the sum of w_k(J) over the hypotheses k in J_h with p_k ≤ p_j. Each group is thus tested with the weighted Simes test at level α times the sum of its weights, and the groups are combined by the Bonferroni inequality, so ${upscale ? 'with rescaled weights H_J is tested at level α' : 'H_J is tested at level α times the sum of its weights'}. The adjusted p-values are computed as in Lu (2016, eqs. 2 and 3). The test needs no assumption about the dependence between groups. ${cond.replace('when the test statistics are', 'when the test statistics within each group are')}${upNote}`;
+      } else if (tt === 'simes') {
         tech = `Each intersection hypothesis H_J will be tested with the weighted Simes test (Benjamini and Hochberg, 1997; Bretz et al., 2011, section 3.3, eqs. 5 and 6), using the weights w_j(J) derived from the graph.${scale} H_J is rejected if, for some j in J, ${simesRule}; ${upscale ? 'with rescaled weights this test has level α' : 'this test has level α times the sum of the weights'}. ${cond}${upNote}`;
       } else {
         tech = `Each intersection hypothesis H_J will be tested with the weighted Simes test when all of its hypotheses belong to the same group (${groups.length ? 'groups: ' + groups.join('; ') : '[no groups are defined]'}), and with the weighted Bonferroni test otherwise, as in the function simes.on.subsets.test of the gMCP package (Rohmeyer and Klinglmueller, 2024).${scale} The weighted Simes test rejects H_J if, for some j in J, ${simesRule}. This rule is more conservative than the Bonferroni mixture of weighted Simes tests of Bretz et al. (2011, eq. 8) and Lu (2016), which applies the Simes test within each group of an intersection. ${cond.replace('when the test statistics are', 'when the test statistics within each group are')}${upNote}`;
@@ -4543,7 +4558,7 @@ function tableToHTML(t) {
    parametric tests for every intersection hypothesis.
    Subsets are bitmasks over hypothesis indices 0..m-1 (bit i set = H_i in J).
    ===================================================================== */
-const TEST_TYPES = { bonferroni: 'Bonferroni', simes: 'Weighted Simes', 'simes-groups': 'Simes within groups', parametric: 'Parametric (correlated statistics)' };
+const TEST_TYPES = { bonferroni: 'Bonferroni', simes: 'Weighted Simes', 'simes-groups': 'Simes within groups', 'simes-mixture': 'Simes within groups, Bonferroni between', parametric: 'Parametric (correlated statistics)' };
 function popcount(x) { let c = 0; while (x) { x &= x - 1; c++; } return c; }
 
 /* One rejection step on float arrays (same algorithm as rejectNode) */
@@ -4929,6 +4944,18 @@ function paramConstant(block, w, a, level, cholL, rand, cache) {
   if (cache) cache.set(key, out);
   return out;
 }
+/* 1.7.0: the parts of an intersection for "Simes within groups, Bonferroni between" (Bretz et al., 2011, eq. 8, p. 907):
+   positions k in idx, one array per group that has a hypothesis in J. A hypothesis with no group is a part of its own,
+   as eq. 8's partition of I needs (and as graphicalMCP's test_groups, where it is tested by Bonferroni). */
+function groupParts(idx, groups) {
+  const parts = [], used = new Array(idx.length).fill(false);
+  for (const gset of groups || []) {
+    const ks = []; idx.forEach((i, k) => { if (!used[k] && gset.has(i)) { ks.push(k); used[k] = true; } });
+    if (ks.length) parts.push(ks);
+  }
+  idx.forEach((i, k) => { if (!used[k]) parts.push([k]); });
+  return parts;
+}
 /* Adjusted p-value of one intersection hypothesis J (mask) */
 function intersectionAdjP(mask, m, W, p, test, ctx) {
   const idx = []; for (let i = 0; i < m; i++) if (mask & (1 << i)) idx.push(i);
@@ -4948,6 +4975,15 @@ function intersectionAdjP(mask, m, W, p, test, ctx) {
   if (test === 'simes-groups') {
     const inOne = ctx.groups.some(gset => idx.every(i => gset.has(i)));
     return inOne ? simes(idx, w) : bonf(idx, w);
+  }
+  if (test === 'simes-mixture') {
+    /* 1.7.0: Bretz et al. (2011, eq. 8, p. 907), with the p-value of H_J from Lu (2016, eq. 2, p. 4042): the smallest,
+       over the groups h of J, of the weighted Simes p-value of J_h, whose weights are the w_k(J) of J (not rescaled
+       within the group). Each group's test has level alpha times the sum of its weights, so Bonferroni between the
+       groups gives level alpha for H_J. */
+    let best = 1;
+    for (const ks of groupParts(idx, ctx.groups)) best = Math.min(best, simes(ks.map(k => idx[k]), ks.map(k => w[k])));
+    return best;
   }
   if (test === 'parametric') {
     const blocks = corrBlocks(idx, ctx.corrAt);
@@ -5019,6 +5055,7 @@ function closedTestCritical(fg, alpha, test, ctx) {
     if (ctx.upscale && s > 0) w = w.map(x => x / s);
     const wOf = i => w[idx.indexOf(i)];
     let entry = { idx, w, blocks: null };
+    if (test === 'simes-mixture') entry.parts = groupParts(idx, ctx.groups);
     if (test === 'parametric' && s > 0) {
       const blocks = corrBlocks(idx, ctx.corrAt);
       entry.blocks = blocks.map(b => {
@@ -5044,6 +5081,14 @@ function closedTestFast(m, crit, p, alpha, test, ctx, out) {
     let rej = false;
     if (test === 'parametric' && e.blocks) {
       for (const blk of e.blocks) { for (const i of blk.b) { const wi = e.w[e.idx.indexOf(i)]; if (wi > 0 && p[i] <= blk.c * wi * alpha) { rej = true; break; } } if (rej) break; }
+    } else if (test === 'simes-mixture') {
+      /* 1.7.0: eq. 8 of Bretz et al. (2011): the weighted Simes test within each group part, Bonferroni between */
+      for (const ks of e.parts) {
+        const order = ks.slice().sort((a, b) => p[e.idx[a]] - p[e.idx[b]]);
+        let cum = 0;
+        for (const k of order) { cum += e.w[k]; if (cum > 0 && p[e.idx[k]] <= cum * alpha) { rej = true; break; } }
+        if (rej) break;
+      }
     } else if (test === 'simes' || (test === 'simes-groups' && ctx.groups.some(gset => e.idx.every(i => gset.has(i))))) {
       const order = e.idx.map((i, k) => k).sort((a, b) => p[e.idx[a]] - p[e.idx[b]]);
       let cum = 0;
@@ -5574,6 +5619,81 @@ function runLiteratureSelfTests() {
     if (!near(rg.adj, [0.02, 0.02, 0.02, 0.02], 1e-9) || rg.rejected.some(Boolean)) return 'Simes within groups ' + f5(rg.adj) + ' rejected ' + rg.rejected.join();
     if (!near(rs.adj, [0.012, 0.012, 0.012, 0.012], 1e-9)) return 'Simes ' + f5(rs.adj);
     return near(rb.adj, [0.02, 0.02, 0.02, 0.02], 1e-9) || 'Bonferroni ' + f5(rb.adj);
+  });
+  /* 1.7.0: Simes within groups, Bonferroni between (Bretz et al., 2011, eq. 8; Lu, 2016) */
+  check('Bretz et al. (2011), eq. 8, p. 907, and Lu (2016), eqs. 2 and 3, p. 4042 (1.7.0): Simes within groups, Bonferroni between, on simple successive I (Bretz et al., 2011, Example 1 and Table 1, pp. 897-898), alpha 0.025, p = (0.01, 0.005, 0.015, 0.022), groups {H1, H2} and {H3, H4}: the 15 intersection p-values in the order of Table 1 are 0.01, 0.01, 0.01, 0.01, 0.02, 0.01, 0.02, 0.01, 0.01, 0.01, 0.005, 0.005, 0.022, 0.015 and 0.022, and the adjusted p-values 0.02, 0.01, 0.022 and 0.022, as Lu prints', () => {
+    const G = load(templateJSON('successiveI')), p = [0.01, 0.005, 0.015, 0.022];
+    const r = closedAdj(G, p, 0.025, 'simes-mixture', { groups: [[0, 1], [2, 3]] });
+    if (!near(r.adj, [0.02, 0.01, 0.022, 0.022], 1e-9)) return 'adjusted ' + f5(r.adj);
+    const masks = [15, 7, 11, 3, 13, 5, 9, 1, 14, 6, 10, 2, 12, 4, 8], want = [0.01, 0.01, 0.01, 0.01, 0.02, 0.01, 0.02, 0.01, 0.01, 0.01, 0.005, 0.005, 0.022, 0.015, 0.022];
+    const got = masks.map(mk => r.subsets.find(x => x.mask === mk).adjP);
+    return near(got, want, 1e-9) || 'intersections ' + f5(got);
+  });
+  check('Simes within groups, Bonferroni between (1.7.0), on the case that separates it from Simes within groups: simple successive I, p = (0.012, 0.010, 0.001, 0.001), alpha 0.015, groups {H1, H2} and {H3, H4}: adjusted p = 0.012 for all four and all four rejected, as graphicalMCP 0.3.0 gives with test_groups and test_types "simes"; Simes within groups (the gMCP rule) rejects none', () => {
+    const G = load(templateJSON('successiveI')), p = [0.012, 0.010, 0.001, 0.001], groups = [[0, 1], [2, 3]];
+    const r = closedAdj(G, p, 0.015, 'simes-mixture', { groups }), rg = closedAdj(G, p, 0.015, 'simes-groups', { groups });
+    if (!near(r.adj, [0.012, 0.012, 0.012, 0.012], 1e-9) || !r.rejected.every(Boolean)) return 'eq. 8 ' + f5(r.adj) + ' rejected ' + r.rejected.join();
+    return rg.rejected.every(x => !x) || 'Simes within groups rejected ' + rg.rejected.join();
+  });
+  check('Simes within groups, Bonferroni between (1.7.0 review), a case that separates all four tests: Holm for four, alpha 0.025, groups {H1, H2} and {H3, H4}, p = (0.0154, 0.0307, 0.0092, 0.0083): the new test rejects H4 only, adjusted p = (0.0307, 0.0307, 0.0276, 0.0249); weighted Simes rejects H3 and H4, (0.0307, 0.0307, 0.0231, 0.0231); Simes within groups and Bonferroni reject none, 0.0332 each. graphicalMCP 0.3.0 gives the same with test_groups', () => {
+    const G = load(generatedTemplate('holm', 4)), p = [0.0154, 0.0307, 0.0092, 0.0083], groups = [[0, 1], [2, 3]];
+    const x = closedAdj(G, p, 0.025, 'simes-mixture', { groups }), sm = closedAdj(G, p, 0.025, 'simes'), gr = closedAdj(G, p, 0.025, 'simes-groups', { groups }), bo = closedAdj(G, p, 0.025, 'bonferroni');
+    if (!near(x.adj, [0.0307, 0.0307, 0.0276, 0.0249], 1e-12) || x.rejected.join() !== 'false,false,false,true') return 'new test ' + f5(x.adj) + ' ' + x.rejected.join();
+    if (!near(sm.adj, [0.0307, 0.0307, 0.0231, 0.0231], 1e-12) || sm.rejected.join() !== 'false,false,true,true') return 'weighted Simes ' + f5(sm.adj);
+    for (const [name, r] of [['Simes within groups', gr], ['Bonferroni', bo]]) if (!near(r.adj, [0.0332, 0.0332, 0.0332, 0.0332], 1e-12) || r.rejected.some(Boolean)) return name + ' ' + f5(r.adj);
+    return true;
+  });
+  check('Simes within groups, Bonferroni between (1.7.0), on 100 random graphs of 2 to 6 hypotheses with random groups and p-values (seed 20261216): for every intersection, weighted Simes <= this test <= Simes within groups <= Bonferroni; with one group holding every hypothesis it equals the weighted Simes test, and with no groups the closed Bonferroni test', () => {
+    const rnd = mulberry32(20261216);
+    for (let t = 0; t < 100; t++) {
+      const m = 2 + Math.floor(rnd() * 5), wi = Array.from({ length: m }, () => Math.floor(rnd() * 5)), sw = wi.reduce((a, b) => a + b, 0);
+      if (!sw) wi[0] = 1;
+      const o = { format: 'multiplicity-graph', alpha: 0.025, nodes: wi.map((v, i) => ({ id: String(i), label: 'H' + (i + 1), weight: `${v}/${sw || 1}`, x: i * 60, y: 0, p: '' })), edges: [] };
+      for (let i = 0; i < m; i++) {
+        const row = Array.from({ length: m }, (_, j) => (j === i ? 0 : Math.floor(rnd() * 4))), rs = row.reduce((a, b) => a + b, 0);
+        row.forEach((v, j) => { if (v) o.edges.push({ from: String(i), to: String(j), weight: `${v}/${rs}` }); });
+      }
+      const G = load(o), p = Array.from({ length: m }, () => Math.round(rnd() * 500) / 10000);
+      const lab = Array.from({ length: m }, () => Math.floor(rnd() * 4)), groups = [1, 2, 3].map(g => lab.map((l, i) => (l === g ? i : -1)).filter(i => i >= 0)).filter(a => a.length);
+      const x = closedAdj(G, p, 0.025, 'simes-mixture', { groups }), sm = closedAdj(G, p, 0.025, 'simes'), gr = closedAdj(G, p, 0.025, 'simes-groups', { groups }), bo = closedAdj(G, p, 0.025, 'bonferroni');
+      for (let k = 0; k < x.subsets.length; k++) {
+        const a = sm.subsets[k].adjP, b = x.subsets[k].adjP, c = gr.subsets[k].adjP, d = bo.subsets[k].adjP;
+        if (!(a <= b + 1e-12 && b <= c + 1e-12 && c <= d + 1e-12)) return `graph ${t}, intersection ${x.subsets[k].mask}: ${a}, ${b}, ${c}, ${d}`;
+      }
+      const one = closedAdj(G, p, 0.025, 'simes-mixture', { groups: [Array.from({ length: m }, (_, i) => i)] }), none = closedAdj(G, p, 0.025, 'simes-mixture', { groups: [] });
+      if (!near(one.adj, sm.adj, 1e-12)) return `graph ${t}: one group ${f5(one.adj)} versus Simes ${f5(sm.adj)}`;
+      if (!near(none.adj, bo.adj, 1e-12)) return `graph ${t}: no groups ${f5(none.adj)} versus Bonferroni ${f5(bo.adj)}`;
+    }
+    return true;
+  });
+  check('Simes within groups, Bonferroni between (1.7.0), the exports, on simple successive I with H1 and H2 in group A, H3 in group B and H4 in no group, p = (0.01, 0.005, 0.015, 0.022): the graphicalMCP code calls graph_test_closure() with test_groups list(c(1, 2), c(3), c(4)) and test_types "simes", "simes", "bonferroni", with a comment and without the Simes within groups NOTE; the gMCP code has no test call and points to the graphicalMCP code; the SAP text describes eq. 8 and cites Lu (2016); a saved file and a share link keep the test; Simes within groups keeps its NOTE and its gMCP call; for an entangled graph the gMCP code has no test call and the graphicalMCP code names the test', () => {
+    const G = load(templateJSON('successiveI'));
+    G.nodes.forEach((n, i) => { n.group = ['A', 'A', 'B', ''][i]; n.p = ['0.01', '0.005', '0.015', '0.022'][i]; });
+    G.test = { type: 'simes-mixture', upscale: false, corr: {} };
+    const pv = pVector(G), r = exportGraphicalMCP(G), gm = exportGMCP(G);
+    const call = `graph_test_closure(graph, p = ${pv}, alpha = 0.025,\n  test_groups = list(c(1, 2), c(3), c(4)), test_types = c("simes", "simes", "bonferroni"))\n`;
+    if (!r.includes('# Simes within groups, Bonferroni between (Bretz et al. 2011, eq. 8; Lu 2016): the weighted Simes test\n' + '# within each test group, with the groups combined by Bonferroni. A hypothesis with no group is tested\n# by Bonferroni.\n' + call)) return 'graphicalMCP:\n' + r;
+    if (r.includes('# NOTE: graphicalMCP applies')) return 'graphicalMCP code has the Simes within groups NOTE';
+    if (!gm.includes('# No test call: gMCP 0.8-17 has no test for "Simes within groups, Bonferroni between"') || /gMCP\.extended\(|gMCP\(graph, pvalues/.test(gm)) return 'gMCP:\n' + gm;
+    const sap = sapText(G), para = sap.paragraphs.join('\n');
+    for (const w of ['with weighted Simes tests within groups of hypotheses, combined between groups by the Bonferroni inequality (Bretz et al., 2011, eq. 8; Lu, 2016)', 'The procedure assumes positively dependent test statistics within each group;', 'a Bonferroni mixture of weighted Simes tests (Bretz et al., 2011, section 3.3, eq. 8; Lu, 2016, section 2)', '(groups: A; B); a hypothesis that belongs to no group forms a group of its own.', 'H_J is tested at level α times the sum of its weights.', 'The adjusted p-values are computed as in Lu (2016, eqs. 2 and 3). The test needs no assumption about the dependence between groups.', 'when the test statistics within each group are positively regression dependent'])
+      if (!para.includes(w)) return 'SAP text lacks: ' + w;
+    if (!sap.refs.includes(SAP_REF.lu2016) || !sap.refs.includes(SAP_REF.bretz2011)) return 'SAP references: ' + sap.refs.join(' | ');
+    if (/simes\.on\.subsets\.test|more conservative than the Bonferroni mixture/.test(para)) return 'SAP text describes the gMCP rule';
+    if (!plainGraphText(G, id => id).some(x => x.includes('The questions in each group are checked with a Simes test') && x.includes('within each group not being negatively related'))) return 'plain-language text: ' + plainGraphText(G, id => id).join(' | ');
+    const G0 = load(templateJSON('successiveI')); G0.nodes.forEach(n => { n.group = ''; }); G0.test = { type: 'simes-mixture', upscale: true, corr: {} };
+    const p0 = sapText(G0).paragraphs.join('\n');
+    if (!p0.includes('[no groups are defined]') || !p0.includes('with rescaled weights H_J is tested at level α')) return 'SAP text with no groups and upscale';
+    if (deserializeGraph(JSON.parse(JSON.stringify(serializeGraph(G))), false, 1).G.test.type !== 'simes-mixture') return 'a saved file loses the test';
+    if (deserializeGraph(decodeShare(encodeShare(G)), false, 1).G.test.type !== 'simes-mixture') return 'a share link loses the test';
+    G.test.type = 'simes-groups';
+    if (!exportGraphicalMCP(G).includes('# NOTE: graphicalMCP applies the weighted Simes test within each test group') || !exportGMCP(G).includes('test = simes.on.subsets.test,')) return 'Simes within groups exports changed';
+    const E = deserializeGraph(entangledTemplateJSON('maurerFig2'), false, 1).G;
+    E.nodes.forEach((n, i) => { n.p = String(0.001 * (i + 1)); });
+    E.test = { type: 'simes-mixture', upscale: false, corr: {} };
+    if (!exportGMCP(E).includes('# No test call: gMCP 0.8-17 has no Simes within groups, Bonferroni between test (Lu 2016, p. 4041), and it\n# tests an entangled graph with Bonferroni only.')) return 'entangled gMCP:\n' + exportGMCP(E);
+    if (!exportGraphicalMCP(E).includes("# The Sketchpad's test type here is Simes within groups, Bonferroni between: replace")) return 'entangled graphicalMCP:\n' + exportGraphicalMCP(E);
+    return true;
   });
   check('Kundu et al. (2026) chapter 7, Tables 2 and 3, pp. 245-246: Holm(3), alpha 0.025, p = (0.0019, 0.0564, 0.0024): Simes intersection p-values p123 = 0.0036, p12 = 0.0038, p13 = 0.0024, p23 = 0.0048 and adjusted p = (0.0038, 0.0564, 0.0048); Bonferroni p123 = 0.0057, p12 = 0.0038, p13 = 0.0038, p23 = 0.0048 and adjusted p = (0.0057, 0.0564, 0.0057)', () => {
     const G = load(generatedTemplate('holm', 3)), p = [0.0019, 0.0564, 0.0024];
@@ -7023,7 +7143,8 @@ function expectedGain(fg, powers, R, alpha, gain, n, seed = 2009) {
    sampSize() (R/sampSize.R: mean = effSize * sqrt(n) * esf), with esf = sqrt(f_i). The trials are the Power tab's:
    the same generator, seed and order of draws, and the same sum for each z statistic (simulateChunk), so a Power tab
    run with these means at any n counts the same trials as successes.
-   Each test here (the graph's shortcut, Simes, parametric, Simes within groups, entangled graphs) rejects at least as
+   Each test here (the graph's shortcut, Simes, parametric, Simes within groups, from 1.7.0 Simes within groups, Bonferroni
+   between, entangled graphs) rejects at least as
    much when p-values fall, and with every d_i >= 0 the p-values can only fall as n grows. So each simulated trial has
    a threshold: the smallest n at which it succeeds, or none up to nMax. Power at n is the share of trials whose
    threshold is at most n, exactly, for every n at once, and it never falls as n grows.
