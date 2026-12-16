@@ -6387,7 +6387,7 @@ async function step(name, fn) {
     if (out) return out;
   });
 
-  await step('Sample size section (1.6.0): the Power tab\'s closed section "Sample size" refuses a missing or negative effect and a share of 0 with a message; on the example graph with effects 0.3, 0.25, 0.2 and 0.15, 80% and 10,000 trials it finds the same n, power at n and n - 1 and range as the engine\'s sampleSizeRun() with the same inputs, and the summary names n; "Use in the Power tab" fills the power-alone boxes, and Run simulation then counts exactly as many trials with at least one rejection as the search did at n; a changed target marks the result as out of date and turns "Use" off; a ratio of 2 gives n on control and 2n on treatment; a target that needs a hypothesis with no effect is not reached; Stop ends a weighted Simes search with 100,000 trials and leaves no result; the saved graph holds none of it', async () => {
+  await step('Sample size section (1.6.0): the Power tab\'s closed section "Sample size" refuses a missing or negative effect and a share of 0 with a message; on the example graph with effects 0.3, 0.25, 0.2 and 0.15, 80% and 10,000 trials it finds the same n, power at n and n - 1 and range as the engine\'s sampleSizeRun() with the same inputs, and the summary names n; "Use in the Power tab" fills the power-alone boxes, and Run simulation then counts exactly as many trials with at least one rejection as the search did at n; a changed target marks the result as out of date and turns "Use" off; a ratio of 2 gives n on control and 2n on each treatment arm (1.6.1); a target that needs a hypothesis with no effect is not reached; Stop ends a weighted Simes search with 100,000 trials and leaves no result; the saved graph holds none of it', async () => {
     let out = '';
     const errs = [];
     const ctx = await b.newContext({ viewport: { width: 1400, height: 1400 } });
@@ -6431,7 +6431,7 @@ async function step(name, fn) {
       if (!stale.stale || !stale.use) out += `after a new target: ${JSON.stringify(stale)}. `;
       await fill('#ss-target', '80'); await fill('#ss-ratio', '2'); await run();
       const two = await q.evaluate(() => ({ n: SS.result.r.n, t: document.querySelector('#det-ss .facts').innerText }));
-      if (!two.t.includes(`${two.n} on control and ${Math.ceil(2 * two.n)} on treatment`)) out += `ratio 2 reads "${two.t}". `;
+      if (!two.t.includes(`${two.n} on control and ${Math.ceil(2 * two.n)} on each treatment arm`)) out += `ratio 2 reads "${two.t}". `;
       await fill('#ss-ratio', '1'); await fill('#ssd-' + ids[3], '0');
       await q.evaluate(() => { SIM.success = { ids: G.nodes.map(n => n.id), rule: 'all' }; renderPowerPanel(); });
       await run();
@@ -6489,7 +6489,7 @@ async function step(name, fn) {
       const i = paras.findIndex(t => t.startsWith('Sample size'));
       const nT = Math.ceil(2 * n);
       if (i < 0 || !paras[i + 1].startsWith('Conclusions')) out += `SAP paragraphs: ${paras.map(t => t.slice(0, 14)).join(' | ')}. `;
-      else if (!paras[i].includes(`With ${n} patients on control and ${nT.toLocaleString('en-GB')} on treatment (allocation 2:1, treatment to control)`) || !paras[i].includes('against a target of 80%') || !paras[i].includes('rejecting at least one hypothesis')) out += `SAP paragraph: ${paras[i]}. `;
+      else if (!paras[i].includes(`With ${n} patients on control and ${nT.toLocaleString('en-GB')} on each treatment arm (allocation 2:1, treatment to control)`) || !paras[i].includes('against a target of 80%') || !paras[i].includes('rejecting at least one hypothesis')) out += `SAP paragraph: ${paras[i]}. `;
       await q.click('[data-action="copy-sap-text"]'); await q.waitForTimeout(150);
       const sapCopied = await q.evaluate(() => window.__copied.slice(-1)[0]);
       if (!sapCopied || !sapCopied.includes(`With ${n} patients on control`)) out += 'Copy text leaves out the Sample size paragraph. ';

@@ -2753,7 +2753,7 @@ check('Sample size (1.6.0), the SAP text: with no sample size it is unchanged, w
   if (/part of the patients|two-sided|\u2014/.test(t1)) return `1:1 paragraph has a share, two-sided note or dash: ${t1}`;
   const t2 = para(Object.assign({}, base, { n: 509, nTreat: 1018, ratio: 2, power: 0.90057, target: 0.9, prev: { n: 508, power: 0.89994 }, range: [505, 512], rangeOpen: [true, true],
     effects: [{ label: 'H1', d: 0.3, share: 100 }, { label: 'H2', d: 0.25, share: 50 }], success: { rule: 'all', labels: ['H1', 'H2'] }, corr: [{ a: 'H1', b: 'H2', v: 0.3 }] }));
-  const want2 = ['With 509 patients on control and 1,018 on treatment (allocation 2:1, treatment to control), the probability of rejecting both H1 and H2 is 90.1%, against a target of 90%.',
+  const want2 = ['With 509 patients on control and 1,018 on each treatment arm (allocation 2:1, treatment to control), the probability of rejecting both H1 and H2 is 90.1%, against a target of 90%.',
     'With 508 on control it is 89.99%.', 'H2 on 50%', 'assumed to be 0.3 for H1 and H2', 'between at most 505 and 512 or more on control'];
   for (const w of want2) if (!t2.includes(w)) return `2:1 paragraph lacks "${w}": ${t2}`;
   const t3 = para(Object.assign({}, base, { success: { rule: 'any', labels: ['H1', 'H3'] }, prev: null, effects: [{ label: 'H1', d: 0.3, share: 100 }] }));
