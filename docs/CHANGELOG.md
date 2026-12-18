@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.7.1 (2026-12-18)
+
+One fault found by the release checks for 1.7.0 (Niamh's choice, 16 December). No result or number has changed.
+
+- Test tab, **Test type**: on a phone held upright, the menu now stays inside its box. In 1.7.0 it was as wide as its longest name, "Simes within groups, Bonferroni between", and ran up to 20 pixels past its box on an iPhone 13. The note under the menu ran to the box's edge too. It now wraps inside the box.
+  - On a phone, the closed menu may cut that name short. The list that opens shows every name in full.
+  - On a computer the menu is as before.
+- Tests: browser check 140 checks the menu with touch at 390, 360 and 320 pixels wide, and at 1400 and 1024 pixels. Self-tests: 202.
+
 ## 1.7.0 (2026-12-16)
 
 A new test type, **Simes within groups, Bonferroni between** (plan of 16 December 2026). It sits beside Simes within groups, which is unchanged. No result the app gave before has changed.
