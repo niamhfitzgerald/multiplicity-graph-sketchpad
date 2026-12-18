@@ -6755,6 +6755,39 @@ async function step(name, fn) {
     if (out) return out;
   });
 
+  /* 1.7.1: the Test type menu on a phone. In 1.7.0 the menu had max-width:none, so it was as wide as its longest name,
+     "Simes within groups, Bonferroni between", and ran past its box on a phone held upright (20 px in WebKit at iPhone 13
+     size). Its label is a grid item of the section, so the label may shrink too (min-width:0). */
+  await step('The Test type menu on a phone (1.7.1): at 390 x 664 (iPhone 13), 360 x 640 and 320 x 568 with touch, for each of the five test types, the menu stays inside its box and the Test tab, and nothing scrolls sideways; at 1400 x 900 and 1024 x 768 the menu is as wide as its names need, as in 1.7.0', async () => {
+    let out = '';
+    const look = async (p, at, phone) => {
+      await p.evaluate(() => setTab('test')); await p.waitForTimeout(100);
+      const d = p.locator('#det-testtype'); if (!(await d.evaluate(x => x.open))) { await d.locator('summary').click(); await p.waitForTimeout(100); }
+      for (const v of await p.evaluate(() => [...document.querySelectorAll('#testType option')].map(o => o.value))) {
+        await p.selectOption('#testType', v); await p.waitForTimeout(150);
+        const d2 = p.locator('#det-testtype'); if (!(await d2.evaluate(x => x.open))) { await d2.locator('summary').click(); await p.waitForTimeout(100); }
+        const r = await p.evaluate(() => {
+          const s = document.getElementById('testType'), box = document.getElementById('det-testtype').getBoundingClientRect(), tab = document.getElementById('tab-test').getBoundingClientRect();
+          const a = s.getBoundingClientRect(), w = a.width;
+          const lab = s.closest('label'); s.style.maxWidth = 'none'; lab.style.minWidth = 'auto'; const natural = s.getBoundingClientRect().width; s.style.maxWidth = '100%'; lab.style.minWidth = '0';
+          return { type: G.test.type, l: a.left, r: a.right, boxL: box.left, boxR: box.right, tabR: tab.right, w, natural, sideways: document.documentElement.scrollWidth > innerWidth + 1 };
+        });
+        if (r.type !== v) out += `${at}: choosing ${v} gave ${r.type}. `;
+        if (r.l < r.boxL - 0.5 || r.r > r.boxR + 0.5) out += `${at}, ${v}: the menu (${Math.round(r.l)} to ${Math.round(r.r)}) runs past its box (${Math.round(r.boxL)} to ${Math.round(r.boxR)}). `;
+        if (r.r > r.tabR + 0.5) out += `${at}, ${v}: the menu runs past the Test tab. `;
+        if (r.sideways) out += `${at}, ${v}: the page scrolls sideways. `;
+        if (!phone && Math.abs(r.w - r.natural) > 0.5) out += `${at}, ${v}: the menu is ${Math.round(r.w)} px wide, not ${Math.round(r.natural)} px as its names need. `;
+      }
+    };
+    const touch = (w, h) => ({ viewport: { width: w, height: h }, hasTouch: true, isMobile: true });
+    for (const [at, opts, phone] of [['390 x 664 with touch', touch(390, 664), true], ['360 x 640 with touch', touch(360, 640), true], ['320 x 568 with touch', touch(320, 568), true],
+      ['1400 x 900', { viewport: { width: 1400, height: 900 } }, false], ['1024 x 768', { viewport: { width: 1024, height: 768 } }, false]]) {
+      const { c, p } = await page144(opts);
+      try { await look(p, at, phone); } finally { await c.close(); }
+    }
+    if (out) return out;
+  });
+
   for (const r of results) console.log((r.ok ? 'PASS ' : 'FAIL ') + r.name + ` (${r.ms} ms)` + (r.ok ? '' : '\n      ' + r.detail));
   console.log(`\n${results.length - fails}/${results.length} browser checks passed`);
   console.log('page errors:', errors.length ? errors : 'none');
