@@ -1,13 +1,16 @@
 'use strict';
 /* Version shown in About, the footer and the exports. Bump on every published change. */
-const APP_VERSION = '1.7.1';
-const APP_DATE = '2026-12-18';
+const APP_VERSION = '1.8.0';
+const APP_DATE = '2026-12-19';
 /* Public home of the source; shown in About when set. Repository name: multiplicity-graph-sketchpad. */
 const REPO_URL = 'https://github.com/niamhfitzgerald/multiplicity-graph-sketchpad';
 /* The author's LinkedIn profile; the header byline and About link to it. */
 const AUTHOR_URL = 'https://www.linkedin.com/in/niamh-fitzgerald-59481422a';
 /* The author's ORCID iD; About links to it, and CITATION.cff lists it. */
 const AUTHOR_ORCID = 'https://orcid.org/0009-0006-2866-2892';
+/* The author's email (1.8.0, Niamh's choice, 18 December): the last line of the Help dialog and of the quick start. The
+   Help link fills in the subject with the version. */
+const AUTHOR_EMAIL = 'niamhfitzgerald@btinternet.com';
 /* The one-page quick start (docs/quick-start.md) as GitHub Pages shows it; the Help dialog links to it. */
 const QUICK_START_URL = 'https://niamhfitzgerald.github.io/multiplicity-graph-sketchpad/docs/quick-start.html';
 /* The concept DOI on Zenodo, which stands for every version and leads to the newest (1.4.38). Zenodo archived v1.4.37, the
@@ -286,9 +289,15 @@ function weightFromText(G, txt) {
   const q = Q.parse(txt);
   if (q) return { q, expr: null };
   if (!isExpr(txt)) return null;
+  /* 1.8.0 (review of 1.8.0): a new name is added to G.vars only once the text has been read, so a refused value leaves
+     no variable behind. Up to 1.7.1 "ghh+" left "ghh" in the Variables list and in saved files. added: the new names. */
+  const vars = { ...(G.vars || {}) }, added = [];
+  for (const v of exprVars(txt)) if (!ownKey(vars, v) || !vars[v]) { vars[v] = defaultVarValue(v); added.push(v); }
+  let r;
+  try { r = { q: evalExpr(txt, vars), expr: normaliseExpr(txt), added }; } catch (e) { return null; }
   G.vars = G.vars || {};
-  for (const v of exprVars(txt)) if (!ownKey(G.vars, v) || !G.vars[v]) G.vars[v] = defaultVarValue(v);
-  try { return { q: evalExpr(txt, G.vars), expr: normaliseExpr(txt) }; } catch (e) { return null; }
+  for (const v of added) G.vars[v] = vars[v];
+  return r;
 }
 
 /* ---------- Graph model ---------- */
@@ -389,6 +398,52 @@ function nodeRx(label) {
      Up to 1.4.27 eight emoji ran past their circle; with this rule their circle is 7 px wider than without it */
   return rx <= 110 && !hasEmoji(label) ? rx : Math.max(rx, w / 2 / Math.sqrt(1 - (19 / NODE_R) ** 2) + 4);
 }
+/* Round circles (1.8.0; Niamh's choice, 18 December: a tick "Keep circles round", then wrap and grow, all the same size).
+   With the graph's round set and its shape circles, a label too wide for its circle wraps onto two or three lines, at the
+   places a description may break (descPieces: between words, and between characters in Chinese, Japanese and Korean) and
+   after a hyphen inside a word, and
+   every circle of the graph has one radius: the one the hypothesis needing most room needs, at least NODE_R. Each label's
+   lines are the split that needs the smallest circle (fewer lines on a tie). Label lines are ROUND_STEP apart and the weight
+   is 19 px below the last, as below a single label (-3 and 16), with the block centred where a single label and weight are.
+   A line's box reaches 16 px above its baseline (20 with Chinese, Japanese, Korean or emoji, as in nodeRx) and 5 below, and
+   keeps ROUND_PAD clear of the circle; the weight is allowed ROUND_WEIGHT_W wide. A label such as H12 (labelParts) stays on
+   one line. With round unset, or with boxes, nothing changes: a long label widens its circle into an oval, as up to 1.7.1. */
+const ROUND_STEP = 18, ROUND_MAX = 3, ROUND_PAD = 6, ROUND_WEIGHT_W = 30;
+const ROUND_KEPT = new Map();
+function roundLayout(label) {
+  const key = String(label);
+  if (ROUND_KEPT.has(key)) return ROUND_KEPT.get(key);
+  const asc = t => (CJK_WIDE.test(t) || HANGUL.test(t) || hasEmoji(t)) ? 20 : 16;
+  const fit = (widths, ascs) => {
+    const k = widths.length, y0 = 6.5 - ((k - 1) * ROUND_STEP + 19) / 2;
+    const ys = widths.map((_, i) => y0 + i * ROUND_STEP), wy = ys[k - 1] + 19;
+    let r = Math.max(NODE_R, Math.hypot(ROUND_WEIGHT_W / 2 + ROUND_PAD, wy + 5));
+    widths.forEach((w, i) => { r = Math.max(r, Math.hypot(w / 2 + ROUND_PAD, Math.max(ascs[i] - ys[i], ys[i] + 5))); });
+    return { ys, wy, r };
+  };
+  let best = null;
+  const lp = labelParts(key);
+  if (lp) best = Object.assign({ lines: [key] }, fit([textWidth(lp.base, 17) + textWidth(lp.sub, 12)], [16]));
+  else {
+    /* a label may also break after a hyphen inside a word ("Progression-" "free"), which a description does not */
+    const pieces = descPieces(key.replace(/\s+/g, ' ').trim()).flatMap(pc => pc.text.split(/(?<=[^-\s]-)(?=[^-])/).map((t, i) => ({ text: t, gap: i ? '' : pc.gap }))), n = pieces.length;
+    const join = (a, b) => pieces.slice(a, b).map((pc, i) => (i ? pc.gap : '') + pc.text).join('');
+    const tries = [[]];
+    for (let i = 1; i < n; i++) tries.push([i]);
+    if (ROUND_MAX > 2) for (let i = 1; i < n; i++) for (let j = i + 1; j < n; j++) tries.push([i, j]);
+    for (const br of tries) {
+      const cuts = [0, ...br, n];
+      const lines = cuts.slice(0, -1).map((a, i) => join(a, cuts[i + 1]));
+      const f = fit(lines.map(l => textWidth(l, 15)), lines.map(asc));
+      if (!best || f.r < best.r - 0.01) best = Object.assign({ lines }, f);
+    }
+  }
+  ROUND_KEPT.set(key, best);
+  return best;
+}
+/* A hypothesis drawn as a kept-round circle larger than the usual one, or with its label on more than one line */
+const roundLarge = n => n.round && n.shape !== 'box' && ((n.lines && n.lines.length > 1) || n.rx > NODE_R + 1e-9);
+function roundRadius(Gx) { let r = NODE_R; for (const m of Gx.nodes) r = Math.max(r, roundLayout(m.label).r); return r; }
 /* Descriptions on the drawing (1.4.21): with the graph's showDesc ticked, each description is drawn in 12 px text under its
    circle, wrapped at about 130 px (about 20 characters) and cut with "…" after two lines. */
 const DESC_SIZE = 12, DESC_LINE = 14, DESC_WRAP = 130, DESC_GAP = 8, DESC_MAX = 2;
@@ -491,12 +546,18 @@ function nodeLook(n, Gx) {
     const lw = lp ? textWidth(lp.base, 17) + textWidth(lp.sub, 12) : textWidth(n.label, 15);
     return { rx: Math.max(NODE_R, Math.max(lw, descW) / 2 + BOX_PAD), ry: BOX_RY + desc.length * DESC_LINE / 2, shape: 'box', desc, descH: 0, descW };
   }
+  if (Gx && Gx.round) {
+    const L = roundLayout(n.label), R = roundRadius(Gx);
+    return { rx: R, ry: R, round: true, lines: L.lines, lineY: L.ys, weightY: L.wy, desc, descH: desc.length ? DESC_GAP + desc.length * DESC_LINE : 0, descW };
+  }
   return { rx: nodeRx(n.label), ry: NODE_R, desc, descH: desc.length ? DESC_GAP + desc.length * DESC_LINE : 0, descW };
 }
 /* Where the text of a hypothesis goes, about its centre: the label's and the weight's baselines, and each description
    line's (under a circle; inside a box, between the label and the weight). A box without a description puts the label and
    the weight where a circle does. */
 function nodeTextY(n) {
+  /* a round circle (1.8.0): its label lines and weight; label is the first line's baseline */
+  if (n.round && n.lineY) return { label: n.lineY[0], weight: n.weightY, desc: i => n.ry + DESC_GAP + 10 + i * DESC_LINE };
   if (n.shape !== 'box') return { label: -3, weight: 16, desc: i => n.ry + DESC_GAP + 10 + i * DESC_LINE };
   const l = -n.ry + 23;
   return { label: l, weight: n.ry - 10, desc: i => l + 15 + i * DESC_LINE };
@@ -1852,6 +1913,10 @@ function tikzStyles(withComp, withBox) {
 }
 /* The bands, nodes, edges, key and level captions of one picture. cx, cy map pixels to cm. opts.cScale (a Q):
    the level under a node is c x w x alpha, the component's own level in a side-by-side panel (Algorithm 1, p. 1743). */
+/* Lines of a node's text joined by \\ (review of 1.8.0): LaTeX reads "\\ [" as \\ with a length, so a line that starts with
+   "[" gets {} in front of it. Up to the review a round label that wrapped as "PFS" and "[BICR]" stopped pdflatex, and so,
+   since 1.4.21, did a description line starting with "[". Every other text is written as before. */
+function texLines(lines) { return lines.map((x, i) => (i && /^\s*\[/.test(x) ? '{}' + x : x)).join('\\\\ '); }
 function tikzBody(vm, layout, opts, cx, cy) {
   const S = TIKZ_S;
   const id = n => 'n' + (vm.nodes.indexOf(n) + 1);
@@ -1877,15 +1942,31 @@ function tikzBody(vm, layout, opts, cx, cy) {
     boxes.forEach(plainBand);
     L.push('\\end{scope}');
   }
+  /* Keep circles round (1.8.0): every circle takes one size, the largest any label needs in LaTeX. TikZ's text is about 1.4
+     times as large against the drawing as the drawing's own, so LaTeX measures: each label's lines over a wide fraction
+     standing for the weight, in a tabular (at least as tall as the node's own lines), and \mgsRd keeps the largest diagonal
+     with the node's inner sep, at least the drawing's diameter. Every round node then has that as its minimum size. In a
+     panel's scope the measure is local, so each panel measures its own. Only when a label wraps or the circles are larger
+     than usual: otherwise the code is as up to 1.7.1. roundLabel: a round circle's label lines, joined by \\. */
+  const rounds = vm.nodes.filter(n => n.round && n.shape !== 'box');
+  const roundOn = rounds.some(roundLarge);
+  const roundLabel = n => (n.lines && n.lines.length > 1 && !labelParts(n.label) ? texLines(n.lines.map(texLabel)) : texLabel(n.label));
+  if (roundOn) {
+    L.push('% Keep circles round: LaTeX measures each label, and every circle takes the size the widest needs');
+    L.push(`\\def\\mgsRd{${(2 * (rounds[0].roundR || rounds[0].rx) / S * 28.45274).toFixed(2)}}`);
+    /* inside a tikzpicture text outside a node is set in the null font, so the measure is taken in \pgfinterruptpicture */
+    for (const n of rounds) L.push(`\\pgfinterruptpicture\\setbox0=\\hbox{\\small\\begin{tabular}{@{}c@{}}${roundLabel(n)}\\\\ $\\frac{999}{999}$\\end{tabular}}\\pgfmathsetmacro\\mgsRt{veclen(\\wd0 + 2pt, \\ht0 + \\dp0 + 2pt)}\\xdef\\mgsRt{\\mgsRt}\\endpgfinterruptpicture\\pgfmathsetmacro\\mgsRd{max(\\mgsRd, \\mgsRt)}`);
+  }
   for (const n of vm.nodes) {
     const wide = Math.abs(n.rx - n.ry) > 0.5, box = n.shape === 'box';
     let style = box ? `hypbox, minimum width=${(2 * n.rx / S).toFixed(2)}cm, minimum height=${(2 * n.ry / S).toFixed(2)}cm` : wide ? `hypwide, minimum width=${(2 * n.rx / S).toFixed(2)}cm, minimum height=${(2 * n.ry / S).toFixed(2)}cm` : 'hyp';
+    if (roundOn && n.round && !box) style += ', minimum size=\\mgsRd pt';
     if (n.rejected && n.claimed) style += ', draw=claimgreen, fill=claimfill, very thick';
     else if (n.rejected) style += ', rejected';
     else if (n.color) { const k = cols.indexOf(n.color.toUpperCase()); style += `, fill=hypfill${String.fromCharCode(65 + k)}${textOnColor(n.color) === '#ffffff' ? ', text=white' : ''}`; }
     /* a box (1.4.21) has its description inside, between the label and the weight */
     const inner = box && n.desc && n.desc.length ? n.desc.map(x => `{\\scriptsize ${descTeX(x)}}\\\\ `).join('') : '';
-    L.push(`\\node[${style}] (${id(n)}) at (${cx(n.x)}, ${cy(n.y)}) {${texLabel(n.label)}\\\\ ${inner}${n.wvec ? texVec(n.wvec) : n.wexpr && !n.rejected ? exprTeX(n.wexpr) : texNum(n.w)}};${n.rejected ? ' % rejected' : ''}`);
+    L.push(`\\node[${style}] (${id(n)}) at (${cx(n.x)}, ${cy(n.y)}) {${roundOn && n.round && !box ? roundLabel(n) : texLabel(n.label)}\\\\ ${inner}${n.wvec ? texVec(n.wvec) : n.wexpr && !n.rejected ? exprTeX(n.wexpr) : texNum(n.w)}};${n.rejected ? ' % rejected' : ''}`);
   }
   const compOf = e => (vm.all && e.comp != null ? e.comp : vm.comp != null ? vm.comp : 0);
   for (const e of layout) {
@@ -1902,7 +1983,10 @@ function tikzBody(vm, layout, opts, cx, cy) {
   /* the description under each circle (1.4.21), named nKd so the beamer level caption can go below it. Written after the
      arrows, with white behind it as behind the level captions, so an arrow leaving the circle downwards runs under the
      text. descTeX, since pdflatex's default font prints < and > as other characters. */
-  for (const n of vm.nodes) if (n.shape !== 'box' && n.desc && n.desc.length) L.push(`\\node[anchor=north, font=\\scriptsize, align=center, fill=white, inner sep=1pt, text=${n.rejected && !n.claimed ? 'black!60' : 'black!70'}] (${id(n)}d) at (${cx(n.x)}, ${cy(n.y + n.ry + DESC_GAP)}) {${n.desc.map(descTeX).join('\\\\ ')}};`);
+  /* under a round circle (1.8.0) the description hangs from the circle's foot, as LaTeX may make the circle larger */
+  for (const n of vm.nodes) if (n.shape !== 'box' && n.desc && n.desc.length) L.push(roundOn && n.round
+    ? `\\node[anchor=north, yshift=-${(DESC_GAP / S).toFixed(2)}cm, font=\\scriptsize, align=center, fill=white, inner sep=1pt, text=${n.rejected && !n.claimed ? 'black!60' : 'black!70'}] (${id(n)}d) at (${id(n)}.south) {${texLines(n.desc.map(descTeX))}};`
+    : `\\node[anchor=north, font=\\scriptsize, align=center, fill=white, inner sep=1pt, text=${n.rejected && !n.claimed ? 'black!60' : 'black!70'}] (${id(n)}d) at (${cx(n.x)}, ${cy(n.y + n.ry + DESC_GAP)}) {${texLines(n.desc.map(descTeX))}};`);
   for (const n of claimed) {
     const b = okBadgeAt(n), pt = ([x, y]) => `(${cx(b.x + x)}, ${cy(b.y + y)})`;
     L.push(`\\fill[claimgreen, draw=white, line width=0.6pt] ${pt([0, 0])} circle (0.15);`);
@@ -1949,6 +2033,7 @@ function tikzBody(vm, layout, opts, cx, cy) {
 }
 function exportTikZ(vm, layout, opts = {}) {
   const S = TIKZ_S;
+  if (!opts.inner && tikzSpreadWanted([vm])) ({ vm, layout } = tikzSpread(vm, tikzSpreadScale([vm])));
   const xs = vm.nodes.map(n => n.x), ys = vm.nodes.map(n => n.y);
   const x0 = opts.x0 != null ? opts.x0 : Math.min(...xs), y0 = opts.y0 != null ? opts.y0 : Math.min(...ys);
   const cx = x => ((x - x0) / S).toFixed(2), cy = y => (-(y - y0) / S).toFixed(2);
@@ -1975,6 +2060,7 @@ function exportTikZPanels(panels, opts = {}) {
   /* opts.captions (1.4.19, the steps picture): each panel's own caption (p.title) under it, wrapped to the panel's width,
      in place of "Graph k (c = ...)"; opts.comment replaces the line that says what the picture is */
   const S = TIKZ_S;
+  if (!opts.inner && tikzSpreadWanted(panels.map(p => p.vm))) { const k = tikzSpreadScale(panels.map(p => p.vm)); panels = panels.map(p => Object.assign({}, p, tikzSpread(p.vm, k))); }
   /* With bands sized by LaTeX (1.4.24) a band may reach up to a quarter of its widest description further out on each side
      than on the drawing (TikZ's text is about 1.4 times as wide), so the gap between panels grows by that much on both
      sides, and neighbouring bands stay apart. Without them the gap is 0.8 cm, as before. */
@@ -2024,9 +2110,77 @@ const BEAMER_HEAD = 1.62;
    about 47 px, each description line about 7 px taller than on the drawing, and a weight label about 8 px taller. Labels
    may also go nearer the ends of an arrow (LABEL_TS_NEAR), as the captions leave less room in the middle. */
 const BEAMER_CAP = 53, BEAMER_DESC_LINE = 8, LABEL_TS_NEAR = [0.86, 0.14, 0.9, 0.1];
-function beamerCaptioned(vm) {
-  const v = Object.assign({}, vm, { nodes: vm.nodes.map(n => Object.assign({}, n, { capH: BEAMER_CAP + BEAMER_DESC_LINE * (n.desc ? n.desc.length : 0) })) });
+/* Keep circles round (1.8.0): in a beamer frame TikZ's round circles come out about 1.2 times as wide as the drawing's
+   (68.5 pt where the drawing's size is 57.4 pt, on the example with long labels in Metropolis 4:3). With the drawing's
+   places, an arrow between two such circles had no room left for its weight beside the level captions, which hid it. So a
+   frame with such circles is the drawing enlarged k times: places, bends and circles (the arrows' labels are placed round
+   the enlarged circles), and LaTeX then scales the whole picture to fit the frame. k is the first of BEAMER_ROUND that
+   leaves every weight clear of the circles and captions in every overlay (a description under a circle needs more room),
+   or else the one that leaves the fewest covered; beamerRoundScale chooses it once for all the overlays. LaTeX still
+   starts the circles from the drawing's size (roundR) and sets their size itself. Frames without such circles are as
+   before (k = 1). */
+const BEAMER_ROUND = [1.25, 1.4, 1.55, 1.7];
+function beamerCaptioned(vm, k) {
+  if (k == null) k = vm.nodes.some(roundLarge) ? BEAMER_ROUND[0] : 1;
+  const v = Object.assign({}, vm, { nodes: vm.nodes.map(n => Object.assign({}, n, { capH: BEAMER_CAP + BEAMER_DESC_LINE * (n.desc ? n.desc.length : 0) }, k !== 1 ? { x: n.x * k, y: n.y * k } : {}, k !== 1 && roundLarge(n) ? { rx: n.rx * k, ry: n.ry * k, roundR: n.rx } : {})) });
+  if (k !== 1) v.edges = vm.edges.map(e => (typeof e.bend === 'number' ? Object.assign({}, e, { bend: e.bend * k }) : e));
   return { vm: v, layout: layoutEdges(v, LABEL_TS.concat(LABEL_TS_NEAR)) };
+}
+/* How many arrow weights in a captioned picture sit on a circle or on the caption under it (the caption taken, as the
+   label layout takes it, as part of an ellipse reaching down from the circle) */
+function beamerCovered(c) {
+  const obs = c.vm.nodes.map(m => { const below = (m.capH || 0) + (m.descH || 0); return { x: m.x, y: m.y + below / 2, rx: m.rx, ry: m.ry + below / 2 }; });
+  let k = 0;
+  for (const e of c.layout) {
+    const r = e.label && e.label.r;
+    if (!r) continue;
+    const pts = [[r.x, r.y], [r.x + r.w, r.y], [r.x, r.y + r.h], [r.x + r.w, r.y + r.h], [r.x + r.w / 2, r.y + r.h / 2]];
+    if (obs.some(o => pts.some(([x, y]) => ((x - o.x) / o.rx) ** 2 + ((y - o.y) / o.ry) ** 2 < 1))) k++;
+  }
+  return k;
+}
+function beamerRoundScale(vms) {
+  if (!vms.some(v => v.nodes.some(roundLarge))) return 1;
+  let best = null;
+  for (const k of BEAMER_ROUND) {
+    const n = vms.reduce((s, v) => s + beamerCovered(beamerCaptioned(v, k)), 0);
+    if (!best || n < best.n) best = { k, n };
+    if (!n) break;
+  }
+  return best.k;
+}
+/* Keep circles round with descriptions, in TikZ outside beamer (review of 1.8.0). LaTeX's round circles come out about 1.2
+   times as wide as the drawing's, and a description hangs from the foot of its circle, so with the drawing's places a
+   description could hide the weight of an arrow leaving its circle, and a band sized round it could reach over the next
+   band. So such a picture is spread out k times as a beamer frame is (places, bends and circles, the arrows' labels placed
+   round the enlarged circles), with each description line taken as TikZ sets it (BEAMER_DESC_LINE taller than on the
+   drawing). k is the first of BEAMER_ROUND that leaves every weight clear and every two group bands at least BAND_APART
+   apart, or else the one that leaves the fewest such faults, one k for all the panels of a picture. Pictures without round
+   circles larger than usual, or without descriptions, are as before. */
+const BAND_APART = 6;
+function bandsTouching(vm) {
+  const bx = groupBoxes(vm), h = BAND_APART / 2;
+  let k = 0;
+  for (let i = 0; i < bx.length; i++) for (let j = i + 1; j < bx.length; j++) {
+    const a = bx[i], c = bx[j];
+    if (a.x - h < c.x + c.w + h && c.x - h < a.x + a.w + h && a.y - h < c.y + c.h + h && c.y - h < a.y + a.h + h) k++;
+  }
+  return k;
+}
+function tikzSpreadWanted(vms) { return vms.some(v => v.nodes.some(roundLarge) && v.nodes.some(n => n.shape !== 'box' && n.desc && n.desc.length)); }
+function tikzSpread(vm, k) {
+  const v = Object.assign({}, vm, { nodes: vm.nodes.map(n => Object.assign({}, n, { capH: (n.capH || 0) + (n.shape !== 'box' && n.desc ? BEAMER_DESC_LINE * n.desc.length : 0), x: n.x * k, y: n.y * k }, roundLarge(n) ? { rx: n.rx * k, ry: n.ry * k, roundR: n.rx } : {})) });
+  v.edges = vm.edges.map(e => (typeof e.bend === 'number' ? Object.assign({}, e, { bend: e.bend * k }) : e));
+  return { vm: v, layout: layoutEdges(v, LABEL_TS.concat(LABEL_TS_NEAR)) };
+}
+function tikzSpreadScale(vms) {
+  let best = null;
+  for (const k of BEAMER_ROUND) {
+    const n = vms.reduce((s, v) => { const t = tikzSpread(v, k); return s + beamerCovered(t) + bandsTouching(t.vm); }, 0);
+    if (!best || n < best.n) best = { k, n };
+    if (!n) break;
+  }
+  return best.k;
 }
 function exportBeamer(frames, title) {
   const L = [];
@@ -2042,16 +2196,22 @@ function exportBeamer(frames, title) {
      estimate, an ordinary graph as it is. The room for the picture, the gap and the caption is the frame's text height
      less a Metropolis frame title (BEAMER_HEAD; 7 cm on a 4:3 slide, less on a wider one). */
   const descShown = frames.some(f => (f.panels ? f.panels.flatMap(p => p.vm.nodes) : f.vm.nodes).some(n => n.desc && n.desc.length));
-  if (descShown) {
+  /* Keep circles round (1.8.0): larger circles make taller pictures too, so those frames are measured and scaled in the
+     same way; with the tick off, or with short labels only, nothing changes */
+  const roundShown = frames.some(f => (f.panels ? f.panels.flatMap(p => p.vm.nodes) : f.vm.nodes).some(roundLarge));
+  const measured = descShown || roundShown;
+  if (measured) {
     let pics;
     if (frames.some(f => f.panels)) {
-      const ps = frames.map(f => f.panels.map(p => Object.assign({}, p, beamerCaptioned(p.vm))));
+      const kR = beamerRoundScale(frames.flatMap(f => f.panels.map(p => p.vm)));
+      const ps = frames.map(f => f.panels.map(p => Object.assign({}, p, beamerCaptioned(p.vm, kR))));
       const box = panelPlaces(ps.flat(), 0, 0).box;
       pics = ps.map((p, k) => exportTikZPanels(p, { inner: true, levels: true, alpha: frames[k].alpha, box }).text.trimEnd());
     } else {
       const allX = frames.flatMap(f => f.vm.nodes.map(n => n.x)), allY = frames.flatMap(f => f.vm.nodes.map(n => n.y));
       const x0 = Math.min(...allX), y0 = Math.min(...allY);
-      pics = frames.map(f => { const c = beamerCaptioned(f.vm); return exportTikZ(c.vm, c.layout, { inner: true, x0, y0, levels: true, alpha: f.alpha }).trimEnd(); });
+      const kR = beamerRoundScale(frames.map(f => f.vm));
+      pics = frames.map(f => { const c = beamerCaptioned(f.vm, kR); return exportTikZ(c.vm, c.layout, { inner: true, x0, y0, levels: true, alpha: f.alpha }).trimEnd(); });
     }
     const pic = k => `\\csname mgsPic${k + 1}\\endcsname`, num = d => `\\numexpr\\dimexpr${d}\\relax\\relax`;
     L.push('% The pictures are scaled together to fit the frame. Each overlay\'s picture is kept as \\mgsPic1, \\mgsPic2, ...; LaTeX');
@@ -2095,7 +2255,7 @@ function exportBeamer(frames, title) {
   L.push('\\par\\vspace{0.5em}');
   /* with descriptions the caption lines end in %, so no space from the line ends comes before a caption and it is set as
      it was measured (a space there can push a long caption onto a second line) */
-  frames.forEach((f, k) => L.push(`\\only<${k + 1}>{\\small ${texEscape(f.caption)}}${descShown ? '%' : ''}`));
+  frames.forEach((f, k) => L.push(`\\only<${k + 1}>{\\small ${texEscape(f.caption)}}${measured ? '%' : ''}`));
   L.push('\\end{frame}');
   /* characters pdflatex cannot print: a note under the "% Needs" line (1.4.28) */
   L.splice(1, 0, ...texCharsNote(L));
@@ -2107,6 +2267,18 @@ function svgLabelText(label, x, y, size, attrs) {
   const lp = labelParts(label);
   if (lp) return `<text x="${x}" y="${y}" font-size="${size}" ${attrs}>${xmlEsc(lp.base)}<tspan font-size="${(size * 0.7).toFixed(1)}" dy="${(size * 0.28).toFixed(1)}">${xmlEsc(lp.sub)}</tspan></text>`;
   return `<text x="${x}" y="${y}" font-size="${size - 2}" ${attrs}>${xmlEsc(label)}</text>`;
+}
+/* A hypothesis's label in a picture (1.8.0): a round circle's two or three lines, one tspan each, at 15 px as on the drawing
+   (svgLabelText writes a plain label at size - 2, 15 px); any other label exactly as before. svgStrike: the line through a
+   rejected label, one per line of a round circle's label, each as wide as its line (at most 0.62 of the radius). */
+function svgNodeLabel(n, attrs) {
+  if (n.lines && n.lines.length > 1 && !labelParts(n.label)) return `<text x="${n.x.toFixed(1)}" font-size="15" ${attrs}>${n.lines.map((l, i) => `<tspan x="${n.x.toFixed(1)}" y="${(n.y + n.lineY[i]).toFixed(1)}">${xmlEsc(l)}</tspan>`).join('')}</text>`;
+  return svgLabelText(n.label, n.x.toFixed(1), (n.y + nodeTextY(n).label).toFixed(1), 17, attrs);
+}
+function svgStrike(n, colour) {
+  const at = (h, y) => `<line x1="${(n.x - h).toFixed(1)}" y1="${(n.y + y - 5).toFixed(1)}" x2="${(n.x + h).toFixed(1)}" y2="${(n.y + y - 5).toFixed(1)}" stroke="${colour}" stroke-width="2"/>`;
+  if (n.lines && n.lines.length > 1 && !labelParts(n.label)) return n.lines.map((l, i) => at(Math.min(n.rx * 0.62, textWidth(l, 15) / 2 + 4), n.lineY[i])).join('');
+  return at(n.rx * 0.62, nodeTextY(n).label);
 }
 /* The title above a picture and above the drawing (1.4.18): bold, 18 px, centred, wrapped to the graph's width or 480 px,
    whichever is wider. core.js has no page to measure text on, so each character's width is estimated from Helvetica
@@ -2271,10 +2443,10 @@ function svgBody(vm, layout, fmt, key) {
     if (n.rejected && n.claimed) { o.push(...svgClaimed(n, fmt)); continue; }
     const col = n.rejected ? grey : (n.color ? textOnColor(n.color) : ink), txt = n.rejected ? SVG_REJ_INK : col, ty = nodeTextY(n);
     o.push(svgShape(n, `fill="${n.rejected ? '#f1f2f3' : (n.color || '#ffffff')}" stroke="${col}" stroke-width="1.8"${n.rejected ? ' stroke-dasharray="4 3"' : ''}`));
-    o.push(svgLabelText(n.label, n.x.toFixed(1), (n.y + ty.label).toFixed(1), 17, `text-anchor="middle" font-weight="700" fill="${txt}"`));
+    o.push(svgNodeLabel(n, `text-anchor="middle" font-weight="700" fill="${txt}"`));
     const wt = n.wvec ? `(${n.wvec.map(q => fmt(q)).join(', ')})` : n.wexpr && !n.rejected ? exprDisplay(n.wexpr) : fmt(n.w);
     o.push(`<text x="${n.x.toFixed(1)}" y="${(n.y + ty.weight).toFixed(1)}" font-size="${n.wvec && wt.length > 7 ? 11 : 13}" text-anchor="middle" fill="${txt}">${xmlEsc(wt)}</text>`);
-    if (n.rejected) o.push(`<line x1="${(n.x - n.rx * 0.62).toFixed(1)}" y1="${(n.y + ty.label - 5).toFixed(1)}" x2="${(n.x + n.rx * 0.62).toFixed(1)}" y2="${(n.y + ty.label - 5).toFixed(1)}" stroke="${grey}" stroke-width="2"/>`);
+    if (n.rejected) o.push(svgStrike(n, grey));
     /* inside a coloured box the description takes the label's colour */
     o.push(...svgDesc(n, n.rejected ? SVG_REJ_INK : n.shape === 'box' && n.color ? col : SVG_MUTED));
   }
@@ -2303,7 +2475,7 @@ function svgClaimed(n, fmt) {
   const ink = SVG_INK, o = [];
   const ty = nodeTextY(n);
   o.push(svgShape(n, `fill="${SVG_OK_FILL}" stroke="${SVG_OK}" stroke-width="2.6"`));
-  o.push(svgLabelText(n.label, n.x.toFixed(1), (n.y + ty.label).toFixed(1), 17, `text-anchor="middle" font-weight="700" fill="${ink}"`));
+  o.push(svgNodeLabel(n, `text-anchor="middle" font-weight="700" fill="${ink}"`));
   const wt = n.wvec ? `(${n.wvec.map(q => fmt(q)).join(', ')})` : fmt(n.w);
   o.push(`<text x="${n.x.toFixed(1)}" y="${(n.y + ty.weight).toFixed(1)}" font-size="${n.wvec && wt.length > 7 ? 11 : 13}" text-anchor="middle" fill="${ink}">${xmlEsc(wt)}</text>`);
   const b = okBadgeAt(n);
@@ -2500,7 +2672,7 @@ function serializeGraph(G) {
   const v0 = ent ? entViewGraph(G, 0) : G;
   const edgeOut = e => ({ from: e.from, to: e.to, weight: Q.exact(e.g), bend: e.bend == null ? null : Math.round(e.bend * 10) / 10, expr: e.expr || undefined });
   return {
-    format: 'multiplicity-graph', version: ent ? 2 : 1, generator: 'Multiplicity Graph Sketchpad ' + APP_VERSION, alpha: G.alpha, sided: G.sided === 'two' ? 'two' : 'one', note: G.note || '', title: G.title || undefined, showDesc: G.showDesc ? true : undefined, shape: G.shape === 'box' ? 'box' : undefined,
+    format: 'multiplicity-graph', version: ent ? 2 : 1, generator: 'Multiplicity Graph Sketchpad ' + APP_VERSION, alpha: G.alpha, sided: G.sided === 'two' ? 'two' : 'one', note: G.note || '', title: G.title || undefined, showDesc: G.showDesc ? true : undefined, shape: G.shape === 'box' ? 'box' : undefined, round: G.round ? true : undefined,
     nodes: v0.nodes.map(n => ({ id: n.id, label: n.label, weight: Q.exact(n.w), x: Math.round(n.x), y: Math.round(n.y), p: n.p || '', color: n.color || '', desc: n.desc || '', group: n.group || '', wexpr: n.wexpr || undefined, est: n.est || undefined, se: n.se || undefined, delta: n.delta || undefined })),
     edges: v0.edges.map(edgeOut),
     vars: Object.keys(G.vars || {}).length ? Object.fromEntries(Object.entries(G.vars).map(([k, v]) => [k, Q.exact(v)])) : undefined,
@@ -2578,7 +2750,7 @@ function deserializeGraph(o, keepIds, startId) {
   const diag = {};
   for (const d of listOf(o.diag, 'diagonal entries')) { const id = map.get(String(d.id)); if (id) diag[id] = num(d.weight, 'a diagonal entry'); }
   const alpha = Number(o.alpha);
-  const Gout = { nodes, edges, diag, alpha: alpha > 0 && alpha < 1 ? alpha : 0.025, sided: o.sided === 'two' ? 'two' : 'one', note: String(o.note || ''), title: readTitle(o.title), showDesc: o.showDesc === true, shape: o.shape === 'box' ? 'box' : undefined, test: deserializeTest(o.test, map), vars };
+  const Gout = { nodes, edges, diag, alpha: alpha > 0 && alpha < 1 ? alpha : 0.025, sided: o.sided === 'two' ? 'two' : 'one', note: String(o.note || ''), title: readTitle(o.title), showDesc: o.showDesc === true, shape: o.shape === 'box' ? 'box' : undefined, round: o.round === true ? true : undefined, test: deserializeTest(o.test, map), vars };
   const ci = ciSettingsOut(o.ci); if (ci) Gout.ci = ci;
   /* Version 2: entangled components. A file with a damaged "ent" block falls back to the top-level graph. */
   if (o.ent && typeof o.ent === 'object' && Array.isArray(o.ent.comps) && o.ent.comps.length) {
@@ -2640,6 +2812,7 @@ function encodeShare(G) {
   if (G.title) c.T = G.title;
   if (G.showDesc) c.D = 1;
   if (G.shape === 'box') c.B = 1;
+  if (G.round) c.R = 1;
   if (G.opt && G.opt.share && !isEntangled(G)) c.o = writeOptimisationBlock(G.opt);
   /* 1.5.0: the interval inputs, per hypothesis [estimate, SE, null value] without trailing blanks, and the settings */
   const ciRows = G.nodes.map(n => { const r = CI_KEYS.map(k => n[k] || ''); while (r.length && r[r.length - 1] === '') r.pop(); return r; }), ciSet = ciSettingsOut(G.ci);
@@ -2666,7 +2839,7 @@ function decodeShare(token) {
   try { c = JSON.parse(b64urlDecode(token.slice(2))); } catch (e) { throw new Error('This link or share code is damaged: it does not decode to a graph.'); }
   if (!c || typeof c !== 'object' || !Array.isArray(c.n) || !Array.isArray(c.e) || c.n.some(r => !Array.isArray(r)) || c.e.some(r => !Array.isArray(r))) throw new Error('This link or share code is damaged: it does not decode to a graph.');
   const out = {
-    format: 'multiplicity-graph', alpha: c.a, test: c.t, sided: c.s === 2 ? 'two' : 'one', title: typeof c.T === 'string' ? c.T : undefined, showDesc: c.D === 1 ? true : undefined, shape: c.B === 1 ? 'box' : undefined,
+    format: 'multiplicity-graph', alpha: c.a, test: c.t, sided: c.s === 2 ? 'two' : 'one', title: typeof c.T === 'string' ? c.T : undefined, showDesc: c.D === 1 ? true : undefined, shape: c.B === 1 ? 'box' : undefined, round: c.R === 1 ? true : undefined,
     nodes: c.n.map((r, i) => ({ id: String(i), label: r[0], weight: r[1], x: r[2], y: r[3], p: r[4], color: r[5] ? '#' + r[5] : '', desc: r[6] || '', group: r[7] || '', wexpr: c.x && c.x.n[i] ? c.x.n[i] : undefined })),
     edges: c.e.map((r, k) => ({ from: String(r[0]), to: String(r[1]), weight: r[2], bend: r[3], expr: c.x && c.x.e[k] ? c.x.e[k] : undefined })),
     vars: c.x ? c.x.v : undefined,
@@ -2850,7 +3023,7 @@ function joinGraphs(A, B) {
   const idMap = new Map();
   b.nodes.forEach((n, i) => { const id = 'b' + i; idMap.set(n.id, id); n.id = id; n.y = n.y - by + ay + 230; n.x = n.x - bx + ax; while (labels.has(n.label)) n.label += "'"; labels.add(n.label); });
   b.edges.forEach(e => { e.from = idMap.get(e.from); e.to = idMap.get(e.to); });
-  const out = { format: 'multiplicity-graph', alpha: a.alpha, note: [a.note, b.note].filter(Boolean).join(' Joined with: '), title: a.title, showDesc: a.showDesc, shape: a.shape, nodes: a.nodes.concat(b.nodes), edges: a.edges.concat(b.edges), diag: [], vars: Object.assign({}, b.vars || {}, a.vars || {}) };
+  const out = { format: 'multiplicity-graph', alpha: a.alpha, note: [a.note, b.note].filter(Boolean).join(' Joined with: '), title: a.title, showDesc: a.showDesc, shape: a.shape, round: a.round, nodes: a.nodes.concat(b.nodes), edges: a.edges.concat(b.edges), diag: [], vars: Object.assign({}, b.vars || {}, a.vars || {}) };
   const tot = out.nodes.reduce((s, n) => Q.add(s, Q.parse(n.weight) || Q.ZERO), Q.ZERO);
   if (Q.cmp(tot, Q.ONE) > 0) out.nodes.forEach(n => { if (!n.wexpr) n.weight = Q.exact(Q.div(Q.parse(n.weight), tot)); });
   return out;
@@ -3971,10 +4144,11 @@ function runAllSelfTests() {
       ['bonferroni', ord, '(Bretz et al., 2009).', ['bretz2009']],
       ['simes', ord, '(Bretz et al., 2009, 2011).', ['bretz2009', 'bretz2011']],
       ['simes-groups', ord, '(Bretz et al., 2009, 2011).', ['bretz2009', 'bretz2011']],
-      ['simes-mixture', ord, '(Bretz et al., 2009, 2011).', ['bretz2009', 'bretz2011']],
+      ['simes-mixture', ord, '(Bretz et al., 2009, 2011; Lu, 2016).', ['bretz2009', 'bretz2011', 'lu2016']],
       ['parametric', ord, '(Bretz et al., 2009, 2011; Xi et al., 2017).', ['bretz2009', 'bretz2011', 'xi2017']],
       ['bonferroni', ent, '(Bretz et al., 2009; Maurer and Bretz, 2013).', ['bretz2009', 'maurerbretz2013a']],
-      ['simes', ent, '(Bretz et al., 2009, 2011; Maurer and Bretz, 2013).', ['bretz2009', 'bretz2011', 'maurerbretz2013a']]
+      ['simes', ent, '(Bretz et al., 2009, 2011; Maurer and Bretz, 2013).', ['bretz2009', 'bretz2011', 'maurerbretz2013a']],
+      ['simes-mixture', ent, '(Bretz et al., 2009, 2011; Maurer and Bretz, 2013; Lu, 2016).', ['bretz2009', 'bretz2011', 'maurerbretz2013a', 'lu2016']]
     ];
     for (const [type, make, cites, keys] of cases) {
       const G = make(); G.test = { type, upscale: false, corr: {} };
@@ -4153,6 +4327,11 @@ function arrowsRedrawn(start, st, id) {
   if (st.ent && start.ent) return st.ent.comps.some((cs, h) => !Q.isZero(Q.mul(st.ent.c[h], cs.w.get(id) || Q.ZERO)) && differs(start.ent.comps[h].g, cs.g));
   return differs(start.g, st.g);
 }
+/* Simes within groups in plain words (1.8.0): the gMCP simes.on.subsets.test rule. A combination whose questions are all in
+   one group is checked with the weighted Simes test, any other with Bonferroni. So the Simes condition (PRDS; Bretz et al.,
+   2011, section 3.3) is needed only within a group, as the SAP text's Technical details already say. Up to 1.7.1 this view
+   used the weighted Simes test's sentence, which asked for it among all the results. */
+const PLAIN_SIMES_GROUPS = 'These shares are not compared with the p-values one question at a time. Instead every combination of questions is checked together. A combination whose questions are all in the same group is checked with a Simes test, which can confirm it when all of its p-values are fairly small even if none is below its own share. Any other combination is confirmed only if at least one of its p-values is no bigger than its share. A question is claimed only when every combination that includes it passes the check. This relies on the test results within each group not being negatively related to one another.';
 function plainGraphText(G, nameOf) {
   const out = [];
   const m = G.nodes.length;
@@ -4190,6 +4369,7 @@ function plainGraphText(G, nameOf) {
     if (!closed) out.push('Handing allowance on is what lets a question with a very small p-value be claimed later, even though it started with no share. The order in which successes are found makes no difference to the final answer.');
     else if (tt === 'simes-mixture') out.push('These shares are not compared with the p-values one question at a time. Instead every combination of questions is checked together. The questions in each group are checked with a Simes test, using that group\'s part of the shares, and the combination is confirmed if any group passes. A Simes test can confirm a group when all of its p-values are fairly small even if none is below its own share. A question is claimed only when every combination that includes it passes the check. This relies on the test results within each group not being negatively related to one another.');
     else if (tt === 'parametric') out.push('These shares are not compared with the p-values one question at a time. Instead every combination of questions is checked together, using how strongly the test results are correlated to make the shares go further, and a question is claimed only when every combination that includes it passes the check. This needs the stated correlations to be right and the p-values to be one-sided.');
+    else if (tt === 'simes-groups') out.push(PLAIN_SIMES_GROUPS);
     else out.push('These shares are not compared with the p-values one question at a time. Instead every combination of questions is checked together with a Simes test, which can confirm a combination when all of its p-values are fairly small even if none is below its own share, and a question is claimed only when every combination that includes it passes the check. This relies on the test results not being negatively related to one another.');
     return out;
   }
@@ -4211,6 +4391,7 @@ function plainGraphText(G, nameOf) {
   if (!closed) out.push('Handing allowance on is what lets a question with a very small p-value be claimed later, even though it started with no share. The order in which successes are found makes no difference to the final answer.');
   else if (tt === 'simes-mixture') out.push('These shares are not compared with the p-values one question at a time. Instead every combination of questions is checked together. The questions in each group are checked with a Simes test, using that group\'s part of the shares, and the combination is confirmed if any group passes. A Simes test can confirm a group when all of its p-values are fairly small even if none is below its own share. A question is claimed only when every combination that includes it passes the check. This relies on the test results within each group not being negatively related to one another.');
   else if (tt === 'parametric') out.push('These shares are not compared with the p-values one question at a time. Instead every combination of questions is checked together, using how strongly the test results are correlated to make the shares go further, and a question is claimed only when every combination that includes it passes the check. This needs the stated correlations to be right and the p-values to be one-sided.');
+  else if (tt === 'simes-groups') out.push(PLAIN_SIMES_GROUPS);
   else out.push('These shares are not compared with the p-values one question at a time. Instead every combination of questions is checked together with a Simes test, which can confirm a combination when all of its p-values are fairly small even if none is below its own share, and a question is claimed only when every combination that includes it passes the check. This relies on the test results not being negatively related to one another.');
   return out;
 }
@@ -4267,7 +4448,8 @@ const SAP_REF = {
 };
 /* The sentence for a paper in the Export tab's How to cite (1.4.38; plan of 9 December, Niamh's choice "Sketchpad and
    methods"). It cites the method papers the plan lists from the SAP text's "Error rate and procedure" section: Bretz et al.
-   (2009); for a closed test Bretz et al. (2011) too, and Xi et al. (2017) for the parametric test; Maurer and Bretz (2013) for
+   (2009); for a closed test Bretz et al. (2011) too, Xi et al. (2017) for the parametric test, and from 1.8.0 Lu (2016) for
+   Simes within groups, Bonferroni between; Maurer and Bretz (2013) for
    an entangled graph; and Spiers et al. (2026) for a graph from multigrain, worded as in the SAP text's "Choice of the graph"
    (chosen, or derived and then edited by hand). Returns the text and its references, with the Sketchpad's own, sorted as the
    SAP text sorts them. o is passed to citeParts() for the self-tests. */
@@ -4277,6 +4459,8 @@ function citeSentence(G, o) {
   const inText = ['Bretz et al., 2009' + (closed ? ', 2011' : '')], keys = closed ? ['bretz2009', 'bretz2011'] : ['bretz2009'];
   if (ent) { inText.push('Maurer and Bretz, 2013'); keys.push('maurerbretz2013a'); }
   if (tt === 'parametric') { inText.push('Xi et al., 2017'); keys.push('xi2017'); }
+  /* 1.8.0 (Niamh's yes, 18 December): the adjusted p-values of this test are Lu's (2016, eqs. 2 and 3, p. 4042) */
+  if (tt === 'simes-mixture') { inText.push('Lu, 2016'); keys.push('lu2016'); }
   let text = `Figure [X] shows the graph of the multiple testing procedure (${inText.join('; ')}).`;
   if (!ent && G.opt) {
     const same = !G.opt.graphKey || G.opt.graphKey === graphKey(G);
@@ -4370,7 +4554,7 @@ function sapText(G, opts = {}) {
     cite('bretz2009');
   } else {
     const what = tt === 'parametric' ? 'weighted parametric tests (Xi et al., 2017)' : tt === 'simes' ? 'weighted Simes tests (Benjamini and Hochberg, 1997)' : tt === 'simes-mixture' ? 'weighted Simes tests within groups of hypotheses, combined between groups by the Bonferroni inequality (Bretz et al., 2011, eq. 8; Lu, 2016)' : 'weighted Simes tests within groups of hypotheses and weighted Bonferroni tests otherwise';
-    proc = `${rate}, using a closed testing procedure (Marcus et al., 1976) with ${what}, with weights defined by the ${ent ? 'entangled graph (Bretz et al., 2009, 2011; Maurer and Bretz, 2013, p. 1746)' : 'graph (Bretz et al., 2009, 2011)'}.${ent ? entIntro : ' The testing strategy is shown in Figure [X].'} ${tt === 'parametric' ? 'The procedure assumes that the test statistics are multivariate normal within blocks of hypotheses with known correlations' : tt === 'simes-mixture' ? 'The procedure assumes positively dependent test statistics within each group' : 'The procedure assumes positively dependent test statistics'}; the assumptions and the test of each intersection hypothesis are given under Technical details.`;
+    proc = `${rate}, using a closed testing procedure (Marcus et al., 1976) with ${what}, with weights defined by the ${ent ? 'entangled graph (Bretz et al., 2009, 2011; Maurer and Bretz, 2013, p. 1746)' : 'graph (Bretz et al., 2009, 2011)'}.${ent ? entIntro : ' The testing strategy is shown in Figure [X].'} ${tt === 'parametric' ? 'The procedure assumes that the test statistics are multivariate normal within blocks of hypotheses with known correlations' : tt === 'simes-mixture' || tt === 'simes-groups' ? 'The procedure assumes positively dependent test statistics within each group' : 'The procedure assumes positively dependent test statistics'}; the assumptions and the test of each intersection hypothesis are given under Technical details.`;
     cite('bretz2009', 'bretz2011', 'marcus1976');
     if (ent) cite('maurerbretz2013a');
     if (tt === 'parametric') cite('xi2017'); else cite('bh1997');

@@ -223,7 +223,12 @@ function loadGraph(o, opts = {}) {
   if (opts.checkpoint !== false) checkpoint();
   tplW = null; starterWOpen = false; if (!opts.same) fileNameTyped = null;
   if (mode === 'test') setMode('design', true);
+  /* a loaded graph's variables are never warned about (review of 1.8.0); a graph rebuilt from the current one (opts.same,
+     as Join) keeps the warnings for the words typed in it */
+  const before = new Set(Object.keys(G.vars || {}));
   G = r.G; nextId = r.maxId + 1; sel = null; linking = null;
+  evaluateGraph(G);
+  for (const v of Object.keys(G.vars || {})) if (!opts.same || !before.has(v)) typedVars.delete(v);
   if (o.alpha == null) G.alpha = 0.025;
   afterChange();
   fitView();
@@ -236,8 +241,80 @@ function setEdgeWeight(a, b, q, expr) {
   if (Q.isZero(q) && !expr) { G.edges = G.edges.filter(e => e !== ex); return; }
   if (ex) { ex.g = q; ex.expr = expr || undefined; } else G.edges.push({ from: a, to: b, g: q, bend: null, expr: expr || undefined });
 }
-/* Reads a weight typed by the user: number or expression. Returns null when it cannot be read. */
-function readWeight(txt) { return weightFromText(G, (txt || '').trim() === '' ? '0' : txt); }
+/* Reads a weight typed by the user: number or expression. Returns null when it cannot be read, and from 1.8.0 when the box
+   is empty: up to 1.7.1 an empty box was read as 0, so clearing a weight set it to 0, and clearing an arrow's weight deleted
+   the arrow, with no message. */
+function readWeight(txt) {
+  if ((txt || '').trim() === '') return null;
+  const r = weightFromText(G, txt);
+  /* a word this read made a new variable of, and not a Greek name: it is warned about while it is in use */
+  if (r) for (const v of r.added || []) if (!isGreekName(v)) typedVars.add(v);
+  return r;
+}
+
+/* ---------- messages for weight boxes (1.8.0) ----------
+   A box that is empty, or holds what the page cannot read, keeps its red border and gets a red line under it saying why;
+   the stored value is unchanged. A word that is not a Greek letter or a Greek letter's name (such as "ghh") is still read
+   as a variable, as before, but gets an amber line under the box, and a warning under the drawing while it is in use
+   (Niamh's choices, 18 December: "accept, but warn"; an empty box refused). Each line is linked to its box for screen
+   readers. On the drawing the editor keeps the red line under it (inlineNote), and a word is told in the hint.
+   From the review of 1.8.0 (Niamh's answers, 19 December): only a word typed in a box in this session is warned about
+   (typedVars), as the plan said; a variable from a template, a file or a link never is. Up to the review, B2's g1 and g2
+   and Fig. 5's γ1 and γ2 were warned about, and B2 lost its "Valid graph" line. A Greek letter or name followed by a
+   number, such as γ1, eps2 or gamma_1, counts as Greek. */
+const typedVars = new Set();
+function isGreekName(v) { const b = String(v).replace(/_?\d+$/, ''); return ownKey(GREEK, b) || /^[\u0370-\u03ff]$/.test(b); }
+function oddVars(expr) { return expr ? exprVars(expr).filter(v => typedVars.has(v)) : []; }
+function oddVarText(v) { return `“${v}” is not a number, so it is read as a variable, now ${fmt(G.vars[v] || defaultVarValue(v))}. Change its value under Variables in the Graph tab, or type a number in its place.`; }
+/* kind: 'node' (a hypothesis's weight, or c), 'edge' (an arrow's weight) or 'var' (a variable's value, a number only) */
+function refusedWeightText(txt, kind) {
+  if ((txt || '').trim() === '') {
+    if (kind === 'var') return 'A value is required, such as 1/2.';
+    return `A ${plain ? (kind === 'edge' ? 'fraction' : 'share') : 'value'} is required. Type 0 for none.`;
+  }
+  return kind === 'var' ? 'Could not read this. Type a number, such as 0.25 or 1/3.' : 'Could not read this. Type a decimal or a fraction, such as 0.25 or 1/3.';
+}
+let boxNoteSeq = 0, pendingBoxNote = null;
+function clearBoxNote(input) {
+  if (!input) return;
+  input.classList.remove('bad');
+  input.removeAttribute('aria-invalid');
+  const d = input._boxNote;
+  if (d) {
+    d.remove(); input._boxNote = null;
+    const rest = (input.getAttribute('aria-describedby') || '').split(' ').filter(x => x && x !== d.id).join(' ');
+    if (rest) input.setAttribute('aria-describedby', rest); else input.removeAttribute('aria-describedby');
+  }
+}
+function boxNote(input, text, level) {
+  clearBoxNote(input);
+  if (!input || !text || !input.isConnected) return;
+  const d = document.createElement('div');
+  d.className = 'box-note ' + (level === 'warn' ? 'warn' : 'err');
+  d.id = 'boxnote-' + (++boxNoteSeq);
+  d.setAttribute('role', level === 'warn' ? 'status' : 'alert');
+  d.textContent = text;
+  /* under the box's table (a Matrix tab table scrolls on its own), or under its label */
+  const anchor = input.closest('.mx-scroll') || input.closest('table') || input.closest('label') || input;
+  anchor.insertAdjacentElement('afterend', d);
+  input.setAttribute('aria-describedby', ((input.getAttribute('aria-describedby') || '') + ' ' + d.id).trim());
+  if (level !== 'warn') { input.classList.add('bad'); input.setAttribute('aria-invalid', 'true'); }
+  input._boxNote = d;
+}
+function refuseBox(input, kind) { boxNote(input, refusedWeightText(input.value, kind), 'err'); }
+/* A change that is stored is drawn again, which rebuilds the panel, so the amber line is put under the same box (by its id)
+   once renderAll() has finished, if the same thing is still selected */
+function selKeyNow() { return sel ? sel.type + ':' + (sel.id || sel.key || '') : ''; }
+function noteOddVars(input, expr) {
+  const odd = oddVars(expr);
+  pendingBoxNote = odd.length && input && input.id ? { id: input.id, vars: odd, sel: selKeyNow() } : null;
+}
+function applyPendingBoxNote() {
+  const p = pendingBoxNote; pendingBoxNote = null;
+  if (!p || p.sel !== selKeyNow()) return;
+  const el = document.getElementById(p.id);
+  if (el) boxNote(el, p.vars.map(oddVarText).join(' '), 'warn');
+}
 function weightText(q, expr) { return expr ? exprDisplay(expr) : editVal(q); }
 function rowSum(id) { let r = Q.ZERO; for (const e of G.edges) if (e.from === id) r = Q.add(r, e.g); return r; }
 function weightSum() { let t = Q.ZERO; for (const n of G.nodes) t = Q.add(t, n.w); return t; }
@@ -516,7 +593,9 @@ function renderCanvas() {
     const colored = n.color && !n.rejected;
     const tcol = colored ? `fill:${textOnColor(n.color)};` : '';
     const ty = nodeTextY(n);
+    /* a round circle (1.8.0) draws its label as up to three lines, one tspan each */
     const lab = lp ? `<text class="nlabel" y="${ty.label}" style="${tcol}">${esc(lp.base)}<tspan font-size="12" dy="5">${esc(lp.sub)}</tspan></text>`
+      : n.lines && n.lines.length > 1 ? `<text class="nlabel" style="font-size:15px;${tcol}">${n.lines.map((l, i) => `<tspan x="0" y="${n.lineY[i]}">${esc(l)}</tspan>`).join('')}</text>`
       : `<text class="nlabel" y="${ty.label}" style="font-size:15px;${tcol}">${esc(n.label)}</text>`;
     const flash = T && T.flashNodes && T.flashNodes.has(n.id);
     const wt = n.wvec ? `(${n.wvec.map(q => fmt(q)).join(', ')})` : (mode !== 'test' && !n.rejected && (nodeById(n.id) || {}).wexpr) ? exprDisplay(nodeById(n.id).wexpr) : fmt(n.w);
@@ -537,7 +616,9 @@ function renderCanvas() {
     const bo = badgeOffset(n);
     /* a claimed hypothesis (1.4.21) has a green badge with a tick in place of the line through its label */
     if (n.claimed) extra += `<g class="okbadge" transform="translate(${bo.x.toFixed(1)},${bo.y.toFixed(1)})"><circle r="9"/><path d="M${OK_TICK.map(([x, y]) => `${x},${y}`).join(' L')}"/></g>`;
-    else if (n.rejected) extra += `<line class="strike" x1="${(-n.rx * 0.6).toFixed(1)}" y1="${ty.label - 6}" x2="${(n.rx * 0.6).toFixed(1)}" y2="${ty.label - 6}"/>`;
+    else if (n.rejected) extra += !lp && n.lines && n.lines.length > 1
+      ? n.lines.map((l, i) => { const h = Math.min(n.rx * 0.6, textWidth(l, 15) / 2 + 4); return `<line class="strike" x1="${(-h).toFixed(1)}" y1="${n.lineY[i] - 6}" x2="${h.toFixed(1)}" y2="${n.lineY[i] - 6}"/>`; }).join('')
+      : `<line class="strike" x1="${(-n.rx * 0.6).toFixed(1)}" y1="${ty.label - 6}" x2="${(n.rx * 0.6).toFixed(1)}" y2="${ty.label - 6}"/>`;
     if (errNodes.has(n.id)) extra += `<g class="badge" transform="translate(${bo.x.toFixed(1)},${bo.y.toFixed(1)})"><circle r="9"/><text y="4">!</text></g>`;
     if (mode === 'test' && T) {
       /* a box's ring has a flat bottom, so its caption goes 4 px lower to keep clear of it (1.4.21) */
@@ -788,7 +869,9 @@ function renderStatus() {
   statusFixes = [];
   if (!G.nodes.length) { el.innerHTML = '<div class="msg"><span class="muted">No hypotheses yet.</span></div>'; return; }
   const nowLine = arrowsNowLine();
-  const ordered = V.filter(m => m.level === 'error').concat(V.filter(m => m.level === 'warn'));
+  /* 1.8.0: a word that is not a Greek letter's name, read as a variable, is a warning while it is in use */
+  const odd = Object.keys(G.vars || {}).filter(v => typedVars.has(v)).map(v => ({ level: 'warn', text: oddVarText(v) }));
+  const ordered = V.filter(m => m.level === 'error').concat(V.filter(m => m.level === 'warn'), odd);
   if (!ordered.length) {
     const ex = isAlphaExhaustive(G);
     /* the clinician view (1.3.5): the same three cases in everyday words; the errors and warnings below keep theirs */
@@ -839,6 +922,7 @@ function overviewPanel() {
   return `<h2>Graph</h2>
   <div class="form"><label for="graph-title">Title <span class="hint">Optional. Shown above the drawing and in the pictures.</span><input class="txt" id="graph-title" value="${esc(G.title || '')}" maxlength="${TITLE_MAX}" autocomplete="off" spellcheck="true"></label></div>
   <div class="row-actions" id="shapeRow"><span class="small">Shape</span><div class="seg" role="group" aria-label="Shape of the ${plain ? 'questions' : 'hypotheses'} on the drawing"><button data-action="shape" data-shape="circle" aria-pressed="${G.shape !== 'box'}">Circles</button><button data-action="shape" data-shape="box" aria-pressed="${G.shape === 'box'}">Boxes</button></div></div>
+  ${G.shape !== 'box' ? `<label class="chk" id="roundRow"><input type="checkbox" id="roundToggle"${G.round ? ' checked' : ''} aria-describedby="roundHint"> Keep circles round</label><p class="small muted" id="roundHint" style="margin:-4px 0 10px">Long labels wrap inside, and every circle is the same size.</p>` : ''}
   <label class="chk" id="descRow"><input type="checkbox" id="descToggle"${G.showDesc ? ' checked' : ''}> Show descriptions on the drawing</label>
   ${G.showDesc && G.nodes.length && G.nodes.every(n => !(n.desc || '').trim()) ? `<p class="small muted" id="descNone">${touchWords(`No descriptions yet. Click a ${plain ? 'question' : 'hypothesis'} and open Description and group.`)}</p>` : ''}
   ${tplW && mode === 'design' ? `<div class="tpl-w"><p class="small"><b>${WEIGHT_GEN[tplW.key].title}${WEIGHT_GEN[tplW.key].kind === 'kofm' ? '' : ' for any m'}.</b> ${WEIGHT_GEN[tplW.key].prompt || 'Type the initial weights of H1, H2, &hellip; separated by commas.'} ${WEIGHT_GEN[tplW.key].blurb} This replaces the current graph (Undo brings it back).</p>
@@ -3136,7 +3220,7 @@ async function showExport(kind) {
     } catch (err) { out.innerHTML = `<p class="err-text">✕ ${esc(err.message)}</p>`; }
   } else if (kind === 'tikz') {
     exportPayload = steps ? exportTikZPanels(stepP, { title: picTitle(), captions: true, comment: '% All the steps of the test side by side: the graph at the start and after each rejection.' }).text : sbs ? exportTikZPanels(currentPanels(), { title: picTitle() }).text : exportTikZ(vm, layout, { title: picTitle() });
-    out.innerHTML = codeBlock('TikZ', (steps ? stepsDesc + ' One scope per panel. ' : sbs ? sbsDesc + ' One scope per panel. ' : stepsWanted ? stepsMissingText() + ' So this is the graph on its own. ' : '') + 'Same positions and curvature as the canvas (1 cm = 60 px). Paste into a LaTeX or beamer document.' + (!sbs && vm.all ? ' All view: one line style per component and a key below the picture.' : ''), exportPayload, steps ? '-all-steps.tex' : sbs ? '-components.tex' : '.tex', 'text/x-tex');
+    out.innerHTML = codeBlock('TikZ', (steps ? stepsDesc + ' One scope per panel. ' : sbs ? sbsDesc + ' One scope per panel. ' : stepsWanted ? stepsMissingText() + ' So this is the graph on its own. ' : '') + 'Same positions and curvature as the canvas (1 cm = 60 px). Paste into a LaTeX or beamer document.' + (!sbs && vm.all ? ' All view: one line style per component and a key below the picture.' : '') + (tikzSpreadWanted(steps ? stepP.map(p => p.vm) : sbs ? currentPanels().map(p => p.vm) : [vm]) ? ' With Keep circles round and descriptions, the places are spread out a little, so no weight is hidden under a description.' : ''), exportPayload, steps ? '-all-steps.tex' : sbs ? '-components.tex' : '.tex', 'text/x-tex');
   } else if (kind === 'graphicalmcp') {
     exportPayload = exportGraphicalMCP(G);
     out.innerHTML = codeBlock('R code for graphicalMCP', !isEntangled(G) && testType() === 'simes-mixture' ? 'Initial graph, plus the test call when every hypothesis has a p-value. The call uses test_groups, which is graphicalMCP\'s own Simes within groups, Bonferroni between test, so its results match the Sketchpad\'s.' : isEntangled(G) ? 'graphicalMCP has no entangled graph object. The code builds each component and gives the intersection weights of the whole procedure, with a Bonferroni closed test by hand when every hypothesis has a p-value.' : 'Initial graph, plus the test call when every hypothesis has a p-value. For the parametric test, each block of known correlations becomes a test group. For Simes within groups, read the note in the code: graphicalMCP\'s grouped Simes test is the Sketchpad\'s Simes within groups, Bonferroni between, which can reject more.', exportPayload, '.R', 'text/plain');
@@ -3519,7 +3603,7 @@ function updateToolbar() {
   $('addNodeBtn').disabled = mode !== 'design';
   $('clearBtn').disabled = mode !== 'design' || !G.nodes.length;
   const a = $('alphaInput');
-  if (document.activeElement !== a) { a.value = fmtNum(G.alpha, 12); a.classList.remove('bad'); }
+  if (document.activeElement !== a) { a.value = fmtNum(G.alpha, 12); a.classList.remove('bad'); a.removeAttribute('aria-invalid'); }
   const sd = $('sidedSelect');
   if (sd && sd.value !== (G.sided === 'two' ? 'two' : 'one')) sd.value = G.sided === 'two' ? 'two' : 'one';
   /* plain language: "Allowance", and the p-value directions in words (1.3.1). The toolbar has almost no spare width at
@@ -3593,6 +3677,7 @@ function renderAll() {
   updatePresentBar();
   updateExportPanel();
   if (activeTab === 'export' && exportView && exportView !== 'load') showExport(exportView);
+  applyPendingBoxNote();
 }
 function setSel(s) {
   sel = s;
@@ -3637,6 +3722,7 @@ function openInline(target) {
   inl.value = shown;
   inl.style.width = target.kind === 'nodelabel' ? '120px' : '84px';
   inl.classList.remove('bad');
+  hideInlineNote();
   inl.hidden = false;
   positionInline();
   inl.focus(); inl.select();
@@ -3660,6 +3746,22 @@ function positionInline() {
   const w = inline.kind === 'nodelabel' ? 120 : 84;
   inl.style.left = (pt.x - wr.left - w / 2) + 'px';
   inl.style.top = (pt.y - wr.top - 15) + 'px';
+  /* the red line under the editor (1.8.0), kept inside the drawing */
+  const note = $('inlineNote');
+  if (!note.hidden) {
+    note.style.left = Math.max(4, Math.min(wr.width - 204, pt.x - wr.left - 100)) + 'px';
+    note.style.top = (pt.y - wr.top + 19) + 'px';
+  }
+}
+function showInlineNote(text) {
+  const note = $('inlineNote');
+  note.textContent = text; note.hidden = false;
+  inl.setAttribute('aria-invalid', 'true'); inl.setAttribute('aria-describedby', 'inlineNote');
+  positionInline();
+}
+function hideInlineNote() {
+  $('inlineNote').hidden = true;
+  inl.removeAttribute('aria-invalid'); inl.removeAttribute('aria-describedby');
 }
 function commitInline() {
   if (!inline) return true;
@@ -3673,10 +3775,13 @@ function commitInline() {
     return true;
   }
   const r = readWeight(txt);
-  if (!r) { inl.classList.add('bad'); inl.focus(); return false; }
+  if (!r) { inl.classList.add('bad'); showInlineNote(refusedWeightText(txt, cur.kind === 'edge' ? 'edge' : 'node')); inl.focus(); return false; }
   const q = r.q;
   if (!cur.isNew) checkpoint();
-  inline = null; inl.hidden = true;
+  inline = null; inl.hidden = true; hideInlineNote();
+  /* a word read as a variable is told in the hint on the drawing; the warning under the drawing stays while it is in use */
+  const odd = oddVars(r.expr);
+  if (odd.length) setTimeout(() => flashMessage(odd.map(oddVarText).join(' ')), 0);
   if (cur.kind === 'nodew') { const n = nodeById(cur.id); if (n) { n.w = q; n.wexpr = r.expr || undefined; } }
   else {
     const [a, b] = cur.key.split('>');
@@ -3689,7 +3794,7 @@ function commitInline() {
 function closeInline(cancel) {
   if (!inline) return;
   const cur = inline;
-  inline = null; inl.hidden = true;
+  inline = null; inl.hidden = true; hideInlineNote();
   if (cancel && cur.kind === 'edge' && cur.isNew) {
     G.edges = G.edges.filter(e => gKey(e.from, e.to) !== cur.key);
     hist.past.pop();
@@ -4078,22 +4183,29 @@ $('tab-graph').addEventListener('change', e => {
     if (testWaits(t, n.label)) return;
     checkpoint(); n.label = v; deferChange();
   } else if (t.id === 'node-w' && n) {
+    clearBoxNote(t);
     const r = readWeight(t.value);
-    if (!r) { t.classList.add('bad'); return; }
+    if (!r) { refuseBox(t, 'node'); return; }
     if (Q.eq(r.q, n.w) && (r.expr || '') === (n.wexpr || '')) return;
-    checkpoint(); n.w = r.q; n.wexpr = r.expr || undefined; deferChange();
+    checkpoint(); n.w = r.q; n.wexpr = r.expr || undefined; noteOddVars(t, r.expr); deferChange();
   } else if (t.dataset.var) {
+    clearBoxNote(t);
     const q = Q.parse(t.value);
-    if (!q) { t.classList.add('bad'); return; }
+    if (!q) { refuseBox(t, 'var'); return; }
     if (G.vars[t.dataset.var] && Q.eq(q, G.vars[t.dataset.var])) return;
     checkpoint(); G.vars[t.dataset.var] = q; CT = null; deferChange();
   } else if (t.dataset.cw != null && isEntangled(G)) {
+    clearBoxNote(t);
     const k = +t.dataset.cw, r = readWeight(t.value);
-    if (!r) { t.classList.add('bad'); return; }
+    if (!r) { refuseBox(t, 'node'); return; }
     if (Q.eq(r.q, G.ent.c[k]) && (r.expr || '') === ((G.ent.cexpr || [])[k] || '')) return;
-    checkpoint(); G.ent.c[k] = r.q; G.ent.cexpr = G.ent.cexpr || []; G.ent.cexpr[k] = r.expr || undefined; CT = null; deferChange();
+    checkpoint(); G.ent.c[k] = r.q; G.ent.cexpr = G.ent.cexpr || []; G.ent.cexpr[k] = r.expr || undefined; CT = null; noteOddVars(t, r.expr); deferChange();
   } else if (t.id === 'node-color-custom' && n) {
     setColors([n.id], validColor(t.value));
+  } else if (t.id === 'roundToggle') {
+    /* keep circles round (1.8.0): saved with the graph, so it can be undone */
+    if (t.checked === !!G.round) return;
+    checkpoint(); G.round = t.checked || undefined; setTimeout(() => { renderAll(); if (autoFit) fitView(); }, 0); scheduleHash();
   } else if (t.id === 'descToggle') {
     /* descriptions on the drawing (1.4.21): saved with the graph, so it can be undone */
     if (t.checked === !!G.showDesc) return;
@@ -4117,21 +4229,23 @@ $('tab-graph').addEventListener('change', e => {
     n.p = t.value.trim();
     resetTest(); whenReleased(renderAll); scheduleHash();
   } else if (t.dataset.edgeInput) {
+    clearBoxNote(t);
     const [a, b] = t.dataset.edgeInput.split('>');
     const r = readWeight(t.value);
-    if (!r) { t.classList.add('bad'); return; }
+    if (!r) { refuseBox(t, 'edge'); return; }
     const ex = edgeOf(a, b);
     if (ex && Q.eq(ex.g, r.q) && (r.expr || '') === (ex.expr || '')) return;
-    checkpoint(); setEdgeWeight(a, b, r.q, r.expr); deferChange();
+    checkpoint(); setEdgeWeight(a, b, r.q, r.expr); noteOddVars(t, r.expr); deferChange();
   } else if (t.id === 'edge-g' && sel && sel.type === 'edge') {
+    clearBoxNote(t);
     const [a, b] = sel.key.split('>');
     const r = readWeight(t.value);
-    if (!r) { t.classList.add('bad'); return; }
+    if (!r) { refuseBox(t, 'edge'); return; }
     const ex = edgeOf(a, b);
     if (ex && Q.eq(ex.g, r.q) && (r.expr || '') === (ex.expr || '')) return;
     checkpoint(); setEdgeWeight(a, b, r.q, r.expr);
     if (Q.isZero(r.q) && !r.expr) sel = null;
-    deferChange();
+    noteOddVars(t, r.expr); deferChange();
   } else if (t.id === 'edge-bend') {
     bendSliding = false; renderGraphPanel(); scheduleHash();
   }
@@ -4203,37 +4317,42 @@ $('tab-matrix').addEventListener('change', e => {
   if (t.id === 'dg-hide') { DG.hide = t.checked; renderDefaultGraph(); return; }
   if (t.id === 'mx-locks') { OPT.showLocks = t.checked; renderMatrixPanel(); if (activeTab === 'optimise') renderOptimisePanel(); return; }
   if (t.dataset.mc != null && isEntangled(G)) {
+    clearBoxNote(t);
     const k = +t.dataset.mc, r = readWeight(t.value);
-    if (!r) { t.classList.add('bad'); return; }
+    if (!r) { refuseBox(t, 'node'); return; }
     if (Q.eq(r.q, G.ent.c[k]) && (r.expr || '') === ((G.ent.cexpr || [])[k] || '')) return;
-    checkpoint(); G.ent.c[k] = r.q; G.ent.cexpr = G.ent.cexpr || []; G.ent.cexpr[k] = r.expr || undefined; CT = null; deferChange();
+    checkpoint(); G.ent.c[k] = r.q; G.ent.cexpr = G.ent.cexpr || []; G.ent.cexpr[k] = r.expr || undefined; CT = null; noteOddVars(t, r.expr); deferChange();
   } else if (t.dataset.mwk && isEntangled(G)) {
+    clearBoxNote(t);
     const [k, id] = t.dataset.mwk.split(':'), r = readWeight(t.value);
-    if (!r) { t.classList.add('bad'); return; }
+    if (!r) { refuseBox(t, 'node'); return; }
     const v = entViewGraph(G, +k), n = v.nodes.find(x => x.id === id);
     if (n && Q.eq(r.q, n.w) && (r.expr || '') === (n.wexpr || '')) return;
-    checkpoint(); setCompWeight(+k, id, r.q, r.expr); deferChange();
+    checkpoint(); setCompWeight(+k, id, r.q, r.expr); noteOddVars(t, r.expr); deferChange();
   } else if (t.dataset.mgk && isEntangled(G)) {
+    clearBoxNote(t);
     const [k, key] = t.dataset.mgk.split(':'), [a, b] = key.split('>'), r = readWeight(t.value);
-    if (!r) { t.classList.add('bad'); return; }
+    if (!r) { refuseBox(t, 'edge'); return; }
     const v = entViewGraph(G, +k), ex = v.edges.find(x => x.from === a && x.to === b);
     if ((ex && Q.eq(ex.g, r.q) && (r.expr || '') === (ex.expr || '')) || (!ex && Q.isZero(r.q) && !r.expr)) return;
-    checkpoint(); setCompEdge(+k, a, b, r.q, r.expr); deferChange();
+    checkpoint(); setCompEdge(+k, a, b, r.q, r.expr); noteOddVars(t, r.expr); deferChange();
   } else if (t.dataset.mw) {
     const n = nodeById(t.dataset.mw);
+    clearBoxNote(t);
     const r = readWeight(t.value);
-    if (!r) { t.classList.add('bad'); return; }
+    if (!r) { refuseBox(t, 'node'); return; }
     if (Q.eq(r.q, n.w) && (r.expr || '') === (n.wexpr || '')) return;
-    checkpoint(); n.w = r.q; n.wexpr = r.expr || undefined; deferChange();
+    checkpoint(); n.w = r.q; n.wexpr = r.expr || undefined; noteOddVars(t, r.expr); deferChange();
   } else if (t.dataset.mg) {
     const [a, b] = t.dataset.mg.split('>');
+    clearBoxNote(t);
     const r = readWeight(t.value);
-    if (!r) { t.classList.add('bad'); return; }
+    if (!r) { refuseBox(t, 'edge'); return; }
     const q = r.q;
     if (a !== b) {
       const ex = edgeOf(a, b);
       if ((ex && Q.eq(ex.g, q) && (r.expr || '') === (ex.expr || '')) || (!ex && Q.isZero(q) && !r.expr)) return;
-      checkpoint(); setEdgeWeight(a, b, q, r.expr); deferChange(); return;
+      checkpoint(); setEdgeWeight(a, b, q, r.expr); noteOddVars(t, r.expr); deferChange(); return;
     }
     if (a === b) {
       const old = G.diag[a] || Q.ZERO;
@@ -4535,11 +4654,28 @@ $('starterW').addEventListener('keydown', e => { if (e.key === 'Enter') { e.prev
 /* ---------- toolbar events ---------- */
 $('modeDesign').addEventListener('click', () => setMode('design'));
 $('modeTest').addEventListener('click', () => setMode('test'));
+let alphaMessage = '';
 $('alphaInput').addEventListener('change', e => {
   const q = Q.parse(e.target.value);
   const a = q ? Q.toNum(q) : NaN;
-  if (!(a > 0 && a < 1)) { e.target.classList.add('bad'); return; }
-  e.target.classList.remove('bad');
+  /* 1.8.0: the reason is told on the drawing, as the toolbar has no room for a line under the box; a value that is then
+     accepted takes the message away at once */
+  /* review of 1.8.0 (Niamh's choice, 19 December): the message is also in a hidden line linked to the box (alphaNote, an
+     alert), so a screen reader reads it at once and again on the box; up to the review it heard only "invalid" */
+  if (!(a > 0 && a < 1)) {
+    e.target.classList.add('bad'); e.target.setAttribute('aria-invalid', 'true');
+    alphaMessage = `${plainWords() ? 'The allowance' : '\u03b1'} must be a number between 0 and 1, such as 0.025.`;
+    $('alphaNote').textContent = alphaMessage; e.target.setAttribute('aria-describedby', 'alphaNote');
+    flashMessage(alphaMessage);
+    return;
+  }
+  e.target.classList.remove('bad'); e.target.removeAttribute('aria-invalid');
+  $('alphaNote').textContent = ''; e.target.removeAttribute('aria-describedby');
+  if (alphaMessage) {
+    if (designMessage === alphaMessage) designMessage = '';
+    if (T && T.message === alphaMessage) T.message = '';
+    alphaMessage = ''; updateHint();
+  }
   if (a === G.alpha) return;
   /* α and the sidedness wait while a test is running (1.4.34) */
   if (testWaits(e.target, fmtNum(G.alpha, 12))) return;
@@ -4733,11 +4869,37 @@ $('helpBtn').addEventListener('click', () => openModal('Help and shortcuts', tou
     <li><b>Parametric:</b> needs one-sided p-values whose statistics are multivariate normal, centred at zero when the effects are zero, with the correlations you enter (Xi et al., 2017, p. 920; gMCP manual).</li>
     <li><b>Weights that sum to less than 1</b> are valid but waste alpha (Hommel et al., 2007). The FDA guidance makes a total of 1 a key requirement (FDA, 2022, Appendix, section 8). <b>&epsilon;</b> is evaluated numerically as 1/1000.</li>
   </ul>
-  <p class="small muted">Weights are kept as exact fractions and shown as fractions when the denominator is 100 or less. Type decimals (0.25) or fractions (1/3).</p>`)));
+  <p class="small muted">Weights are kept as exact fractions and shown as fractions when the denominator is 100 or less. Type decimals (0.25) or fractions (1/3).</p>
+  <p id="helpContact"><b>Questions, or a fault to report?</b> Email Niamh Fitzgerald at <a class="ext" href="mailto:${esc(AUTHOR_EMAIL)}?subject=${encodeURIComponent('Multiplicity Graph Sketchpad ' + APP_VERSION)}">${esc(AUTHOR_EMAIL)}</a>.</p>`)));
+/* The self-test (1.8.0): the dialog opens at once with a line saying the checks are running, and the checks start once the
+   browser has drawn it (a frame, then a task). Up to 1.7.1 the checks ran first, so nothing showed for several seconds after
+   the click; on a phone the More menu stayed on screen, frozen. The checks still run in one go, so the page does not respond
+   until they finish. A second click while they run is ignored (up to 1.7.1 it waited and ran them all again). A click or tap
+   on the dialog's backdrop made while they ran waits too. So that it cannot close the results as they appear, a backdrop
+   click is ignored if its time stamp is before the results (selfTestShownAt), or if it arrives within SELFTEST_GRACE ms of
+   them: a tap on a touch screen may be stamped only when the page is free to handle it. The first line is a status region,
+   so a screen reader reads the result.
+   From the review of 1.8.0 (Niamh's choice, 19 December): Enter or Esc pressed while the checks run no longer closes the
+   results as they appear. The focus goes to the first line, not to ×, so a key pressed while they run has nothing to press,
+   and Esc is ignored as a backdrop click is (selfTestEarly). Up to the review, Enter pressed again on the Self-test button
+   acted on × once the checks finished. */
+let selfTestBusy = false, selfTestShownAt = -Infinity;
+const SELFTEST_GRACE = 600;
+function selfTestEarly(e) { return e.timeStamp < selfTestShownAt || performance.now() - selfTestShownAt < SELFTEST_GRACE; }
 function showSelfTest() {
-  const r = runAllSelfTests().concat(runClosureSelfTests(), runLiteratureSelfTests(), runEntangledSelfTests(), runGainSelfTests());
-  const passed = r.filter(x => x.pass).length;
-  openModal('Self-test', `<p><b>${passed} of ${r.length} checks passed.</b></p><ul class="check-list">${r.map(x => `<li><span class="${x.pass ? 'pass' : 'fail'}">${x.pass ? '✓ Pass' : '✕ Fail'}</span><span>${esc(x.name)}${x.detail ? `<br><span class="small muted">${esc(x.detail)}</span>` : ''}</span></li>`).join('')}</ul>`);
+  if (selfTestBusy) return;
+  selfTestBusy = true; selfTestShownAt = Infinity;
+  openModal('Self-test', '<p id="selfTestStatus" role="status" tabindex="-1"><b>Running the checks.</b> This can take several seconds. The page will not respond until they finish.</p><div id="selfTestList"></div>');
+  $('selfTestStatus').focus();
+  requestAnimationFrame(() => setTimeout(() => {
+    if (!$('selfTestStatus') || $('modal').hidden) { selfTestBusy = false; selfTestShownAt = -Infinity; return; }
+    let r;
+    try { r = runAllSelfTests().concat(runClosureSelfTests(), runLiteratureSelfTests(), runEntangledSelfTests(), runGainSelfTests()); }
+    finally { selfTestBusy = false; selfTestShownAt = performance.now(); }
+    const passed = r.filter(x => x.pass).length;
+    $('selfTestStatus').innerHTML = `<b>${passed} of ${r.length} checks passed.</b>`;
+    $('selfTestList').innerHTML = `<ul class="check-list">${r.map(x => `<li><span class="${x.pass ? 'pass' : 'fail'}">${x.pass ? '✓ Pass' : '✕ Fail'}</span><span>${esc(x.name)}${x.detail ? `<br><span class="small muted">${esc(x.detail)}</span>` : ''}</span></li>`).join('')}</ul>`;
+  }, 0));
 }
 $('debugBtn').addEventListener('click', showSelfTest);
 $('selftestBtn').addEventListener('click', () => { closeMenu(); showSelfTest(); });
@@ -4917,10 +5079,10 @@ $('versionBtn').textContent = 'v' + APP_VERSION;
 $('versionBtn').addEventListener('click', showAbout);
 
 $('modalClose').addEventListener('click', closeModal);
-$('modal').addEventListener('click', e => { if (e.target.id === 'modal') closeModal(); });
+$('modal').addEventListener('click', e => { if (e.target.id === 'modal' && !selfTestEarly(e)) closeModal(); });
 
 document.addEventListener('keydown', e => {
-  if (!$('modal').hidden) { if (e.key === 'Escape') closeModal(); return; }
+  if (!$('modal').hidden) { if (e.key === 'Escape' && !selfTestEarly(e)) closeModal(); return; }
   const tag = (e.target.tagName || '').toLowerCase();
   const typing = tag === 'input' || tag === 'textarea' || tag === 'select' || e.target.isContentEditable;
   const mod = e.ctrlKey || e.metaKey;

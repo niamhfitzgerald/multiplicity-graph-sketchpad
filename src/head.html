@@ -148,6 +148,12 @@ body.present .comp-bar, .comp-bar[hidden] { display: none; }
 .empty-hint div { max-width: 26em; }
 .inline-edit { position: absolute; z-index: 5; width: 84px; height: 30px; text-align: center; border: 2px solid var(--accent); border-radius: 6px; background: var(--surface); font-variant-numeric: tabular-nums; box-shadow: 0 4px 14px rgba(0,0,0,.15); }
 .inline-edit.bad { border-color: var(--err); }
+/* 1.8.0: a line under a weight box. Red: why a value was refused (an empty box, or one the page cannot read); the stored
+   value is unchanged. Amber: a word that is not a Greek letter's name was read as a variable. */
+.box-note { margin: 4px 0 10px; padding: 5px 8px; border-radius: 6px; font-size: 13px; line-height: 1.4; font-weight: 400; text-transform: none; letter-spacing: 0; }
+.box-note.err { color: var(--err); background: var(--err-soft); }
+.box-note.warn { color: var(--warn); background: var(--warn-soft); }
+.inline-note { position: absolute; z-index: 5; width: 200px; margin: 0; box-shadow: 0 4px 14px rgba(0,0,0,.15); }
 
 /* status bar = live validation */
 .status { border-top: 1px solid var(--line); background: var(--surface); padding: 8px 12px; display: grid; gap: 4px; max-height: 9.5em; overflow-y: auto; font-size: 14px; }
@@ -309,6 +315,8 @@ table.mx th { font-size: 13px; color: var(--muted); padding: 2px 4px; text-align
 table.mx th[scope="row"] { text-align: right; }
 table.mx td input { width: 4.4em; min-height: 32px; padding: 0 4px; text-align: center; border: 1px solid var(--line-strong); border-radius: 6px; background: var(--canvas); }
 table.mx td input.diag { background: var(--surface-2); color: var(--muted); }
+/* 1.8.0: a refused value in a Matrix tab cell is red, as in the other boxes (the rule above is more specific than td input.bad) */
+table.mx td input[aria-invalid="true"] { border-color: var(--err); background: var(--err-soft); }
 table.mx td.sum { padding: 0 6px; white-space: nowrap; font-size: 13px; }
 table.mx td.lockcell { white-space: nowrap; }
 table.mx td.lockcell input.locked { background: var(--accent-soft); border-color: var(--accent); }
@@ -350,6 +358,11 @@ footer .lock { display: inline-flex; gap: 6px; align-items: center; }
 .modal-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
 .check-list { margin: 0; padding: 0; list-style: none; display: grid; gap: 6px; font-size: 14px; }
 .check-list li { display: flex; gap: 8px; }
+/* 1.8.0: "✓ Pass" and "✕ Fail" stay on one line, at one width, so every name starts in the same place. Up to 1.7.1 a long
+   name squeezed the label, which broke after the tick (176 of 202 rows at 1400 px wide) */
+.check-list li > .pass, .check-list li > .fail { flex: none; white-space: nowrap; min-width: 4em; }
+/* the self-test's first line takes the focus while the checks run (review of 1.8.0); it is not a control, so no ring */
+#selfTestStatus:focus { outline: none; }
 .check-list .pass { color: var(--ok); font-weight: 700; }
 .check-list .fail { color: var(--err); font-weight: 700; }
 
@@ -522,7 +535,7 @@ table.t td:first-child { white-space: nowrap; }
       <button id="modeDesign" aria-pressed="true">Design</button>
       <button id="modeTest" aria-pressed="false">Test</button>
     </div>
-    <label class="field-inline" for="alphaInput"><span id="alphaLabel" title="Significance level">&alpha; =</span><input id="alphaInput" value="0.025" inputmode="decimal" autocomplete="off" aria-label="Significance level alpha"><span id="alphaPct" hidden></span></label>
+    <label class="field-inline" for="alphaInput"><span id="alphaLabel" title="Significance level">&alpha; =</span><input id="alphaInput" value="0.025" inputmode="decimal" autocomplete="off" aria-label="Significance level alpha"><span id="alphaPct" hidden></span></label><span id="alphaNote" class="sr-only" role="alert"></span>
     <select class="sel" id="sidedSelect" aria-label="Are the p-values one-sided or two-sided" title="Whether the p-values you enter are one-sided or two-sided. The parametric test needs one-sided p-values; the SAP text says which you chose.">
       <option value="one">one-sided p</option>
       <option value="two">two-sided p</option>
@@ -660,6 +673,7 @@ table.t td:first-child { white-space: nowrap; }
         <button class="btn small" id="presentBtn" title="Large view for talking a team through the graph">Present</button>
       </div>
       <input id="inlineEdit" class="inline-edit" hidden autocomplete="off" aria-label="Transition weight">
+      <div id="inlineNote" class="box-note err inline-note" role="alert" hidden></div>
       <div class="status" id="statusBar" aria-live="polite"></div>
     </section>
 
