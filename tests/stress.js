@@ -752,6 +752,9 @@ check('SAP text over 300 random graphs and every test type: structure, corrected
     } else if (!sap.heads.includes('Technical details')) return `graph ${k}: no technical details for ${tt}`;
     if (tt === 'parametric' && (sap.tables.length !== 3 || !t.includes('Xi et al. (2017, section 4.3, eq. 6)'))) return `graph ${k}: parametric table or citation missing`;
     if (tt === 'simes-groups' && !/more conservative than the Bonferroni mixture/.test(t)) return `graph ${k}: Simes-within-groups attribution`;
+    /* the assumption in the procedure sentence (1.8.0): within each group for Simes within groups, among all for weighted Simes */
+    if (tt === 'simes-groups' && !t.includes('The procedure assumes positively dependent test statistics within each group;')) return `graph ${k}: Simes within groups assumption`;
+    if (tt === 'simes' && !t.includes('The procedure assumes positively dependent test statistics;')) return `graph ${k}: weighted Simes assumption`;
     if (tt === 'simes' && !/Benjamini and Heller, 2007/.test(t)) return `graph ${k}: Simes validity citation`;
     /* negative correlation: Block, Savits and Wang (2008), Example 1, p. 4109, beside Samuel-Cahn (1996) (1.4.36) */
     if (tt === 'simes' && !/\(Samuel-Cahn, 1996; Block, Savits and Wang, 2008, Example 1\)/.test(t)) return `graph ${k}: negative correlation citation`;

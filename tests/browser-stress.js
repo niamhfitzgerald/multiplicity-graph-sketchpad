@@ -694,7 +694,9 @@ async function step(name, fn) {
     await page.keyboard.press('Escape'); if (!(await page.locator('#modal').isHidden())) return 'esc close';
     await page.keyboard.press('?'); await sleep(50); if (await page.locator('#modal').isHidden()) return '? shortcut';
     await page.click('#modal', { position: { x: 5, y: 5 } }); if (!(await page.locator('#modal').isHidden())) return 'backdrop close';
-    await page.click('#moreMenu summary'); await page.click('#selftestBtn'); await sleep(3000);
+    /* 1.8.0: the dialog opens first and the result line replaces "Running the checks", so wait for the result */
+    await page.click('#moreMenu summary'); await page.click('#selftestBtn');
+    await page.waitForFunction(() => /checks passed/.test((document.querySelector('#modalBody p') || {}).textContent || ''), null, { timeout: 60000 }).catch(() => {});
     const st = await page.locator('#modalBody p').first().innerText(); const mm = /(\d+) of (\d+) checks passed/.exec(st); if (!mm || mm[1] !== mm[2] || +mm[2] < 110) return 'self-test: ' + st;
     await page.click('#modalClose');
     /* 1.4.10: the footer button reads "Self-test" (it read "debug" up to 1.4.9) */
@@ -1381,7 +1383,9 @@ async function step(name, fn) {
       'entangledDesign.export: only with Plain language on: #fileName, #sbsNote, export:cite, export:sbs',
       'entangledDesign.export: only with Plain language off: #fileName, #greenRow, #greenToggle, #sbsNote, #sbsRow, #sbsToggle, export:cite, export:sbs',
       ...['design', 'stepStart'].flatMap(v => [`${v}.export: only with Plain language on: #fileName, export:cite, export:steps`, `${v}.export: only with Plain language off: #fileName, #greenRow, #greenToggle, #stepsRow, #stepsToggle, export:cite, export:steps`]),
-      ...['design', 'stepStart', 'entangledDesign'].flatMap(v => [`${v}.graph: only with Plain language on: #descRow, #descToggle, #graph-title, #shapeRow, action:shape`, `${v}.graph: only with Plain language off: #descRow, #descToggle, #graph-title, #shapeRow, action:shape`]),
+      /* 1.8.0: the "Keep circles round" tick and its hint (#roundRow, #roundToggle, #roundHint), in both views, on the same
+         line, so that line is listed whole */
+      ...['design', 'stepStart', 'entangledDesign'].flatMap(v => [`${v}.graph: only with Plain language on: #descRow, #descToggle, #graph-title, #roundHint, #roundRow, #roundToggle, #shapeRow, action:shape`, `${v}.graph: only with Plain language off: #descRow, #descToggle, #graph-title, #roundHint, #roundRow, #roundToggle, #shapeRow, action:shape`]),
       /* 1.4.35: templates from the literature check of 4 December 2026, in picker order, in both views; Procedure B2
          (dmitrienkoB2) with Plain language off only. 1.4.38: the Export tab's "How to cite" button (export:cite), in both
          views (Niamh's approval of the citing plan, 9 December); it shares the export lines above, so they are listed whole. */
@@ -3819,21 +3823,39 @@ async function step(name, fn) {
     if (out) return out;
   });
 
-  await step('Quick start (1.4.23): docs/quick-start.md is there, with the version the footer shows; every name in bold in it is the label of its control on the page, or for a name with no one place any button, menu item, tab or tick box (fresh page, Test tab, after Run test, Export tab); its two screenshots are there at 1200 x 720, each with alt text; the README and the user guide link to it; the first line of Help links to it on the live site (the Open Graph address plus docs/quick-start.html), in a new tab', async () => {
+  await step('Quick start (1.4.23): docs/quick-start.md is there, with the version the footer shows; every name in bold in it is the label of its control on the page, or for a name with no one place any button, menu item, tab or tick box (fresh page, Test tab, after Run test, Export tab); its two screenshots are there at 1200 x 720, each with alt text; from 1.8.0 its "How do I…?" section has a PNG picture for each of nine tasks, and each task\'s numbers run 1, 2, ... with a ring named for each in the picture\'s alt text; the README and the user guide link to it; the first line of Help links to it on the live site (the Open Graph address plus docs/quick-start.html), in a new tab', async () => {
     const fsm = require('fs'), dir = path.dirname(FILE.replace('file://', '')), qp = path.join(dir, 'docs', 'quick-start.md');
     if (!fsm.existsSync(qp)) return 'docs/quick-start.md is missing';
     const md = fsm.readFileSync(qp, 'utf8');
     let out = '';
     const ver = (await page.locator('#versionBtn').innerText()).trim().replace(/^v/, ''), vm = md.match(/· version (\S+)/);
     if (!vm || vm[1] !== ver) out += `the version line says ${vm ? vm[1] : 'nothing'}, the footer ${ver}. `;
-    const pics = [...md.matchAll(/!\[([^\]]*)\]\(([^)]+)\)/g)];
-    if (pics.length !== 2) out += `${pics.length} pictures, not 2. `;
-    for (const [, alt, src] of pics) {
+    /* the two screenshots of 1.4.23 in markdown, and from 1.8.0 one picture for each task under "How do I…?", as an img tag
+       with the width to show it at (its pictures are taken at twice that, or 1.35 times for the presentation view) */
+    const IMG = /<img src="([^"]+)" width="(\d+)" alt="([^"]*)">/g;
+    const pics = [...[...md.matchAll(/!\[([^\]]*)\]\(([^)]+)\)/g)].map(m => [m[0], m[1], m[2], 0]), ...[...md.matchAll(IMG)].map(m => [m[0], m[3], m[1], +m[2]])];
+    const HOW = ['template', 'add', 'arrow', 'weight', 'test', 'step', 'download', 'share', 'present'];
+    if (pics.length !== 2 + HOW.length) out += `${pics.length} pictures, not ${2 + HOW.length}. `;
+    for (const [, alt, src, shown] of pics) {
       if (!alt.trim()) out += `${src} has no alt text. `;
       const fp = path.join(dir, 'docs', src);
       if (!fsm.existsSync(fp)) { out += `${src} is missing. `; continue; }
       const png = fsm.readFileSync(fp), w = png.readUInt32BE(16), h = png.readUInt32BE(20);
-      if (w !== 1200 || h !== 720) out += `${src} is ${w} x ${h}. `;
+      if (png.toString('latin1', 1, 4) !== 'PNG') out += `${src} is not a PNG. `;
+      if (/^quick-start-how-/.test(src)) { if (w < 700 || w > 1700 || h > 1400) out += `${src} is ${w} x ${h}. `; if (!shown || shown > w || shown < w / 2.5) out += `${src} is shown ${shown || 'at its own'} width for ${w} px. `; }
+      else if (w !== 1200 || h !== 720) out += `${src} is ${w} x ${h}. `;
+    }
+    for (const k of HOW) if (!pics.some(([, , src]) => src === `quick-start-how-${k}.png`)) out += `no picture quick-start-how-${k}.png. `;
+    /* each "How do I…?" task: its numbers (1), (2), ... run in order from 1, and its picture's alt text names a ring for each */
+    const how = md.split('## How do I…?')[1];
+    if (!how) out += 'no "How do I…?" section. ';
+    else for (const part of how.split('\n## ')[0].split('\n### ').slice(1)) {
+      const title = part.split('\n')[0], im = part.match(/<img src="([^"]+)" width="(\d+)" alt="([^"]*)">/), pic = im && [im[0], im[3]];
+      const text = part.replace(IMG, ''), nums = [...text.matchAll(/\((\d)\)/g)].map(m => +m[1]);
+      if (!pic) { out += `"${title}" has no picture. `; continue; }
+      if (!nums.length || nums.some((n, i) => n !== i + 1)) out += `"${title}": numbers ${nums.join(', ')}. `;
+      for (const n of nums) if (!new RegExp(`\\b[Rr]ing ${n}\\b`).test(pic[1])) out += `"${title}": the alt text names no ring ${n}. `;
+      if (new RegExp(`\\b[Rr]ing ${nums.length + 1}\\b`).test(pic[1])) out += `"${title}": the alt text names a ring the text does not. `;
     }
     if (!fsm.readFileSync(path.join(dir, 'README.md'), 'utf8').includes('](docs/quick-start.md)')) out += 'the README does not link to it. ';
     if (!fsm.readFileSync(path.join(dir, 'docs', 'user-guide.md'), 'utf8').includes('](quick-start.md)')) out += 'the user guide does not link to it. ';
@@ -3847,7 +3869,10 @@ async function step(name, fn) {
       'Run test': '#tab-test [data-action="run"]', 'Step through it': '#tab-test [data-action="enter-test"]',
       'Step': '#tab-test [data-action="step"]', 'Reset': '#tab-test [data-action="reset"]',
       'Download': '#downloadBtn', 'Present': '#presentBtn', 'Plain language': 'label.plain-switch',
-      'SAP / protocol text': '#tab-export [data-export="sap"]', 'Share link': '#tab-export [data-export="link"]', 'Save as a file': '#tab-export [data-export="json"]'
+      'SAP / protocol text': '#tab-export [data-export="sap"]', 'Share link': '#tab-export [data-export="link"]', 'Save as a file': '#tab-export [data-export="json"]',
+      /* 1.8.0, "How do I…?" */
+      '+ Hypothesis': '#addNodeBtn', 'Step back': '#tab-test [data-action="step-back"]', 'Open a saved graph': '#tab-export [data-export="load"]',
+      'Next →': '.present-bar .btn.primary', 'Exit': '.present-bar .btn:last-child'
     };
     const ctx = await b.newContext({ viewport: { width: 1400, height: 900 } });
     ctx.setDefaultTimeout(8000);
@@ -6597,7 +6622,7 @@ async function step(name, fn) {
     if (out) return out;
   });
 
-  await step('Simes within groups, Bonferroni between (1.7.0), the exports: on simple successive I (H1, H2 primary, H3 secondary, H4 in no group) the Export tab\'s graphicalMCP code has test_groups list(c(1, 2), c(3), c(4)) with "simes", "simes", "bonferroni" and no NOTE, and its description names the new test; the gMCP code has no test call and says to use the graphicalMCP code; the SAP text describes eq. 8 and lists Lu (2016); How to cite gives (Bretz et al., 2009, 2011); the Power tab\'s R code has the same test groups; a saved file and a share link reopen with the test chosen; About gives the new notes; for an entangled graph the Power tab\'s R code names the test', async () => {
+  await step('Simes within groups, Bonferroni between (1.7.0), the exports: on simple successive I (H1, H2 primary, H3 secondary, H4 in no group) the Export tab\'s graphicalMCP code has test_groups list(c(1, 2), c(3), c(4)) with "simes", "simes", "bonferroni" and no NOTE, and its description names the new test; the gMCP code has no test call and says to use the graphicalMCP code; the SAP text describes eq. 8 and lists Lu (2016); How to cite gives (Bretz et al., 2009, 2011; Lu, 2016) from 1.8.0; the Power tab\'s R code has the same test groups; a saved file and a share link reopen with the test chosen; About gives the new notes; for an entangled graph the Power tab\'s R code names the test', async () => {
     let out = '';
     const errs = [];
     const ctx = await b.newContext({ viewport: { width: 1400, height: 1000 } });
@@ -6635,7 +6660,7 @@ async function step(name, fn) {
       /* How to cite */
       await exportText('cite');
       const sent = await q.locator('#citeSentence').innerText();
-      if (!sent.includes('(Bretz et al., 2009, 2011).')) out += `sentence for a paper: ${sent}. `;
+      if (!sent.includes('(Bretz et al., 2009, 2011; Lu, 2016).')) out += `sentence for a paper: ${sent}. `;
       /* Power tab R code */
       await q.click('#tabbtn-power'); await q.waitForTimeout(100);
       const sr = q.locator('#det-simr'); if (!(await sr.evaluate(x => x.open))) { await sr.locator('summary').click(); await q.waitForTimeout(80); }
@@ -6788,6 +6813,641 @@ async function step(name, fn) {
     if (out) return out;
   });
 
+  /* 1.8.0: the self-test opens straight away. Up to 1.7.1 the checks ran before the dialog opened, so nothing showed for
+     several seconds; on a phone the More menu stayed on screen, frozen, and a tap made meanwhile acted once the checks had
+     finished (on the dialog's backdrop, it closed the results). A counter of animation frames shows that the browser drew at
+     least one frame between the click and the start of the checks. */
+  await step('The self-test opens straight away (1.8.0): from the footer button at 1400 x 900 and from the More menu at 390 x 664 with touch, the dialog shows "Running the checks" and a frame is drawn before the checks start; a backdrop click made while they run does not close the results (by its time stamp, or as it arrives within 600 ms of them); a second start while they run is ignored; the result line is a status region; a backdrop click a second later closes the dialog', async () => {
+    let out = '';
+    const touch = { viewport: { width: 390, height: 664 }, hasTouch: true, isMobile: true };
+    for (const [at, opts, viaMenu] of [['1400 x 900, footer button', {}, false], ['390 x 664 with touch, More menu', touch, true]]) {
+      const { c, p } = await page144(opts);
+      try {
+        await p.evaluate(() => {
+          window.__frames = 0; (function f() { window.__frames++; requestAnimationFrame(f); })();
+          window.__st = {}; window.__runs = 0;
+          const snap = () => ({ frames: window.__frames, hidden: document.getElementById('modal').hidden, text: document.getElementById('modalBody').textContent, menuOpen: document.getElementById('moreMenu').open });
+          for (const id of ['debugBtn', 'selftestBtn']) document.getElementById(id).addEventListener('click', () => { window.__st.click = snap(); }, true);
+          const f = runAllSelfTests; window.runAllSelfTests = function () { window.__runs++; if (window.__runs === 1) { window.__st.start = snap(); showSelfTest(); } return f(); };
+        });
+        /* Playwright waits on the page after a click, and the checks keep it busy for several seconds */
+        if (viaMenu) { await p.click('#moreMenu summary'); await p.click('#selftestBtn', { timeout: 60000 }); } else await p.click('#debugBtn', { timeout: 60000 });
+        await new Promise(r => setTimeout(r, 400));
+        await p.mouse.click(5, 5);
+        await p.waitForFunction(() => /checks passed/.test(document.getElementById('modalBody').textContent), null, { timeout: 60000 }).catch(() => {});
+        await p.waitForTimeout(300);
+        const r = await p.evaluate(() => { const s = document.getElementById('selfTestStatus'); return { st: window.__st, runs: window.__runs, hidden: document.getElementById('modal').hidden, title: document.getElementById('modalTitle').textContent, status: s && s.textContent, role: s && s.getAttribute('role'), items: document.querySelectorAll('#selfTestList li').length }; });
+        const { click, start } = r.st;
+        if (!click || !start) out += `${at}: the click or the start of the checks was not seen. `;
+        else {
+          if (start.hidden || !/^Running the checks\./.test(start.text)) out += `${at}: when the checks started the dialog showed "${start.text.slice(0, 60)}" (hidden ${start.hidden}). `;
+          if (!(start.frames > click.frames)) out += `${at}: no frame was drawn between the click and the start of the checks. `;
+          if (start.menuOpen) out += `${at}: the More menu was still open when the checks started. `;
+        }
+        if (r.runs !== 1) out += `${at}: the checks ran ${r.runs} times; a second start while they ran should be ignored. `;
+        if (r.hidden) out += `${at}: the backdrop click made while the checks ran closed the results. `;
+        if (r.title !== 'Self-test' || !/^\d+ of \d+ checks passed\.$/.test(r.status || '') || r.role !== 'status' || r.items < 200) out += `${at}: the result reads "${r.status}" (role ${r.role}, ${r.items} items, title ${r.title}). `;
+        /* 600 ms after the results a backdrop click closes the dialog again */
+        await p.waitForTimeout(700); await p.mouse.click(5, 5); await p.waitForTimeout(150);
+        if (!(await p.evaluate(() => document.getElementById('modal').hidden))) out += `${at}: a backdrop click after the results did not close the dialog. `;
+      } finally { await c.close(); }
+    }
+    if (out) return out;
+  });
+
+  /* 1.8.0: "✓ Pass" on one line. Up to 1.7.1 each row was a flex row in which a long name squeezed the label, so it broke
+     after the tick (176 of 202 rows at 1400 px, all at 390 px), and the names started at different places. Lines are
+     counted from the label's text, since a flex item stretches to the row's height. */
+  await step('Self-test rows (1.8.0): after the self-test, at 1400, 768, 390 and 320 px wide, no "✓ Pass" label breaks over two lines and every name starts at the same place; a "✕ Fail" row lines up with them too', async () => {
+    let out = '';
+    const { c, p } = await page144({});
+    try {
+      await p.click('#debugBtn', { timeout: 60000 });
+      await p.waitForFunction(() => /checks passed/.test(document.getElementById('modalBody').textContent), null, { timeout: 60000 });
+      /* a Fail row, as the page writes one, so that its label is tested too */
+      await p.evaluate(() => document.querySelector('.check-list').insertAdjacentHTML('beforeend', '<li id="fakeFail"><span class="fail">✕ Fail</span><span>A made-up failing check with a long name, to see that the label stays on one line beside it<br><span class="small muted">detail</span></span></li>'));
+      for (const w of [1400, 768, 390, 320]) {
+        await p.setViewportSize({ width: w, height: 800 }); await p.waitForTimeout(200);
+        const r = await p.evaluate(() => {
+          const lines = s => { const rg = document.createRange(); rg.selectNodeContents(s); return new Set([...rg.getClientRects()].map(x => Math.round(x.top))).size; };
+          const lis = [...document.querySelectorAll('.check-list li')];
+          const xs = lis.map(li => li.children[1].getBoundingClientRect().left);
+          return { n: lis.length, wrapped: lis.filter(li => lines(li.firstElementChild) > 1).map(li => li.children[1].textContent.slice(0, 40)), minX: Math.min(...xs), maxX: Math.max(...xs), failX: document.querySelector('#fakeFail').children[1].getBoundingClientRect().left, sideways: document.getElementById('modalBody').scrollWidth > document.getElementById('modalBody').clientWidth + 1 };
+        });
+        if (r.n < 200) out += `${w} px: only ${r.n} rows. `;
+        if (r.wrapped.length) out += `${w} px: ${r.wrapped.length} labels break over two lines, such as beside "${r.wrapped[0]}". `;
+        if (r.maxX - r.minX > 1) out += `${w} px: the names start between ${Math.round(r.minX)} and ${Math.round(r.maxX)} px (the Fail row at ${Math.round(r.failX)}). `;
+        if (r.sideways) out += `${w} px: the dialog scrolls sideways. `;
+      }
+    } finally { await c.close(); }
+    if (out) return out;
+  });
+
+  /* 1.8.0: messages for weight boxes (Niamh's recording of 11 December: "ghh" typed as H1's weight became a variable at
+     1/2 with no word, and the graph showed as valid). Up to 1.7.1 an empty weight box was read as 0 (an empty arrow weight
+     deleted the arrow), and a value the page could not read only turned the box red. */
+  await step('Weight boxes say what is wrong (1.8.0): an empty box is refused with "A value is required" and a value the page cannot read with "Could not read this", in the Graph tab, on the drawing, for an arrow, in the Matrix tab and for a variable, with the stored value kept; a word such as "ghh" becomes a variable with an amber line under the box and a warning under the drawing, a Greek name does not; α says why on the drawing, until a good value is typed; the clinician view says share and fraction', async () => {
+    let out = '';
+    const { c, p } = await page144({});
+    try {
+      const ev = f => p.evaluate(f);
+      const noteOf = sel => p.evaluate(s => { const i = document.querySelector(s); if (!i) return { note: 'no box' }; const id = (i.getAttribute('aria-describedby') || '').split(' ').filter(x => /^boxnote-/.test(x)).pop(); const d = id && document.getElementById(id); return { note: d ? d.textContent : null, cls: d ? d.className : '', inv: i.getAttribute('aria-invalid') === 'true', bad: i.classList.contains('bad') }; }, sel);
+      const status = () => ev(() => document.getElementById('statusBar').innerText.replace(/\s+/g, ' '));
+      const typeIn = async (sel, v) => { await p.fill(sel, v); await p.press(sel, 'Tab'); await p.waitForTimeout(300); };
+      await p.locator('[data-node]').first().click(); await p.waitForTimeout(150);
+      const w0 = await ev(() => Q.exact(G.nodes[0].w));
+      /* Graph tab: empty, unreadable, a word, a Greek name, a number */
+      await typeIn('#node-w', '');
+      let r = await noteOf('#node-w');
+      if (r.note !== 'A value is required. Type 0 for none.' || !r.inv || !r.bad || !/err/.test(r.cls)) out += `Graph tab, empty: ${JSON.stringify(r)}. `;
+      if ((await ev(() => Q.exact(G.nodes[0].w))) !== w0) out += 'Graph tab, empty: the weight changed. ';
+      await typeIn('#node-w', '1//2');
+      r = await noteOf('#node-w');
+      if (r.note !== 'Could not read this. Type a decimal or a fraction, such as 0.25 or 1/3.' || !r.inv) out += `Graph tab, unreadable: ${JSON.stringify(r)}. `;
+      await typeIn('#node-w', 'ghh');
+      r = await noteOf('#node-w');
+      const word = '\u201cghh\u201d is not a number, so it is read as a variable, now 1/2. Change its value under Variables in the Graph tab, or type a number in its place.';
+      if (r.note !== word || r.inv || r.bad || !/warn/.test(r.cls)) out += `Graph tab, word: ${JSON.stringify(r)}. `;
+      if ((await ev(() => G.nodes[0].wexpr + ' ' + Q.exact(G.nodes[0].w))) !== 'ghh 1/2') out += 'Graph tab, word: not stored as the variable ghh at 1/2. ';
+      if (!(await status()).includes('Warning: ' + word)) out += `Graph tab, word: the drawing says "${(await status()).slice(0, 120)}". `;
+      /* the variable's own box: empty */
+      await ev(() => setSel(null)); await p.waitForTimeout(150);
+      if (await p.locator('#var-ghh').count()) {
+        if (!(await ev(() => (document.getElementById('det-vars') || {}).open))) { await p.click('#det-vars > summary'); await p.waitForTimeout(100); }
+        await typeIn('#var-ghh', '');
+        r = await noteOf('#var-ghh');
+        if (r.note !== 'A value is required, such as 1/2.' || !r.inv) out += `Variable, empty: ${JSON.stringify(r)}. `;
+      } else out += 'No box for the variable ghh. ';
+      await p.locator('[data-node]').first().click(); await p.waitForTimeout(150);
+      await typeIn('#node-w', 'gamma');
+      r = await noteOf('#node-w');
+      if (r.note || /\u201cgamma\u201d/.test(await status())) out += `Graph tab, Greek name: a line was shown (${r.note}). `;
+      await typeIn('#node-w', '1/2');
+      if (!/^\u2713 Valid graph\./.test(await status())) out += `Graph tab, back to 1/2: the drawing says "${(await status()).slice(0, 80)}". `;
+      /* the drawing's editor */
+      const nb = await p.locator('[data-node]').first().boundingBox();
+      await p.mouse.dblclick(nb.x + nb.width / 2, nb.y + nb.height / 2 + 14); await p.waitForTimeout(150);
+      await p.fill('#inlineEdit', ''); await p.keyboard.press('Enter'); await p.waitForTimeout(150);
+      r = await ev(() => ({ open: !document.getElementById('inlineEdit').hidden, note: (n => n && !n.hidden ? n.textContent : null)(document.getElementById('inlineNote')), inv: document.getElementById('inlineEdit').getAttribute('aria-invalid'), w: Q.exact(G.nodes[0].w) }));
+      if (!r.open || r.note !== 'A value is required. Type 0 for none.' || r.inv !== 'true' || r.w !== '1/2') out += `Drawing, empty: ${JSON.stringify(r)}. `;
+      await p.keyboard.press('Escape'); await p.waitForTimeout(120);
+      if (!(await ev(() => (document.getElementById('inlineNote') || { hidden: true }).hidden))) out += 'Drawing: the line stayed after Esc. ';
+      await p.mouse.dblclick(nb.x + nb.width / 2, nb.y + nb.height / 2 + 14); await p.waitForTimeout(150);
+      await p.fill('#inlineEdit', 'ghh'); await p.keyboard.press('Enter'); await p.waitForTimeout(300);
+      if (!(await ev(() => document.getElementById('hintText').textContent)).includes('\u201cghh\u201d is not a number')) out += 'Drawing, word: the hint does not say so. ';
+      await ev(() => { undo(); });
+      await p.waitForTimeout(150);
+      /* an arrow emptied keeps the arrow */
+      const ne = await ev(() => G.edges.length);
+      await ev(() => setSel({ type: 'edge', key: gKey(G.edges[0].from, G.edges[0].to) })); await p.waitForTimeout(100);
+      await typeIn('#edge-g', '');
+      r = await noteOf('#edge-g');
+      if (r.note !== 'A value is required. Type 0 for none.' || !r.inv || (await ev(() => G.edges.length)) !== ne) out += `Arrow, empty: ${JSON.stringify(r)}, arrows ${await ev(() => G.edges.length)} of ${ne}. `;
+      /* Matrix tab: the line under the table, the cell red */
+      await ev(() => setSel(null)); await p.click('#tabbtn-matrix'); await p.waitForTimeout(150);
+      const mw = await ev(() => 'mw-' + G.nodes[1].id);
+      await typeIn('#' + mw, '');
+      r = await noteOf('#' + mw);
+      const under = await p.evaluate(id => { const i = document.getElementById(id), d = document.getElementById((i.getAttribute('aria-describedby') || '').split(' ').pop()); return !!d && d.previousElementSibling === i.closest('.mx-scroll'); }, mw);
+      const red = await p.evaluate(id => { const n = document.querySelector('.box-note.err'); return !!n && getComputedStyle(document.getElementById(id)).borderTopColor === getComputedStyle(n).color; }, mw);
+      if (r.note !== 'A value is required. Type 0 for none.' || !r.inv || !under || !red) out += `Matrix tab, empty: ${JSON.stringify(r)}, under the table ${under}, red ${red}. `;
+      /* α */
+      const a0 = await ev(() => G.alpha);
+      await typeIn('#alphaInput', '');
+      r = await ev(() => ({ bad: document.getElementById('alphaInput').classList.contains('bad'), inv: document.getElementById('alphaInput').getAttribute('aria-invalid'), hint: document.getElementById('hintText').textContent, alpha: G.alpha }));
+      if (!r.bad || r.inv !== 'true' || r.hint !== '\u03b1 must be a number between 0 and 1, such as 0.025.' || r.alpha !== a0) out += `α, empty: ${JSON.stringify(r)}. `;
+      await typeIn('#alphaInput', '0.025');
+      if ((await ev(() => document.getElementById('hintText').textContent)).includes('must be a number')) out += 'α: the message stayed after a good value. ';
+      /* the clinician view's words */
+      await p.click('#tabbtn-graph'); await p.check('#plainToggle'); await p.waitForTimeout(150);
+      await p.locator('[data-node]').first().click(); await p.waitForTimeout(150);
+      await typeIn('#node-w', '');
+      r = await noteOf('#node-w');
+      if (r.note !== 'A share is required. Type 0 for none.') out += `Clinician view, empty share: "${r.note}". `;
+      await ev(() => setSel({ type: 'edge', key: gKey(G.edges[0].from, G.edges[0].to) })); await p.waitForTimeout(100);
+      await typeIn('#edge-g', '');
+      r = await noteOf('#edge-g');
+      if (r.note !== 'A fraction is required. Type 0 for none.') out += `Clinician view, empty fraction: "${r.note}". `;
+    } finally { await c.close(); }
+    if (out) return out;
+  });
+
+  /* 1.8.0: Niamh's email, for anyone who wants to contact her (her choice of address, 18 December): the last line of the
+     Help dialog, in both views and on a touch screen, and the last line of the quick start. The Help link fills in the
+     subject with the version; the quick start's does not, so it needs no change at each release. */
+  await step('Email in Help and the quick start (1.8.0): the last line of the Help dialog, with Plain language off and on and at 390 x 664 with touch, reads "Questions, or a fault to report? Email Niamh Fitzgerald at niamhfitzgerald@btinternet.com." and links to it with the subject "Multiplicity Graph Sketchpad" and the version, in the same tab; the last line of docs/quick-start.md says the same, with the subject "Multiplicity Graph Sketchpad"', async () => {
+    let out = '';
+    const line = 'Questions, or a fault to report? Email Niamh Fitzgerald at niamhfitzgerald@btinternet.com.';
+    for (const [at, opts, plainOn] of [['1400 x 900', {}, false], ['1400 x 900, Plain language', {}, true], ['390 x 664 with touch', { viewport: { width: 390, height: 664 }, hasTouch: true, isMobile: true }, false]]) {
+      const { c, p } = await page144(opts);
+      try {
+        if (plainOn) await p.evaluate(() => setPlain(true));
+        await p.evaluate(() => document.getElementById('helpBtn').click()); await p.waitForTimeout(150);
+        const r = await p.evaluate(() => { const ps = [...document.querySelectorAll('#modalBody > p')], last = ps[ps.length - 1], a = last && last.querySelector('a'); return { title: document.getElementById('modalTitle').textContent, text: last ? last.textContent.replace(/\s+/g, ' ').trim() : '', id: last && last.id, href: a && a.getAttribute('href'), target: a && a.getAttribute('target'), linkText: a && a.textContent, v: APP_VERSION }; });
+        if (r.title !== 'Help and shortcuts' || r.id !== 'helpContact') out += `${at}: the last line of Help is not the contact line (${r.title}, ${r.id}). `;
+        if (r.text !== line) out += `${at}: it reads "${r.text}". `;
+        if (r.href !== 'mailto:niamhfitzgerald@btinternet.com?subject=' + encodeURIComponent('Multiplicity Graph Sketchpad ' + r.v) || r.linkText !== 'niamhfitzgerald@btinternet.com' || r.target) out += `${at}: the link is ${r.href} ("${r.linkText}", target ${r.target}). `;
+      } finally { await c.close(); }
+    }
+    const fsm = require('fs'), qp = path.join(path.dirname(FILE.replace('file://', '')), 'docs', 'quick-start.md');
+    const lastLine = fsm.readFileSync(qp, 'utf8').trim().split('\n').pop();
+    if (lastLine !== 'Questions, or a fault to report? Email Niamh Fitzgerald at [niamhfitzgerald@btinternet.com](mailto:niamhfitzgerald@btinternet.com?subject=Multiplicity%20Graph%20Sketchpad).') out += `The quick start ends "${lastLine}". `;
+    if (out) return out;
+  });
+
+  /* 1.8.0: keep circles round (Niamh's choice, 18 December). Ovals stay the standard: a long label widens its circle. With
+     the tick, a label wraps onto up to three lines inside, and every circle has the radius the largest needs. Part 1 of
+     step 5: the tick and the drawing (the pictures, TikZ and beamer follow). */
+  await step('Keep circles round (1.8.0), the tick and the drawing: with it off, long labels make ovals, and the drawing is the same before and after the tick is used; with it on and short labels the drawing does not change; with long labels every circle has one radius, labels wrap (after a hyphen too), every label line lies inside its circle, and a rejected label is struck through line by line; the tick is saved with the graph (file, link, Undo), cleared by a template, hidden with boxes, and shown in the clinician view', async () => {
+    let out = '';
+    const LONG = ['Overall survival', 'Progression-free survival', 'Quality of life', 'H4'];
+    const setLabels = (p, L) => p.evaluate(L => { G.nodes.forEach((n, i) => { n.label = L[i]; }); afterChange(); }, L);
+    /* the drawing itself (#world); a refit moves the view and the grid, which are outside it */
+    const svgNow = p => p.evaluate(() => document.getElementById('world').innerHTML);
+    const { c, p } = await page144({});
+    try {
+      if (await p.locator('#roundToggle').count() !== 1) out += 'No "Keep circles round" tick in the Graph tab. ';
+      const short = await svgNow(p);
+      await setLabels(p, LONG); await p.waitForTimeout(100);
+      const offLong = await svgNow(p);
+      const ovals = await p.evaluate(() => G.nodes.map(n => { const k = nodeLook(n, G); return [k.rx, k.ry]; }));
+      if (!(ovals[0][0] > 36 && ovals[0][1] === 36)) out += `Tick off: "Overall survival" is not an oval (${ovals[0]}). `;
+      /* on, with short labels: nothing changes */
+      await setLabels(p, ['H1', 'H2', 'H3', 'H4']); await p.waitForTimeout(100);
+      await p.check('#roundToggle'); await p.waitForTimeout(300);
+      if (!(await p.evaluate(() => G.round === true))) out += 'The tick did not set the graph\'s round. ';
+      if (await svgNow(p) !== short) out += 'Tick on, short labels: the drawing changed. ';
+      /* on, with long labels */
+      await setLabels(p, LONG); await p.waitForTimeout(200);
+      const r = await p.evaluate(() => {
+        const res = { radii: [], lines: [], outside: [] };
+        for (const n of G.nodes) {
+          const k = nodeLook(n, G); res.radii.push(+k.rx.toFixed(3), +k.ry.toFixed(3)); res.lines.push(k.lines);
+          const g = document.querySelector(`[data-node="${n.id}"]`), body = g.querySelector('.node-body');
+          const R = +body.getAttribute('rx');
+          const parts = [...g.querySelectorAll('.nlabel tspan')].filter(t => !t.getAttribute('font-size'));
+          const boxes = parts.length ? parts.map(t => t.getBBox()) : [g.querySelector('.nlabel').getBBox()];
+          for (const bb of boxes) for (const [x, y] of [[bb.x, bb.y], [bb.x + bb.width, bb.y], [bb.x, bb.y + bb.height], [bb.x + bb.width, bb.y + bb.height]]) if (Math.hypot(x, y) > R - 2) res.outside.push(`${n.label}: (${x.toFixed(1)}, ${y.toFixed(1)}) beyond ${R.toFixed(1)}`);
+          if (+body.getAttribute('ry') !== R) res.outside.push(`${n.label}: not round`);
+        }
+        return res;
+      });
+      if (new Set(r.radii).size !== 1 || !(r.radii[0] > 36)) out += `Tick on: the radii are ${[...new Set(r.radii)]}. `;
+      if (JSON.stringify(r.lines) !== JSON.stringify([['Overall', 'survival'], ['Progression-', 'free survival'], ['Quality', 'of life'], ['H4']])) out += `Tick on: the lines are ${JSON.stringify(r.lines)}. `;
+      if (r.outside.length) out += `Tick on: ${r.outside.slice(0, 3).join('; ')}. `;
+      /* struck through line by line in Test mode */
+      await p.click('#modeTest'); await p.waitForTimeout(200);
+      await p.evaluate(() => { for (const x of document.querySelectorAll('#tab-test button')) if (/^Run test$/.test(x.textContent.trim())) { x.click(); break; } });
+      await p.waitForFunction(() => T && T.done, null, { timeout: 30000 }).catch(() => {});
+      const strikes = await p.evaluate(() => G.nodes.map(n => document.querySelectorAll(`[data-node="${n.id}"] .strike`).length));
+      if (JSON.stringify(strikes) !== '[2,2,2,0]') out += `Test mode: the strike lines per hypothesis are ${strikes}. `;
+      await p.click('#modeDesign'); await p.waitForTimeout(150);
+      await p.click('#tabbtn-graph'); await p.evaluate(() => setSel(null)); await p.waitForTimeout(150);
+      /* saved with the graph: file, link, Undo */
+      const saved = await p.evaluate(() => { const j = JSON.stringify(serializeGraph(G)); const fromFile = deserializeGraph(JSON.parse(j), true).G.round; const tok = encodeShare(G); const fromLink = deserializeGraph(decodeShare(tok), true).G.round; return { inFile: /"round":true/.test(j), fromFile, fromLink }; });
+      if (!saved.inFile || saved.fromFile !== true || saved.fromLink !== true) out += `Saving: ${JSON.stringify(saved)}. `;
+      await p.uncheck('#roundToggle'); await p.waitForTimeout(250);
+      if (await svgNow(p) !== offLong) out += 'Tick off again: the drawing is not as before the tick was used. ';
+      await p.evaluate(() => undo()); await p.waitForTimeout(250);
+      if (!(await p.evaluate(() => G.round === true && document.getElementById('roundToggle').checked))) out += 'Undo did not bring the tick back. ';
+      /* hidden with boxes; boxes are drawn as boxes */
+      await p.evaluate(() => setSel(null)); await p.waitForTimeout(100);
+      await p.click('#tab-graph [data-action="shape"][data-shape="box"]'); await p.waitForTimeout(250);
+      if (await p.locator('#roundToggle').count()) out += 'With boxes the tick is still shown. ';
+      if (await p.evaluate(() => nodeLook(G.nodes[0], G).shape !== 'box')) out += 'With boxes and the tick set, the hypotheses are not boxes. ';
+      await p.click('#tab-graph [data-action="shape"][data-shape="circle"]'); await p.waitForTimeout(250);
+      /* the clinician view has the tick too */
+      await p.check('#plainToggle'); await p.waitForTimeout(150);
+      if (await p.locator('#roundToggle').count() !== 1) out += 'The clinician view has no tick. ';
+      await p.uncheck('#plainToggle'); await p.waitForTimeout(150);
+      /* a template clears it */
+      await p.selectOption('#templateSelect', 'bretz'); await p.waitForTimeout(250);
+      if (await p.evaluate(() => !!G.round)) out += 'A template kept the tick. ';
+    } finally { await c.close(); }
+    if (out) return out;
+  });
+
+  /* 1.8.0, step 5 part 2: the pictures with "Keep circles round". Every picture is SVG first (the PNG is drawn from it): the
+     picture, the steps side by side and an entangled graph's components side by side. */
+  await step('Keep circles round (1.8.0), the pictures: with the tick on, the SVG picture in Design and Test mode (grey and green), the steps picture and an entangled graph side by side have round circles of one radius, every label line inside its circle, and a line through each line of a rejected label; the PNG is made; with the tick off again the picture is as before the tick was used', async () => {
+    let out = '';
+    const { c, p } = await page144({});
+    try {
+      const LONG = ['Overall survival', 'Progression-free survival', 'Quality of life', 'H4', 'Time to hospital'];
+      await p.evaluate(L => { G.nodes.forEach((n, i) => { n.label = L[i]; }); afterChange(); }, LONG);
+      const before = await p.evaluate(() => { const { vm, layout } = currentPicture(); return exportSVG(vm, layout, fmt, {}); });
+      await p.check('#roundToggle'); await p.waitForTimeout(300);
+      const svgs = {};
+      svgs.design = await p.evaluate(() => { const { vm, layout } = currentPicture(); return exportSVG(vm, layout, fmt, {}); });
+      await p.click('#modeTest'); await p.waitForTimeout(200);
+      await p.evaluate(() => { for (const x of document.querySelectorAll('#tab-test button')) if (/^Run test$/.test(x.textContent.trim())) { x.click(); break; } });
+      await p.waitForFunction(() => T && T.done, null, { timeout: 30000 }).catch(() => {});
+      svgs.grey = await p.evaluate(() => { const { vm, layout } = currentPicture(); return exportSVG(vm, layout, fmt, {}); });
+      svgs.green = await p.evaluate(() => { const g0 = greenRejected; greenRejected = true; try { const { vm, layout } = currentPicture(); return exportSVG(vm, layout, fmt, {}); } finally { greenRejected = g0; } });
+      svgs.steps = await p.evaluate(() => exportSVGPanels(stepPanels(), fmt, { wrap: true }));
+      const png = await p.evaluate(async svg => { try { const u = await svgToPng(svg); return typeof u === 'string' ? u.slice(0, 22) : !!u; } catch (e) { return 'error ' + e.message; } }, svgs.steps);
+      if (!(png === true || /^(data:image\/png|blob:)/.test(String(png)))) out += `The PNG was not made: ${png}. `;
+      await p.click('#modeDesign'); await p.waitForTimeout(150);
+      await p.click('#tabbtn-graph'); await p.evaluate(() => setSel(null)); await p.waitForTimeout(100);
+      await p.uncheck('#roundToggle'); await p.waitForTimeout(250);
+      if ((await p.evaluate(() => { const { vm, layout } = currentPicture(); return exportSVG(vm, layout, fmt, {}); })) !== before) out += 'Tick off again: the picture is not as before the tick was used. ';
+      await p.selectOption('#templateSelect', 'ent:maurerFig2'); await p.waitForTimeout(200);
+      await p.evaluate(L => { G.nodes.forEach((n, i) => { n.label = L[i % L.length]; }); G.round = true; afterChange(); }, LONG);
+      svgs.sbs = await p.evaluate(() => exportSVGPanels(currentPanels(), fmt, {}));
+      /* each picture on a page of its own, measured there */
+      const want = { design: [4, 3, 0], grey: [4, 3, 6], green: [4, 3, 0], steps: [16, 12, 12], sbs: [10, 8, 0] };
+      for (const [k, svg] of Object.entries(svgs)) {
+        const q = await c.newPage();
+        await q.setContent(`<!DOCTYPE html><body style="margin:0">${svg}</body>`);
+        const r = await q.evaluate(() => {
+          const els = [...document.querySelectorAll('ellipse')].map(e => ({ cx: +e.getAttribute('cx'), cy: +e.getAttribute('cy'), rx: +e.getAttribute('rx'), ry: +e.getAttribute('ry') }));
+          const res = { circles: els.length, notRound: els.filter(e => e.rx !== e.ry).length, radii: [...new Set(els.map(e => e.rx))], multi: 0, outside: [], strikes: 0 };
+          for (const t of document.querySelectorAll('text')) {
+            const ts = [...t.querySelectorAll('tspan')].filter(x => x.getAttribute('y'));
+            if (ts.length < 2) continue;
+            res.multi++;
+            const x = +ts[0].getAttribute('x'), y = +ts[0].getAttribute('y');
+            const e = els.filter(z => Math.abs(z.cx - x) < 0.2).sort((a, b) => Math.abs(a.cy - y) - Math.abs(b.cy - y))[0];
+            if (!e) { res.outside.push('no circle for ' + t.textContent); continue; }
+            for (const s of ts) { const bb = s.getBBox(); for (const [px, py] of [[bb.x, bb.y], [bb.x + bb.width, bb.y], [bb.x, bb.y + bb.height], [bb.x + bb.width, bb.y + bb.height]]) if (Math.hypot(px - e.cx, py - e.cy) > e.rx - 1) res.outside.push(s.textContent); }
+            /* lines through it: horizontal lines 5 px above a line's baseline, in the same panel (panels share coordinates) */
+            res.strikes += [...t.parentNode.querySelectorAll(':scope > line')].filter(l => ts.some(s => Math.abs(+l.getAttribute('y1') - (+s.getAttribute('y') - 5)) < 0.06 && Math.abs((+l.getAttribute('x1') + +l.getAttribute('x2')) / 2 - x) < 0.2)).length;
+          }
+          return res;
+        });
+        await q.close();
+        const [nc, nm, ns] = want[k];
+        if (r.circles !== nc || r.notRound || r.radii.length !== 1 || !(r.radii[0] > 36)) out += `${k}: ${r.circles} circles, ${r.notRound} not round, radii ${r.radii}. `;
+        if (r.multi !== nm) out += `${k}: ${r.multi} labels on more than one line (expected ${nm}). `;
+        if (r.outside.length) out += `${k}: outside the circle: ${[...new Set(r.outside)].slice(0, 3).join(', ')}. `;
+        if (r.strikes !== ns) out += `${k}: ${r.strikes} lines through label lines (expected ${ns}). `;
+      }
+    } finally { await c.close(); }
+    if (out) return out;
+  });
+
+  await step('Keep circles round (1.8.0), TikZ and beamer: with the tick on and short labels the TikZ picture, the steps picture and the beamer frames are as with it off; with long labels every hypothesis in them is a circle of the size LaTeX measures for the widest label (\\mgsRd), labels break where the drawing breaks them, a description hangs below its circle, and in the beamer frames no arrow weight sits on a circle or its level caption; with the tick off again all three are as before; where pdflatex is installed (not on the GitHub runner) they compile without errors or overfull boxes', async () => {
+    let out = '';
+    const { c, p } = await page144({});
+    try {
+      const tex = () => p.evaluate(() => { const { vm, layout } = currentPicture(); return { tikz: exportTikZ(vm, layout, {}), steps: exportTikZPanels(stepPanels(), { captions: true }).text, beamer: exportBeamer(stepFrames(false), 'T') }; });
+      const same = (a, b2, what) => { for (const k of ['tikz', 'steps', 'beamer']) if (a[k] !== b2[k]) out += `${what}: the ${k} code changed. `; };
+      /* short labels: the tick changes nothing in LaTeX */
+      const shortOff = await tex();
+      await p.check('#roundToggle'); await p.waitForTimeout(250);
+      same(shortOff, await tex(), 'Tick on, short labels');
+      await p.uncheck('#roundToggle'); await p.waitForTimeout(250);
+      /* long labels, with a description on the first hypothesis */
+      const LONG = ['Overall survival', 'Progression-free survival', 'Quality of life', 'H4', 'Time to hospital'];
+      await p.evaluate(L => { G.nodes.forEach((n, i) => { n.label = L[i % L.length]; }); G.showDesc = true; G.nodes[0].desc = 'Primary endpoint, all patients'; afterChange(); }, LONG);
+      const off = await tex();
+      await p.check('#roundToggle'); await p.waitForTimeout(250);
+      const on = await tex();
+      const n = await p.evaluate(() => G.nodes.length);
+      for (const k of ['tikz', 'steps', 'beamer']) {
+        const t = on[k];
+        const defs = (t.match(/\\def\\mgsRd\{[0-9.]+\}/g) || []).length, meas = (t.match(/\\pgfinterruptpicture\\setbox0=/g) || []).length;
+        const hyp = t.split('\n').filter(l => /^\s*\\node\[hyp[^\]]*\] \(n\d+\)/.test(l));
+        const sized = hyp.filter(l => l.includes('minimum size=\\mgsRd pt')).length;
+        const pics = (t.match(/\\begin\{tikzpicture\}|\\begin\{scope\}/g) || []).length;
+        if (!defs || meas !== defs * n) out += `${k}: ${defs} sizes and ${meas} label measures for ${n} hypotheses. `;
+        if (!hyp.length || sized !== hyp.length) out += `${k}: ${sized} of ${hyp.length} hypotheses take the measured size. `;
+        if (!/\{Overall\\\\ survival\\\\ /.test(t) || !/\{Progression-\\\\ free survival\\\\ /.test(t)) out += `${k}: a long label does not break as in the drawing. `;
+        if (!/\(n1d\) at \(n1\.south\)/.test(t)) out += `${k}: the description does not hang below its circle. `;
+        if (!pics) out += `${k}: no picture. `;
+      }
+      /* the beamer frames: no arrow weight on a circle or on the level caption under it, with the frame's circles */
+      const bad = await p.evaluate(() => { const fr = stepFrames(false), kR = typeof beamerRoundScale === 'function' ? beamerRoundScale(fr.map(f => f.vm)) : undefined; return fr.flatMap((f, k) => {
+        const c2 = beamerCaptioned(f.vm, kR), res = [];
+        const obs = c2.vm.nodes.map(m => { const below = (m.capH || 0) + (m.descH || 0); return { id: m.id, x: m.x, y: m.y + below / 2, rx: m.rx, ry: m.ry + below / 2 }; });
+        for (const e of c2.layout) {
+          const r = e.label && e.label.r; if (!r) continue;
+          const pts = [[r.x, r.y], [r.x + r.w, r.y], [r.x, r.y + r.h], [r.x + r.w, r.y + r.h], [r.x + r.w / 2, r.y + r.h / 2]];
+          for (const o of obs) if (pts.some(([x, y]) => ((x - o.x) / o.rx) ** 2 + ((y - o.y) / o.ry) ** 2 < 1)) res.push(`frame ${k + 1}, ${e.from} to ${e.to} on ${o.id}`);
+        }
+        return res;
+      }); });
+      if (bad.length) out += `Beamer: ${bad.length} arrow weights on a circle or caption: ${bad.slice(0, 3).join('; ')}. `;
+      /* tick off again: as before */
+      await p.uncheck('#roundToggle'); await p.waitForTimeout(250);
+      same(off, await tex(), 'Tick off again');
+      /* compile where pdflatex is installed (not on the GitHub runner) */
+      const cp = require('child_process'), fsm = require('fs'), os = require('os');
+      let have = true; try { cp.execSync('pdflatex --version', { stdio: 'ignore' }); } catch (e) { have = false; }
+      if (have) {
+        const dir = fsm.mkdtempSync(path.join(os.tmpdir(), 'mgs-round-'));
+        const lib = '\\usetikzlibrary{arrows.meta, shapes.geometric, backgrounds, positioning, fit}';
+        const docs = {
+          tikz: ['\\documentclass[border=6pt]{standalone}', '\\usepackage{tikz}', lib, '\\begin{document}', on.tikz, '\\end{document}'],
+          steps: ['\\documentclass[border=6pt]{standalone}', '\\usepackage{tikz}', lib, '\\begin{document}', on.steps, '\\end{document}'],
+          beamer: ['\\documentclass{beamer}', '\\usepackage{tikz}', lib, '\\begin{document}', on.beamer, '\\end{document}'],
+          beamer169: ['\\documentclass[aspectratio=169]{beamer}', '\\usepackage{tikz}', lib, '\\begin{document}', on.beamer, '\\end{document}']
+        };
+        for (const [k, lines] of Object.entries(docs)) {
+          fsm.writeFileSync(path.join(dir, k + '.tex'), lines.join('\n'));
+          let ok = true;
+          try { cp.execSync(`pdflatex -interaction=nonstopmode -halt-on-error ${k}.tex`, { cwd: dir, stdio: 'ignore', timeout: 60000 }); } catch (e) { ok = false; }
+          const log = fsm.existsSync(path.join(dir, k + '.log')) ? fsm.readFileSync(path.join(dir, k + '.log'), 'utf8') : '';
+          if (!ok) out += `${k} does not compile: ${(log.match(/^!.*$/m) || ['no log'])[0]}. `;
+          const over = (log.match(/^Overfull .*$/gm) || []);
+          if (over.length) out += `${k}: ${over.length} overfull boxes (${over[0]}). `;
+        }
+        fsm.rmSync(dir, { recursive: true, force: true });
+      }
+    } finally { await c.close(); }
+    if (out) return out;
+  });
+
+  await step('Three small points (1.8.0): the user guide\'s Sample size and beamer lines name every closed test; with Simes within groups the SAP text assumes positive dependence within each group, and the Graph tab\'s plain-language text (Plain language ticked) checks only a combination in one group with a Simes test and asks for no negative relation within each group; weighted Simes keeps its sentences; How to cite adds Lu (2016) for Simes within groups, Bonferroni between, with its reference, and not for the other tests', async () => {
+    let out = '';
+    const fsm = require('fs');
+    const guide = fsm.readFileSync(path.join(__dirname, '..', 'docs', 'user-guide.md'), 'utf8');
+    for (const w of ['With a closed test (any Test type except Bonferroni), it works for up to 10 hypotheses.', 'With a closed test (any Test type except Bonferroni), press Run test in the Test tab first']) if (!guide.includes(w)) out += `The user guide lacks "${w.slice(0, 60)}". `;
+    if (/With a closed test \(Simes/.test(guide)) out += 'The user guide still lists only some closed tests. ';
+    const { c, p } = await page144({});
+    try {
+      const exportText = async kind => { await p.click('#tabbtn-export'); await p.waitForTimeout(80); await p.click(`#tab-export .export-grid [data-export="${kind}"]`); await p.waitForTimeout(200); return p.locator('#exportOut').innerText(); };
+      const setTest = type => p.evaluate(type => { G.test = { type, upscale: false, corr: {} }; afterChange(); }, type);
+      await p.selectOption('#templateSelect', 'successiveI'); await p.waitForTimeout(150);
+      await p.evaluate(() => { G.nodes.forEach((n, i) => { n.group = ['A', 'A', 'B', ''][i]; n.p = ['0.01', '0.005', '0.015', '0.022'][i]; }); afterChange(); });
+      const WITHIN = 'The procedure assumes positively dependent test statistics within each group;', ALL = 'The procedure assumes positively dependent test statistics;';
+      const PLAIN_GROUPS = ['A combination whose questions are all in the same group is checked with a Simes test', 'Any other combination is confirmed only if at least one of its p-values is no bigger than its share.', 'This relies on the test results within each group not being negatively related to one another.'];
+      const PLAIN_SIMES = 'Instead every combination of questions is checked together with a Simes test, which can confirm a combination';
+      const LU = 'Lu K (2016). Graphical approaches using a Bonferroni mixture of weighted Simes tests. Statistics in Medicine 35(22):4041–4055.';
+      const want = {
+        'simes-groups': { sap: WITHIN, plain: 'groups', cite: '(Bretz et al., 2009, 2011).', lu: false },
+        'simes-mixture': { sap: WITHIN, plain: 'mixture', cite: '(Bretz et al., 2009, 2011; Lu, 2016).', lu: true },
+        simes: { sap: ALL, plain: 'simes', cite: '(Bretz et al., 2009, 2011).', lu: false }
+      };
+      for (const [type, w] of Object.entries(want)) {
+        await setTest(type);
+        /* SAP text and How to cite, with Plain language unticked */
+        const sap = await exportText('sap');
+        if (!sap.includes(w.sap)) out += `${type}: the SAP text lacks "${w.sap}". `;
+        if (w.sap === ALL && sap.includes(WITHIN)) out += `${type}: the SAP text says "within each group". `;
+        await exportText('cite');
+        const sent = await p.locator('#citeSentence').innerText(), refs = await p.locator('#citeRefs').innerText();
+        if (!sent.includes(w.cite)) out += `${type}: the sentence for a paper reads "${sent.slice(0, 120)}". `;
+        if (refs.includes(LU) !== w.lu) out += `${type}: Lu (2016) ${w.lu ? 'missing from' : 'in'} the references. `;
+        /* the plain-language text in the Graph tab, with Plain language ticked */
+        await p.click('#tabbtn-graph'); await p.waitForTimeout(80);
+        await p.check('#plainToggle'); await p.waitForTimeout(200);
+        const plainText = (await p.locator('#tab-graph div.plain').innerText()).replace(/\s+/g, ' ');
+        if (w.plain === 'groups') { for (const x of PLAIN_GROUPS) if (!plainText.includes(x)) out += `${type}: the plain text lacks "${x.slice(0, 60)}". `; if (plainText.includes(PLAIN_SIMES)) out += `${type}: the plain text has the weighted Simes sentence. `; }
+        if (w.plain === 'mixture' && !plainText.includes('The questions in each group are checked with a Simes test')) out += `${type}: the plain text changed. `;
+        if (w.plain === 'simes' && (!plainText.includes(PLAIN_SIMES) || !plainText.includes('This relies on the test results not being negatively related to one another.'))) out += `${type}: the plain text changed. `;
+        if (w.plain !== 'groups' && plainText.includes(PLAIN_GROUPS[0])) out += `${type}: the plain text has the Simes within groups sentence. `;
+        await p.uncheck('#plainToggle'); await p.waitForTimeout(200);
+      }
+    } finally { await c.close(); }
+    if (out) return out;
+  });
+
+  /* Review of 1.8.0 (Niamh's answers, 19 December): only a word typed in a box in this session is warned about; the
+     variables of a template, a file or a link never are, and γ1, eps2 and gamma_1 count as Greek. A refused value adds no
+     variable. Before the review, B2 (g1, g2) and Fig. 5 (γ1, γ2) were warned about and B2 lost its "Valid graph" line, and
+     a refused "ghh+" left "ghh" behind, which a later redraw reported. */
+  await step('Variable warnings after the review (1.8.0): no template shows an "is not a number" warning, with Plain language off or on, and B2 shows "Valid graph"; γ1, eps2 and gamma_1 typed in a box get no line, nor does B2\'s own g1; "ghh" typed gets the line, a graph rebuilt from it (as Join) keeps the warning for ghh only, and a loaded graph with a variable ghh shows none; a refused "ghh+" or "1e-3x" leaves the variables as they were, also after a redraw', async () => {
+    let out = '';
+    const { c, p } = await page144({});
+    try {
+      const ev = (f, a) => p.evaluate(f, a);
+      const status = () => ev(() => document.getElementById('statusBar').innerText.replace(/\s+/g, ' '));
+      const typeIn = async (sel, v) => { await p.fill(sel, v); await p.press(sel, 'Tab'); await p.waitForTimeout(300); };
+      const noteOf = sel => ev(s => { const i = document.querySelector(s); const id = i && (i.getAttribute('aria-describedby') || '').split(' ').filter(x => /^boxnote-/.test(x)).pop(); const d = id && document.getElementById(id); return d ? d.textContent : null; }, sel);
+      const tpl = async v => { await p.selectOption('#templateSelect', v); await p.waitForTimeout(120); };
+      const firstNode = async () => { await ev(() => setSel({ type: 'node', id: G.nodes[0].id })); await p.waitForTimeout(120); };
+      /* every template, in both views */
+      for (const plainOn of [false, true]) {
+        if (plainOn) { await p.check('#plainToggle'); await p.waitForTimeout(150); }
+        const opts = await ev(() => [...document.querySelectorAll('#templateSelect option')].map(o => o.value).filter(v => v && !/Any$|^cycle$|^entKOfM$/.test(v)));
+        if (opts.length < (plainOn ? 8 : 25)) out += `only ${opts.length} templates${plainOn ? ' in the clinician view' : ''}. `;
+        for (const v of opts) {
+          await tpl(v);
+          const s = await status();
+          if (/is not a number/.test(s)) out += `${v}${plainOn ? ' (Plain language)' : ''}: "${s.slice(0, 90)}". `;
+        }
+      }
+      await p.uncheck('#plainToggle'); await p.waitForTimeout(150);
+      await tpl('dmitrienkoB2');
+      if (!/^\u2713 Valid graph\./.test(await status())) out += `B2: the drawing says "${(await status()).slice(0, 90)}". `;
+      await tpl('ent:maurerFig5');
+      if (/is not a number/.test(await status())) out += 'Fig. 5 warns. ';
+      /* B2's own g1 typed in another box: no line */
+      await tpl('dmitrienkoB2'); await firstNode();
+      await typeIn('#node-w', 'g1');
+      if ((await noteOf('#node-w')) || /is not a number/.test(await status())) out += `B2, g1 typed: "${await noteOf('#node-w')}". `;
+      /* Greek letters and names with a number */
+      await tpl('holm'); await firstNode();
+      for (const w of ['\u03b31', 'eps2', 'gamma_1']) {
+        await typeIn('#node-w', w);
+        const n = await noteOf('#node-w'), st = await status(), stored = await ev(() => G.nodes[0].wexpr || '');
+        if (n || /is not a number/.test(st)) out += `${w}: a line was shown ("${n || st.slice(0, 80)}"). `;
+        if (!stored) out += `${w}: not stored as a variable. `;
+      }
+      /* a typed word */
+      await typeIn('#node-w', 'ghh');
+      if (!/\u201cghh\u201d is not a number/.test((await noteOf('#node-w')) || '') || !/\u201cghh\u201d is not a number/.test(await status())) out += 'ghh typed: no warning. ';
+      /* a graph rebuilt from this one keeps the warning for ghh only, not for a name it brings */
+      await ev(() => { const o = serializeGraph(G); o.vars = Object.assign({}, o.vars, { g9: '1/2' }); o.edges[0].expr = 'g9'; loadGraph(o, { same: true }); });
+      await p.waitForTimeout(200);
+      let st = await status();
+      if (!/\u201cghh\u201d is not a number/.test(st) || /\u201cg9\u201d/.test(st)) out += `Rebuilt graph: "${st.slice(0, 120)}". `;
+      /* a loaded graph with a variable named ghh: no warning */
+      await ev(() => { const o = serializeGraph(G); loadGraph(o); });
+      await p.waitForTimeout(200);
+      st = await status();
+      if (/is not a number/.test(st)) out += `Loaded graph with ghh: "${st.slice(0, 120)}". `;
+      if (!(await ev(() => Object.prototype.hasOwnProperty.call(G.vars, 'ghh')))) out += 'Loaded graph: ghh is not a variable. ';
+      /* refused values leave the variables as they were */
+      await tpl('holm'); await firstNode();
+      for (const w of ['ghh+', '1e-3x', 'zz zz']) {
+        const v0 = await ev(() => JSON.stringify(Object.keys(G.vars || {}).sort()));
+        await typeIn('#node-w', w);
+        const n = await noteOf('#node-w'), v1 = await ev(() => JSON.stringify(Object.keys(G.vars || {}).sort()));
+        if (!/^Could not read this/.test(n || '')) out += `${w}: "${n}". `;
+        if (v1 !== v0) out += `${w}: the variables went from ${v0} to ${v1}. `;
+      }
+      /* a redraw that does not evaluate the graph again, as the descriptions tick makes */
+      await ev(() => { G.showDesc = true; renderAll(); }); await p.waitForTimeout(150);
+      if (/is not a number/.test(await status())) out += `After a redraw: "${(await status()).slice(0, 90)}". `;
+    } finally { await c.close(); }
+    if (out) return out;
+  });
+
+  /* Review of 1.8.0 (Niamh's answers, 19 December): with Keep circles round, a description hangs from the foot of a circle
+     LaTeX makes about 1.2 times as large, so with the drawing's places it could hide an arrow's weight, and a band sized
+     round it could reach the next band. TikZ pictures with such circles and descriptions are now spread out k times, as
+     beamer frames are. Also, "\\ [" is read by LaTeX as a line break with a length, so a wrapped line starting with "["
+     stopped pdflatex; it now gets {} in front. */
+  await step('TikZ after the review (1.8.0): with Keep circles round and descriptions, the TikZ picture, the steps picture and Fig. 2 side by side are spread out k times (k from 1.25 to 1.7), with no weight on a circle or its description and no two bands within 6 px by the layout\'s own model, and the Export tab says so; with the tick off, or on without descriptions, the places are the drawing\'s; a label or description line that starts with "[" gets {} in front, and the pictures compile where pdflatex is installed', async () => {
+    let out = '';
+    const { c, p } = await page144({});
+    try {
+      const ev = (f, a) => p.evaluate(f, a);
+      if (!(await ev(() => typeof tikzSpreadScale === 'function'))) return 'no spread for TikZ pictures';
+      /* the distance from the first to the second hypothesis in the first picture (or panel) of the code, in drawing px */
+      const dist = t => { const at = id => { const m = t.match(new RegExp('\\\\node\\[[^\\]]*\\] \\(' + id + '\\) at \\((-?[0-9.]+), (-?[0-9.]+)\\)')); return m ? [+m[1], +m[2]] : null; }; const a = at('n1'), b2 = at('n2'); return a && b2 ? Math.hypot(a[0] - b2[0], a[1] - b2[1]) * 60 : null; };
+      const LONG = ['Overall survival', 'Progression-free survival', 'Quality of life', 'H4', 'Time to hospital admission'];
+      const setUp = (key, round, desc) => ev(([L, round, desc]) => { G.nodes.forEach((n, i) => { n.label = L[i % L.length]; n.desc = desc && i % 2 === 0 ? 'Primary endpoint, all patients randomised' : ''; n.p = String([0.001, 0.004, 0.009, 0.011, 0.002][i % 5]); }); G.showDesc = desc; G.round = round || undefined; afterChange(); }, [LONG, round, desc]);
+      const pics = {};
+      for (const [key, sbs] of [['successiveI', false], ['bretz', false], ['ent:maurerFig2', true]]) {
+        for (const [round, desc] of [[true, true], [true, false], [false, true]]) {
+          await ev(() => { if (mode !== 'design') setMode('design'); });
+          await p.selectOption('#templateSelect', key); await p.waitForTimeout(150);
+          await setUp(key, round, desc);
+          const r = await ev(sbs => {
+            const { vm, layout } = currentPicture(), d0 = Math.hypot(vm.nodes[1].x - vm.nodes[0].x, vm.nodes[1].y - vm.nodes[0].y);
+            const vms = sbs ? currentPanels().map(q => q.vm) : [vm], k = tikzSpreadWanted(vms) ? tikzSpreadScale(vms) : 1;
+            const faults = vms.reduce((s, v) => { const t = tikzSpread(v, k); return s + beamerCovered(t) + bandsTouching(t.vm); }, 0);
+            return { d0, k, faults, tikz: sbs ? exportTikZPanels(currentPanels(), {}).text : exportTikZ(vm, layout, {}) };
+          }, sbs);
+          const tag = `${key}${sbs ? ' side by side' : ''}, tick ${round ? 'on' : 'off'}, ${desc ? 'descriptions' : 'none'}`;
+          const want = round && desc ? r.k : 1, got = dist(r.tikz);
+          if (round && desc && !(r.k >= 1.25 && r.k <= 1.7)) out += `${tag}: k ${r.k}. `;
+          if (round && desc && r.faults) out += `${tag}: ${r.faults} weights covered or bands touching at k ${r.k}. `;
+          if (got == null || Math.abs(got - want * r.d0) > 1.5) out += `${tag}: places ${got && got.toFixed(1)} px apart, want ${(want * r.d0).toFixed(1)}. `;
+          if (round && desc) pics[key.replace(/\W/g, '')] = r.tikz;
+          /* the Export tab says when a picture is spread out */
+          if (!sbs) {
+            await p.click('#tabbtn-export'); await p.waitForTimeout(100);
+            await p.click('#tab-export [data-export="tikz"]'); await p.waitForTimeout(200);
+            const said = await ev(() => document.getElementById('tab-export').innerText.includes('spread out a little'));
+            if (said !== (round && desc)) out += `${tag}: the Export tab ${said ? 'says' : 'does not say'} the places are spread out. `;
+          }
+        }
+      }
+      /* the steps picture, with the tick and descriptions */
+      await p.selectOption('#templateSelect', 'bretz'); await p.waitForTimeout(150);
+      await setUp('bretz', true, true);
+      await p.click('#modeTest'); await p.waitForTimeout(150);
+      await ev(() => { for (const x of document.querySelectorAll('#tab-test button')) if (/^Run test$/.test(x.textContent.trim())) { x.click(); break; } });
+      await p.waitForFunction(() => typeof T !== 'undefined' && T && T.done, null, { timeout: 30000 }).catch(() => {});
+      await p.waitForTimeout(200);
+      const st = await ev(() => { const sp = stepPanels(), vms = sp.map(q => q.vm), k = tikzSpreadScale(vms); return { n: sp.length, k, d0: Math.hypot(vms[0].nodes[1].x - vms[0].nodes[0].x, vms[0].nodes[1].y - vms[0].nodes[0].y), faults: vms.reduce((s, v) => { const t = tikzSpread(v, k); return s + beamerCovered(t) + bandsTouching(t.vm); }, 0), tikz: exportTikZPanels(sp, { captions: true }).text }; });
+      if (st.n < 2) out += 'Steps: no steps. ';
+      else {
+        if (st.faults) out += `Steps: ${st.faults} faults at k ${st.k}. `;
+        const got = dist(st.tikz);
+        if (got == null || Math.abs(got - st.k * st.d0) > 1.5) out += `Steps: places ${got && got.toFixed(1)} px apart, want ${(st.k * st.d0).toFixed(1)}. `;
+        pics.steps = st.tikz;
+      }
+      await ev(() => setMode('design'));
+      /* lines that start with "[" */
+      await p.selectOption('#templateSelect', 'holm'); await p.waitForTimeout(150);
+      const br = await ev(() => {
+        const L = ['PFS [BICR]', 'Overall survival [ITT]', 'Quality of life'];
+        G.nodes.forEach((n, i) => { n.label = L[i % 3]; n.desc = i === 2 ? 'Overall survival in all [ITT population]' : ''; n.p = '0.001'; }); G.showDesc = true; G.round = true; afterChange();
+        const a = currentPicture(), on = { tikz: exportTikZ(a.vm, a.layout, {}), beamer: exportBeamer(stepFrames(false), 'Brackets') };
+        G.round = undefined; afterChange();
+        const b = currentPicture();
+        return { on, off: exportTikZ(b.vm, b.layout, {}), lines: G.nodes.map(n => (nodeLook(n, Object.assign({}, G, { round: true })).lines || []).join('|')) };
+      });
+      if (br.lines[0] !== 'PFS|[BICR]') out += `"PFS [BICR]" wraps as ${br.lines[0]}, so the check does not test a line starting with "[". `;
+      for (const [k, t] of [['tikz', br.on.tikz], ['beamer', br.on.beamer], ['tick off', br.off]]) {
+        if (/\\\\\s*\[/.test(t)) out += `${k}: a line still starts with "[" after \\\\. `;
+        if (k !== 'tick off' && !t.includes('\\\\ {}[BICR]')) out += `${k}: no {} before [BICR]. `;
+        if (!t.includes('\\\\ {}[ITT population]')) out += `${k}: no {} before [ITT population]. `;
+      }
+      pics.bracket = br.on.tikz; pics.bracketOff = br.off;
+      /* compile where pdflatex is installed (not on the GitHub runner) */
+      const cp = require('child_process'), fsm = require('fs'), os = require('os');
+      let have = true; try { cp.execSync('pdflatex --version', { stdio: 'ignore' }); } catch (e) { have = false; }
+      if (have) {
+        const dir = fsm.mkdtempSync(path.join(os.tmpdir(), 'mgs-review-'));
+        const lib = '\\usetikzlibrary{arrows.meta, shapes.geometric, backgrounds, positioning, fit}';
+        const docs = Object.fromEntries(Object.entries(pics).map(([k, t]) => [k, ['\\documentclass[border=6pt]{standalone}', '\\usepackage{tikz}', '\\usepackage{amssymb}', lib, '\\begin{document}', t, '\\end{document}']]));
+        docs.bracketBeamer = ['\\documentclass{beamer}', '\\usepackage{tikz}', '\\usepackage{amssymb}', lib, '\\begin{document}', br.on.beamer, '\\end{document}'];
+        for (const [k, lines] of Object.entries(docs)) {
+          fsm.writeFileSync(path.join(dir, k + '.tex'), lines.join('\n'));
+          let ok = true;
+          try { cp.execSync(`pdflatex -interaction=nonstopmode -halt-on-error ${k}.tex`, { cwd: dir, stdio: 'ignore', timeout: 60000 }); } catch (e) { ok = false; }
+          const log = fsm.existsSync(path.join(dir, k + '.log')) ? fsm.readFileSync(path.join(dir, k + '.log'), 'utf8') : '';
+          if (!ok) out += `${k} does not compile: ${(log.match(/^!.*$/m) || ['no log'])[0]}. `;
+          const over = (log.match(/^Overfull .*$/gm) || []);
+          if (over.length) out += `${k}: ${over.length} overfull boxes (${over[0]}). `;
+        }
+        fsm.rmSync(dir, { recursive: true, force: true });
+      }
+    } finally { await c.close(); }
+    if (out) return out;
+  });
+
+
+  /* Review of 1.8.0 (Niamh's choices, 19 December): Enter or Esc pressed while the self-test runs no longer closes the results
+     as they appear (the focus is on the first line, and an early Esc is ignored as an early backdrop click is), and the α
+     message is in a hidden alert linked to the box, so a screen reader reads it. */
+  await step('Self-test keys and the α message (1.8.0, review): Enter on the footer button, then Enter and Esc while the checks run, leave the results open with the focus on the first line, and Esc a second later closes them; a refused α puts its message in a hidden alert linked to the box, in both views, and a good value clears it', async () => {
+    let out = '';
+    const { c, p } = await page144({});
+    try {
+      const ev = (f, a) => p.evaluate(f, a);
+      await p.focus('#debugBtn');
+      await p.keyboard.press('Enter');
+      await p.waitForTimeout(300);
+      await p.keyboard.press('Enter', { timeout: 60000 });
+      await p.keyboard.press('Escape', { timeout: 60000 });
+      await p.waitForFunction(() => /checks passed/.test((document.getElementById('selfTestStatus') || {}).textContent || ''), null, { timeout: 60000 }).catch(() => {});
+      await p.waitForTimeout(1000);
+      let r = await ev(() => ({ open: !document.getElementById('modal').hidden, text: (document.getElementById('selfTestStatus') || {}).textContent || '', focus: document.activeElement && document.activeElement.id }));
+      if (!r.open || !/checks passed/.test(r.text)) out += `Keys pressed while the checks ran closed the results (${JSON.stringify(r)}). `;
+      if (r.focus !== 'selfTestStatus') out += `The focus is on "${r.focus}", not the first line. `;
+      await p.keyboard.press('Escape'); await p.waitForTimeout(200);
+      if (!(await ev(() => document.getElementById('modal').hidden))) out += 'Esc a second after the results did not close them. ';
+      /* α */
+      for (const plainOn of [false, true]) {
+        if (plainOn) { await p.check('#plainToggle'); await p.waitForTimeout(150); }
+        await p.fill('#alphaInput', 'abc'); await p.press('#alphaInput', 'Tab'); await p.waitForTimeout(200);
+        r = await ev(() => { const i = document.getElementById('alphaInput'), n = document.getElementById('alphaNote'); return { note: n && n.textContent, role: n && n.getAttribute('role'), hidden: n && n.classList.contains('sr-only'), by: i.getAttribute('aria-describedby'), inv: i.getAttribute('aria-invalid') }; });
+        const want = (plainOn ? 'The allowance' : '\u03b1') + ' must be a number between 0 and 1, such as 0.025.';
+        if (r.note !== want || r.role !== 'alert' || !r.hidden || r.by !== 'alphaNote' || r.inv !== 'true') out += `α refused${plainOn ? ' (Plain language)' : ''}: ${JSON.stringify(r)}. `;
+        await p.fill('#alphaInput', '0.025'); await p.press('#alphaInput', 'Tab'); await p.waitForTimeout(200);
+        r = await ev(() => { const i = document.getElementById('alphaInput'), n = document.getElementById('alphaNote'); return { note: n ? n.textContent : null, by: i.getAttribute('aria-describedby'), inv: i.getAttribute('aria-invalid') }; });
+        if (r.note || r.by || r.inv) out += `α good again${plainOn ? ' (Plain language)' : ''}: ${JSON.stringify(r)}. `;
+      }
+    } finally { await c.close(); }
+    if (out) return out;
+  });
   for (const r of results) console.log((r.ok ? 'PASS ' : 'FAIL ') + r.name + ` (${r.ms} ms)` + (r.ok ? '' : '\n      ' + r.detail));
   console.log(`\n${results.length - fails}/${results.length} browser checks passed`);
   console.log('page errors:', errors.length ? errors : 'none');
