@@ -1,5 +1,41 @@
 # Changelog
 
+## 1.8.0 (2026-12-19)
+
+Five fixes from Niamh's list, and three small points left from 1.7.1 (plan of 18 December 2026). For the same graph, no test result, weight, level or power has changed.
+
+- **Self-test** (the footer button, or More, then Run the self-test): the dialog now opens at once and says "Running the checks. This can take several seconds. The page will not respond until they finish." The results replace that line. Up to 1.7.1 nothing happened for several seconds after the click.
+  - A second click while the checks run is ignored. Up to 1.7.1 it ran them all again.
+  - A click or tap on the backdrop, or Enter or Esc, while the checks run no longer closes the results as they appear. While they run, the focus is on the first line.
+  - Screen readers read out the result line.
+- Self-test results: "✓ Pass" and "✕ Fail" stay on one line, and every check's name starts at the same place. Up to 1.7.1 a long name pushed the word "Pass" onto a second line on most rows.
+- Weight boxes now say what is wrong (Niamh's choices, 18 December).
+  - An empty box is refused: "A value is required. Type 0 for none." The old value stays. Up to 1.7.1 an empty box set a hypothesis's weight to 0, or deleted an arrow, with no message. To remove an arrow, select it and press Delete, as before.
+  - A value the page cannot read is refused: "Could not read this. Type a decimal or a fraction, such as 0.25 or 1/3." Up to 1.7.1 the box only turned red.
+  - A word typed in a box that is not a Greek letter, such as "ghh", still becomes a variable set to 1/2. It now gets an amber line under the box (on the drawing, a message in the hint), and a warning under the drawing while the variable is in use. Up to 1.7.1 the graph showed as valid with no message.
+  - Greek letters and their names get no line, with or without a number after them, such as ε, gamma, γ1 or eps2: they are the usual way to make a variable. The variables of a template, a saved file or a share link get no warning either.
+  - A refused value no longer adds a variable. Up to 1.7.1 a refused value such as "ghh+" left "ghh" in the Variables list and in saved files.
+  - The message goes under the box in the side panel, under the table in the Matrix tab, and under the editor on the drawing. The editor stays open; Esc cancels. Screen readers are told which box the message belongs to.
+  - In the clinician view the messages say "share" or "fraction", as the boxes there are labelled.
+  - Boxes covered: a hypothesis's weight, every transition weight, an entangled graph's c and each component's weights and transitions, the variables, and α. For α the message shows in the hint on the drawing, and the old value stays. Screen readers read it too.
+  - In the Matrix tab a refused cell now has a red border. Up to 1.7.1 the red border never showed there.
+- Help: a last line, "Questions, or a fault to report? Email Niamh Fitzgerald at niamhfitzgerald@btinternet.com." The address opens the reader's own mail app, with the subject "Multiplicity Graph Sketchpad" and the version. The quick start ends with the same line. Nothing is sent from the page.
+- Graph tab, **Shape**: a new tick, **Keep circles round**, shown with **Circles**. Ovals stay the default (Niamh's choice).
+  - With the tick, a long label wraps onto two or three lines inside its circle, and every circle has the same size, the size the longest label needs. A label breaks between words, after a hyphen, or between characters in Chinese, Japanese and Korean.
+  - It shows on the drawing, in Test mode and presentation mode, and in every picture and export: PNG, SVG, the steps picture, graphs side by side, Compare, TikZ and beamer.
+  - In TikZ and beamer, LaTeX measures the labels, so every circle comes out the same size. Beamer frames with such circles are spread out a little (1.25 to 1.7 times), so no arrow weight sits on a circle or its caption. TikZ pictures with such circles and descriptions are spread out in the same way, so no description hides a weight and group bands stay apart. The Export tab says so.
+  - It is saved with the graph, in share links and in Undo. Templates and Clear graph turn it off, as they do the shape.
+  - With the tick off, every picture and export is as in 1.7.1, apart from the "[" fix below.
+- TikZ and beamer: a label or description line that starts with "[" now gets {} in front, so pdflatex runs. Up to 1.7.1 a description line such as "[ITT population]" stopped pdflatex, since LaTeX read the bracket as a length after the line break (Niamh's choice; the fault dates from 1.4.21). Labels that wrap inside round circles get the same fix.
+- Simes within groups:
+  - SAP text: the procedure sentence now says the positive dependence is needed "within each group", as for Simes within groups, Bonferroni between.
+  - Plain language: the sentence on how the closed test works now describes this test. A combination whose questions are all in one group is checked with a Simes test; any other combination is confirmed only if one of its p-values is no bigger than its share. The results within each group must not be negatively related. Up to 1.7.1 it used the weighted Simes sentence.
+- How to cite: with Simes within groups, Bonferroni between, the sentence for a paper now cites "(Bretz et al., 2009, 2011; Lu, 2016)", and Lu (2016) is in its references. The test's adjusted p-values are Lu's (2016, eqs. 2 and 3, p. 4042). This changes the choice made in 1.7.0, where the sentence was as for the other Simes tests.
+- User guide: two lines on closed tests (Sample size, and the beamer frames step by step) now read "any Test type except Bonferroni". Up to 1.7.1 they named only some of the tests.
+- Quick start: a new section, "How do I…?", after the six steps. Nine common tasks each have a few words and a picture of the page, with numbered rings on the places to click: start from a template, add a hypothesis, connect two hypotheses, change a weight, type the p-values and run the test, step through the test, download a picture, share a link or save a file, and present to a clinical team.
+- An independent review of the candidate found no change with the tick off: 4,094 outputs match 1.7.1 apart from the version. Its points on the variable warnings, TikZ with round circles and descriptions, "[" after a line break, the self-test keys and the α message are taken (Niamh's choices, 19 December). Very long labels (about 300 characters) are slow with the tick on; that is left.
+- Tests: browser checks 141 to 151; browser check 89 now also checks the new section's pictures, ring numbers and button names; the engine's SAP check reads the new sentences. Self-tests: 202.
+
 ## 1.7.1 (2026-12-18)
 
 One fault found by the release checks for 1.7.0 (Niamh's choice, 16 December). No result or number has changed.
