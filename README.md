@@ -42,7 +42,7 @@ Created by Niamh Fitzgerald.
 | `tests/view-capture.js`, `tests/make-views-snapshot.js`, `tests/views-1.3.0.json` | Clinician-view checks: the tabs, templates, menu items, sections and buttons that 1.3.0 showed with Advanced features off and on. With Plain language on the page must show the first; off, the second. |
 | `tests/multigrain-constraints-check.R`, `tests/multigrain-dry-run.R` | Checks of the Optimise tab against multigrain's own validation code; run by the stress test when R and multigrain (or `MULTIGRAIN_R`, a clone of the package source) are available. |
 | `R/` | Validation scripts against graphicalMCP and gMCP, and `sketchpad_json()` for writing the app's exchange format from a multigrain result. |
-| `docs/` | User guide, quick start (with its two screenshots), change log and `preview.png` (the picture shown when the link is shared). |
+| `docs/` | User guide, quick start (with its two screenshots and nine pictures of where to click), change log and `preview.png` (the picture shown when the link is shared). |
 | `.github/workflows/checks.yml` | The checks GitHub runs on every pull request and every change to `main`. |
 
 ## Building and Testing
@@ -92,7 +92,7 @@ Visits to the live page are counted without cookies by [GoatCounter](https://www
 
 ## Citation
 
-Fitzgerald N (2026). Multiplicity Graph Sketchpad, version 1.7.1. Newcastle University and GSK. https://github.com/niamhfitzgerald/multiplicity-graph-sketchpad. doi:10.5281/zenodo.25021294
+Fitzgerald N (2026). Multiplicity Graph Sketchpad, version 1.8.0. Newcastle University and GSK. https://github.com/niamhfitzgerald/multiplicity-graph-sketchpad. doi:10.5281/zenodo.25021294
 
 The DOI stands for every version and leads to the newest. Each version from 1.4.37 on is archived on [Zenodo](https://doi.org/10.5281/zenodo.25021294) with its own DOI, and the archive holds a copy of `index.html` that runs offline. See also `CITATION.cff`, or "Cite this repository" on GitHub.
 
@@ -103,7 +103,7 @@ BibTeX:
   author = {Fitzgerald, Niamh},
   title  = {{Multiplicity Graph Sketchpad}},
   year   = {2026},
-  note   = {Version 1.7.1. Newcastle University and GSK},
+  note   = {Version 1.8.0. Newcastle University and GSK},
   url    = {https://github.com/niamhfitzgerald/multiplicity-graph-sketchpad},
   doi    = {10.5281/zenodo.25021294}
 }
