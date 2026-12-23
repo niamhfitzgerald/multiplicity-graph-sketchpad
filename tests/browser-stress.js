@@ -694,8 +694,9 @@ async function step(name, fn) {
     await page.keyboard.press('Escape'); if (!(await page.locator('#modal').isHidden())) return 'esc close';
     await page.keyboard.press('?'); await sleep(50); if (await page.locator('#modal').isHidden()) return '? shortcut';
     await page.click('#modal', { position: { x: 5, y: 5 } }); if (!(await page.locator('#modal').isHidden())) return 'backdrop close';
-    /* 1.8.0: the dialog opens first and the result line replaces "Running the checks", so wait for the result */
-    await page.click('#moreMenu summary'); await page.click('#selftestBtn');
+    /* 1.8.0: the dialog opens first and the result line replaces "Running the checks", so wait for the result. Playwright
+       waits on the page after the click, and the checks keep it busy (1.8.1: on a slow machine past the 8 s default) */
+    await page.click('#moreMenu summary'); await page.click('#selftestBtn', { timeout: 60000 });
     await page.waitForFunction(() => /checks passed/.test((document.querySelector('#modalBody p') || {}).textContent || ''), null, { timeout: 60000 }).catch(() => {});
     const st = await page.locator('#modalBody p').first().innerText(); const mm = /(\d+) of (\d+) checks passed/.exec(st); if (!mm || mm[1] !== mm[2] || +mm[2] < 110) return 'self-test: ' + st;
     await page.click('#modalClose');
@@ -3413,7 +3414,8 @@ async function step(name, fn) {
     await p.goto(FILE); await p.waitForTimeout(500);
     await p.evaluate(() => setPlain(false, true));
     /* each overlay of a beamer export: the hypotheses with their weights, x for rejected */
-    const overlays = tex => [...tex.matchAll(/\\only<(\d+)>\{%\n([\s\S]*?)\n\}/g)].map(m => [...m[2].matchAll(/\\node\[hyp(, rejected)?\] \(n\d+\) at \([^)]*\) \{\$H_\{(\d+)\}\$\\\\ \$([^$]*)\$\};/g)].map(x => (x[1] ? 'x' : '') + 'H' + x[2] + '=' + x[3]).join(' '));
+    /* from 1.8.1 a frame too big for the slide keeps each overlay's picture as \\mgsPic1, \\mgsPic2, ... (this one is) */
+    const overlays = tex => [...(/\\csname mgsPic\d+\\endcsname\{%/.test(tex) ? tex.matchAll(/\\csname mgsPic(\d+)\\endcsname\{%\n([\s\S]*?)\n\}%/g) : tex.matchAll(/\\only<(\d+)>\{%\n([\s\S]*?)\n\}/g))].map(m => [...m[2].matchAll(/\\node\[hyp(, rejected)?\] \(n\d+\) at \([^)]*\) \{\$H_\{(\d+)\}\$\\\\ \$([^$]*)\$\};/g)].map(x => (x[1] ? 'x' : '') + 'H' + x[2] + '=' + x[3]).join(' '));
     const fig4 = () => { loadGraph(generatedTemplate('holm', 3)); G.alpha = 0.05; ['0.02', '0.055', '0.012'].forEach((v, i) => { G.nodes[i].p = v; }); renderAll(); };
     const third = '\\frac{1}{3}', half = '\\frac{1}{2}';
     /* the app's own export, from the Export tab's button */
@@ -3587,7 +3589,8 @@ async function step(name, fn) {
     if (!greenSVG(on.png) || !greenSVG(on.svg) || greyStrike(on.svg)) out += 'statistician PNG or SVG not green. ';
     if ((on.tikz.match(/draw=claimgreen, fill=claimfill/g) || []).length !== 2 || !/\\definecolor\{claimgreen\}\{HTML\}\{2D6A39\}/.test(on.tikz) || /rejected\] \(n[12]\)/.test(on.tikz)) out += 'statistician TikZ not green. ';
     /* the beamer frames: H1 green from the second overlay, H1 and H2 in the third */
-    const overlays = on.beamer.split(/\\only<\d+>\{%/).slice(1).map(f => (f.match(/draw=claimgreen/g) || []).length);
+    /* from 1.8.1 a frame too big for the slide keeps each overlay's picture as \\mgsPic1, \\mgsPic2, ... */
+    const overlays = on.beamer.split(/\\csname mgsPic\d+\\endcsname\{%/.test(on.beamer) ? /\\csname mgsPic\d+\\endcsname\{%/ : /\\only<\d+>\{%/).slice(1).map(f => (f.match(/draw=claimgreen/g) || []).length);
     if (JSON.stringify(overlays) !== '[0,1,2]') out += `beamer overlays with green: ${JSON.stringify(overlays)}. `;
     /* every rejection with the tick: a closed test too */
     await setup(false, 'simes');
@@ -3924,6 +3927,7 @@ async function step(name, fn) {
       const load = (p, type) => p2.evaluate(([p, type]) => { const o = templateJSON('holm'); o.nodes.forEach((n, i) => { n.p = p[i]; }); if (type) o.test = { type, upscale: false, corr: {} }; loadGraph(o); setTab('test'); }, [p, type]);
       const beamer = async () => {
         const r = await p2.evaluate(() => { showExport('beamer'); const d = document.querySelector('#exportOut p'); return { tex: exportPayload, desc: d ? d.textContent : '' }; });
+        /* a caption line ends in % when the frame is measured (frames too big for the slide, from 1.8.1) */
         r.caps = (r.tex.match(/\\only<\d+>\{\\small [^\n]*/g) || []).map(x => x.replace(/^\\only<\d+>\{\\small /, ''));
         r.last = r.caps[r.caps.length - 1] || '';
         return r;
@@ -3933,17 +3937,17 @@ async function step(name, fn) {
       await p2.click('#tab-test [data-action="step"]');
       await p2.waitForFunction(() => T && T.log.some(l => l.data) && !T.running, null, { timeout: 15000 });
       let r = await beamer();
-      if (r.caps.length !== 2 || !/Still open: H2 and H3\.\}?$/.test(r.last) || /Final result/.test(r.tex)) out += `after one step: ${r.caps.length} captions, the last "${r.last}". `;
+      if (r.caps.length !== 2 || !/Still open: H2 and H3\.\}%?$/.test(r.last) || /Final result/.test(r.tex)) out += `after one step: ${r.caps.length} captions, the last "${r.last}". `;
       await p2.click('#tab-test [data-action="run"]');
       await p2.waitForFunction(() => T && T.done && !T.running, null, { timeout: 20000 });
       r = await beamer();
-      if (r.caps.length !== 4 || !/Final result: all hypotheses rejected\.\}?$/.test(r.last) || /Still open/.test(r.tex)) out += `after Run to the end: ${r.caps.length} captions, the last "${r.last}". `;
+      if (r.caps.length !== 4 || !/Final result: all hypotheses rejected\.\}%?$/.test(r.last) || /Still open/.test(r.tex)) out += `after Run to the end: ${r.caps.length} captions, the last "${r.last}". `;
       await load(['', '', '']);
       await p2.click('#tab-test [data-action="mode-whatif"]'); await p2.waitForTimeout(300);
       await p2.locator('#world [data-node]').first().click();
       await p2.waitForFunction(() => T && T.log.some(l => l.data) && !T.running, null, { timeout: 15000 });
       r = await beamer();
-      if (r.caps.length !== 2 || !/^Rejected H1 \(what if\)/.test(r.last) || !/Still open: H2 and H3\.\}?$/.test(r.last) || /Final result/.test(r.tex)) out += `What if: ${r.caps.length} captions, the last "${r.last}". `;
+      if (r.caps.length !== 2 || !/^Rejected H1 \(what if\)/.test(r.last) || !/Still open: H2 and H3\.\}%?$/.test(r.last) || /Final result/.test(r.tex)) out += `What if: ${r.caps.length} captions, the last "${r.last}". `;
       await load(['0.01', '0.012', '0.015'], 'simes');
       await p2.evaluate(() => setMode('design')); await p2.waitForTimeout(200);
       r = await beamer();
@@ -7445,6 +7449,279 @@ async function step(name, fn) {
         r = await ev(() => { const i = document.getElementById('alphaInput'), n = document.getElementById('alphaNote'); return { note: n ? n.textContent : null, by: i.getAttribute('aria-describedby'), inv: i.getAttribute('aria-invalid') }; });
         if (r.note || r.by || r.inv) out += `α good again${plainOn ? ' (Plain language)' : ''}: ${JSON.stringify(r)}. `;
       }
+    } finally { await c.close(); }
+    if (out) return out;
+  });
+
+  /* 1.8.1: a title that wraps onto a line starting with "[" stopped pdflatex in TikZ (since 1.4.18); the title's lines now get {}
+     before such a line, as round labels and descriptions do from 1.8.0. */
+  await step('A title with lines starting with "[" (1.8.1): the TikZ picture and Fig. 2 side by side, from the Export tab, wrap the title and write {} before every line that starts with "["; none of the three, the steps picture included (its title fits on one line), has "\\\\ [" in the title; where pdflatex is installed the three compile with no errors', async () => {
+    let out = '';
+    const { c, p } = await page144({});
+    try {
+      const ev = (f, a) => p.evaluate(f, a);
+      const title = '[Primary] [secondary] [ITT] [population] [randomised] [patients] [final] [analysis] [week] [fifty-two]';
+      const titleLine = t => (t || '').split('\n').find(l => /font=\\large\\bfseries/.test(l)) || '';
+      const setTitle = async () => { await p.click('#tabbtn-graph'); await p.waitForTimeout(100); await p.fill('#graph-title', title); await p.press('#graph-title', 'Tab'); await p.waitForTimeout(150); };
+      const tikzNow = async () => { await p.click('#tabbtn-export'); await p.waitForTimeout(100); await p.click('#tab-export [data-export="tikz"]'); await p.waitForTimeout(250); return ev(() => exportPayload); };
+      const pics = {};
+      /* the TikZ picture */
+      await p.selectOption('#templateSelect', 'bretz'); await p.waitForTimeout(150);
+      await setTitle();
+      pics.picture = await tikzNow();
+      /* the steps picture */
+      await ev(() => { stepsSideBySide = true; });
+      await p.click('#tabbtn-test'); await p.waitForTimeout(150);
+      for (const id of await ev(() => G.nodes.map(n => n.id))) { await p.fill('#tp-' + id, '0.001'); await p.press('#tp-' + id, 'Tab'); await p.waitForTimeout(60); }
+      await p.click('#modeTest'); await p.waitForTimeout(150);
+      await ev(() => { for (const x of document.querySelectorAll('#tab-test button')) if (/^Run test$/.test(x.textContent.trim())) { x.click(); break; } });
+      await p.waitForFunction(() => typeof T !== 'undefined' && T && T.done, null, { timeout: 30000 }).catch(() => {});
+      await p.waitForTimeout(200);
+      pics.steps = await tikzNow();
+      if (!/\[captions\]|text width=/.test(pics.steps) || (pics.steps.match(/\\begin\{scope\}/g) || []).length < 2) out += 'The steps picture was not drawn. ';
+      await ev(() => { stepsSideBySide = false; setMode('design'); });
+      /* Fig. 2 side by side */
+      await p.selectOption('#templateSelect', 'ent:maurerFig2'); await p.waitForTimeout(200);
+      await setTitle();
+      await ev(() => { sideBySide = true; });
+      pics.sideBySide = await tikzNow();
+      await ev(() => { sideBySide = false; });
+      for (const [k, t] of Object.entries(pics)) {
+        const L = titleLine(t);
+        if (!L) { out += `${k}: no title line. `; continue; }
+        if (/\\\\ \s*\[/.test(L)) out += `${k}: "\\\\ [" in the title: ${L.slice(-120)}. `;
+        /* the steps picture is wide enough for the title on one line; the other two wrap it */
+        const breaks = (L.match(/ \\\\ /g) || []).length;
+        if (!breaks && k !== 'steps') out += `${k}: the title did not wrap, so the check proves nothing: ${L.slice(-120)}. `;
+        if (breaks && (L.match(/\\\\ \{\}\[/g) || []).length !== breaks) out += `${k}: not every title line after the first has {} before its "[": ${L.slice(-120)}. `;
+        if (!/\{\[Primary\]/.test(L)) out += `${k}: the first line should start with "[Primary]" as typed: ${L.slice(0, 160)}. `;
+      }
+      /* compile where pdflatex is installed (not on the GitHub runner) */
+      const cp = require('child_process'), fsm = require('fs'), os = require('os');
+      let have = true; try { cp.execSync('pdflatex --version', { stdio: 'ignore' }); } catch (e) { have = false; }
+      if (have) {
+        const dir = fsm.mkdtempSync(path.join(os.tmpdir(), 'mgs-title-'));
+        const lib = '\\usetikzlibrary{arrows.meta, shapes.geometric, backgrounds, positioning, fit}';
+        for (const [k, t] of Object.entries(pics)) {
+          fsm.writeFileSync(path.join(dir, k + '.tex'), ['\\documentclass[border=6pt]{standalone}', '\\usepackage{tikz}', '\\usepackage{amssymb}', lib, '\\begin{document}', t, '\\end{document}'].join('\n'));
+          let ok = true;
+          try { cp.execSync(`pdflatex -interaction=nonstopmode -halt-on-error ${k}.tex`, { cwd: dir, stdio: 'ignore', timeout: 60000 }); } catch (e) { ok = false; }
+          const log = fsm.existsSync(path.join(dir, k + '.log')) ? fsm.readFileSync(path.join(dir, k + '.log'), 'utf8') : '';
+          if (!ok) out += `${k} does not compile: ${(log.match(/^!.*$/m) || ['no log'])[0]}. `;
+        }
+        fsm.rmSync(dir, { recursive: true, force: true });
+      }
+    } finally { await c.close(); }
+    if (out) return out;
+  });
+
+  /* 1.8.1: a value out of range in a matrix table never turned red (table.mx td input was more specific than td input.bad). */
+  await step('Red for a value out of range (1.8.1): in the Matrix tab a weight of 1.5, a transition of 2, a diagonal of 1/2 and a locked weight of 1.5 or left empty; in the Power and Optimise tabs a correlation of 1.5; in the Test tab a parametric correlation of 1.5: each box has the red border and fill, and a good box beside it does not', async () => {
+    let out = '';
+    const { c, p } = await page144({});
+    try {
+      const ev = (f, a) => p.evaluate(f, a);
+      const red = await ev(() => { const d = document.createElement('div'); d.style.cssText = 'border:1px solid var(--err);background:var(--err-soft)'; document.body.appendChild(d); const s = getComputedStyle(d), r = { b: s.borderTopColor, f: s.backgroundColor }; d.remove(); return r; });
+      const look = sel => ev(s => { const e = document.querySelector(s); if (!e) return null; const st = getComputedStyle(e); return { b: st.borderTopColor, f: st.backgroundColor, bad: e.classList.contains('bad') }; }, sel);
+      const isRed = x => x && x.b === red.b && x.f === red.f;
+      const typeIn = async (sel, v) => { await p.fill(sel, v); await p.press(sel, 'Tab'); await p.waitForTimeout(250); };
+      const ids = await ev(() => G.nodes.map(n => n.id));
+      /* the Matrix tab */
+      await p.click('#tabbtn-matrix'); await p.waitForTimeout(200);
+      await typeIn(`#mw-${ids[0]}`, '1.5');
+      await typeIn(`#mg-${ids[0]}-${ids[2]}`, '2');
+      await typeIn(`#mg-${ids[1]}-${ids[1]}`, '1/2');
+      const cells = { 'weight 1.5': `#mw-${ids[0]}`, 'transition 2': `#mg-${ids[0]}-${ids[2]}`, 'diagonal 1/2': `#mg-${ids[1]}-${ids[1]}` };
+      for (const [k, sel] of Object.entries(cells)) { const x = await look(sel); if (!x || !x.bad) out += `Matrix tab ${k}: not marked bad. `; else if (!isRed(x)) out += `Matrix tab ${k}: border ${x.b}, fill ${x.f}, not red. `; }
+      const good = await look(`#mw-${ids[1]}`); if (!good || isRed(good)) out += 'Matrix tab: a good weight is red too. ';
+      await ev(() => undo()); await ev(() => undo()); await ev(() => undo()); await p.waitForTimeout(200);
+      /* a locked cell (locks shown from the Optimise tab): its blue border gave way to red neither for 1.5 nor for an empty box */
+      await ev(id => { OPT.showLocks = true; OPT.lockW.add(id); afterChange(); }, ids[1]); await p.waitForTimeout(300);
+      await typeIn(`#mw-${ids[1]}`, '1.5');
+      { const x = await look(`#mw-${ids[1]}`); if (!x || !x.bad) out += 'Matrix tab locked weight 1.5: not marked bad. '; else if (!isRed(x)) out += `Matrix tab locked weight 1.5: border ${x.b}, fill ${x.f}, not red. `; }
+      await typeIn(`#mw-${ids[1]}`, '');
+      { const x = await look(`#mw-${ids[1]}`); if (!x || !isRed(x)) out += `Matrix tab locked weight left empty: border ${x && x.b}, not red. `; }
+      await ev(() => undo()); await ev(id => { OPT.lockW.delete(id); OPT.showLocks = false; afterChange(); }, ids[1]); await p.waitForTimeout(300);
+      /* the Power tab and the Optimise tab: Use the values below instead, then 1.5 */
+      for (const [tab, label] of [['power', 'Power'], ['optimise', 'Optimise']]) {
+        await ev(t => setTab(t), tab); await p.waitForTimeout(250);
+        const pre = await ev(t => { const x = document.querySelector(`#tab-${t} input[data-usematrix]`); if (!x) return null; let d = x.closest('details'); while (d) { d.open = true; d = d.parentElement && d.parentElement.closest('details'); } return x.id.replace(/sim-usematrix$/, ''); }, tab);
+        if (pre === null) { out += `${label} tab: no correlation table. `; continue; }
+        if (!(await ev(id => document.getElementById(id).checked, pre + 'sim-usematrix'))) { await p.click('#' + pre + 'sim-usematrix'); await p.waitForTimeout(250); }
+        await ev(t => { const x = document.querySelector(`#tab-${t} input[data-usematrix]`); let d = x.closest('details'); while (d) { d.open = true; d = d.parentElement && d.parentElement.closest('details'); } }, tab);
+        const sel = `#${pre}sc-${ids[0]}-${ids[1]}`;
+        if (!(await ev(s => !!document.querySelector(s), sel))) { out += `${label} tab: no box ${sel}. `; continue; }
+        await typeIn(sel, '1.5');
+        await ev(t => { const x = document.querySelector(`#tab-${t} input[data-usematrix]`); let d = x && x.closest('details'); while (d) { d.open = true; d = d.parentElement && d.parentElement.closest('details'); } }, tab);
+        const x = await look(sel), g = await look(`#${pre}sc-${ids[0]}-${ids[2]}`);
+        if (!x || !x.bad) out += `${label} tab correlation 1.5: not marked bad. `; else if (!isRed(x)) out += `${label} tab correlation 1.5: border ${x.b}, fill ${x.f}, not red. `;
+        if (!g || isRed(g)) out += `${label} tab: a good correlation is red too. `;
+        await typeIn(sel, '0.5');
+      }
+      /* the Test tab: parametric, then 1.5 in a correlation box */
+      await ev(() => setTab('test')); await p.waitForTimeout(200);
+      await ev(() => { const d = document.getElementById('det-testtype'); if (d) d.open = true; });
+      await p.selectOption('#testType', 'parametric'); await p.waitForTimeout(300);
+      const tsel = await ev(() => { const x = document.querySelector('#tab-test input[data-tcorr]'); if (!x) return null; let d = x.closest('details'); while (d) { d.open = true; d = d.parentElement && d.parentElement.closest('details'); } return '#' + x.id; });
+      if (!tsel) out += 'Test tab: no correlation box. ';
+      else {
+        await typeIn(tsel, '1.5');
+        const x = await look(tsel);
+        if (!x || !x.bad) out += 'Test tab correlation 1.5: not marked bad. '; else if (!isRed(x)) out += `Test tab correlation 1.5: border ${x.b}, fill ${x.f}, not red. `;
+        const other = await ev(s => { const a = [...document.querySelectorAll('#tab-test input[data-tcorr]')].find(e => '#' + e.id !== s); return a ? '#' + a.id : null; }, tsel);
+        if (other) { const g = await look(other); if (!g || isRed(g)) out += 'Test tab: a good correlation box is red too. '; }
+      }
+    } finally { await c.close(); }
+    if (out) return out;
+  });
+
+  /* 1.8.1: beamer frames without descriptions or round circles were written at the graph's own size, so large graphs ran off the slide. */
+  await step('Beamer frames that fit the slide (1.8.1): from the Export tab, the frames of Cavender et al. Fig. 2, Maher et al. supplementary Fig. 1b, Xi and Brockmann Fig. 1, efficacy and safety, entangled Fig. 5 (All view) and entangled Fig. 2 side by side are measured and scaled by LaTeX; Holm, Bretz et al. Fig. 4, parallel gatekeeping and the fixed sequence are not; where pdflatex and Metropolis are installed, the six large frames compile on a 4:3 and a 16:9 slide with no overfull box, and simple successive I, measured but left at its own size, is centred as the unmeasured frame is', async () => {
+    let out = '';
+    const { c, p } = await page144({});
+    try {
+      const ev = (f, a) => p.evaluate(f, a);
+      const beamerOf = async (v, sbs) => {
+        await p.selectOption('#templateSelect', 'holm'); await p.waitForTimeout(120);
+        if (v !== 'holm') { await p.selectOption('#templateSelect', v); await p.waitForTimeout(250); }
+        await ev(s => { sideBySide = s; }, !!sbs);
+        await p.click('#tabbtn-export'); await p.waitForTimeout(100);
+        await p.click('#tab-export [data-export="beamer"]'); await p.waitForTimeout(250);
+        const t = await ev(() => exportPayload);
+        await ev(() => { sideBySide = false; });
+        return t;
+      };
+      const big = { cavender: ['cavenderFig2'], maher: ['maherSuppFig1b'], xiBrockmann: ['xiBrockmannFig1'], efficacySafety: ['efficacySafety'], fig5All: ['ent:maurerFig5'], fig2SideBySide: ['ent:maurerFig2', true] };
+      const fits = { holm: ['holm'], bretz: ['bretz'], parallel: ['parallel'], fixed: ['fixed'] };
+      const texts = {};
+      for (const [k, [v, sbs]] of Object.entries(big)) {
+        const t = texts[k] = await beamerOf(v, sbs);
+        const overlays = (t.match(/\\only<\d+>\{\\small /g) || []).length;
+        if (!/\\begin\{frame\}/.test(t)) { out += `${k}: no beamer frame. `; continue; }
+        if (!/\\edef\\mgsPicW/.test(t)) out += `${k}: not measured by LaTeX. `;
+        else if ((t.match(/\\resizebox\{!\}\{\\dimexpr/g) || []).length !== overlays) out += `${k}: ${overlays} overlays, but not each one scaled to fit. `;
+        if (/\\resizebox\{[\d.]+cm\}/.test(t)) out += `${k}: still scaled to an estimate. `;
+      }
+      for (const [k, [v]] of Object.entries(fits)) {
+        const t = await beamerOf(v);
+        if (!/\\begin\{frame\}/.test(t)) { out += `${k}: no beamer frame. `; continue; }
+        if (/mgsPic|\\resizebox/.test(t)) out += `${k}: fits the slide, but is measured or scaled. `;
+      }
+      /* review of 1.8.1: a measured frame that LaTeX leaves at its own size is centred, where 1.8.0 drew it unmeasured:
+         simple successive I, own labels, on 4:3, against the same frame with the estimate turned off */
+      texts.successiveMeasured = await beamerOf('successiveI');
+      if (!/\\edef\\mgsPicW/.test(texts.successiveMeasured)) out += 'successiveI: not measured (the check needs a measured frame that fits). ';
+      const succPlain = await ev(() => { const keep = window.beamerTooBig, odd = window.beamerOddText; window.beamerTooBig = () => false; window.beamerOddText = () => false; const t = exportBeamer(stepFrames(false), G.title || 'Graphical multiple testing procedure'); window.beamerTooBig = keep; window.beamerOddText = odd; return t; });
+      if (/mgsPic/.test(succPlain)) out += 'successiveI: the unmeasured copy is measured. ';
+      /* compile where pdflatex and Metropolis are installed (not on the GitHub runner) */
+      const cp = require('child_process'), fsm = require('fs'), os = require('os');
+      let have = true; try { cp.execSync('kpsewhich beamerthememetropolis.sty', { stdio: 'pipe' }).toString().trim() || (have = false); } catch (e) { have = false; }
+      if (have) {
+        const dir = fsm.mkdtempSync(path.join(os.tmpdir(), 'mgs-beamer-'));
+        for (const [k, t] of Object.entries(texts)) for (const ar of ['43', '169']) {
+          const f = `${k}-${ar}`;
+          fsm.writeFileSync(path.join(dir, f + '.tex'), [`\\documentclass[aspectratio=${ar}]{beamer}`, '\\usetheme{metropolis}', '\\usepackage{tikz}', '\\usepackage{amssymb}', '\\usetikzlibrary{arrows.meta, shapes.geometric, positioning, backgrounds, fit}', '\\begin{document}', t.split('\n').filter(l => !/^% Needs/.test(l)).join('\n'), '\\end{document}'].join('\n'));
+          let ok = true;
+          try { cp.execSync(`pdflatex -interaction=nonstopmode -halt-on-error ${f}.tex`, { cwd: dir, stdio: 'ignore', timeout: 120000 }); } catch (e) { ok = false; }
+          const log = fsm.existsSync(path.join(dir, f + '.log')) ? fsm.readFileSync(path.join(dir, f + '.log'), 'utf8') : '';
+          if (!ok) { out += `${f} does not compile: ${(log.match(/^!.*$/m) || ['no log'])[0]}. `; continue; }
+          const over = log.match(/Overfull \\[hv]box \([\d.]+pt too (wide|high)\)/g) || [];
+          if (over.length) out += `${f}: ${over.length} overfull boxes (${over[0]}). `;
+        }
+        let haveBbox = true; try { cp.execSync('pdftotext -v', { stdio: 'pipe' }); } catch (e) { haveBbox = false; }
+        if (haveBbox) {
+          const firstWord = (name, t) => {
+            fsm.writeFileSync(path.join(dir, name + '.tex'), ['\\documentclass[aspectratio=43]{beamer}', '\\usetheme{metropolis}', '\\usepackage{tikz}', '\\usepackage{amssymb}', '\\usetikzlibrary{arrows.meta, shapes.geometric, positioning, backgrounds, fit}', '\\begin{document}', t.split('\n').filter(l => !/^% Needs/.test(l)).join('\n'), '\\end{document}'].join('\n'));
+            try { cp.execSync(`pdflatex -interaction=nonstopmode -halt-on-error ${name}.tex`, { cwd: dir, stdio: 'ignore', timeout: 120000 }); cp.execSync(`pdftotext -bbox -f 1 -l 1 ${name}.pdf ${name}.html`, { cwd: dir, stdio: 'ignore' }); } catch (e) { return null; }
+            /* the first word under the frame title: the group band's name */
+            const m = [...fsm.readFileSync(path.join(dir, name + '.html'), 'utf8').matchAll(/<word xMin="([\d.]+)" yMin="([\d.]+)"[^>]*>([^<]*)</g)].find(w => /primary/i.test(w[3]));
+            return m ? [+m[1], +m[2]] : null;
+          };
+          const a1 = firstWord('succ-measured', texts.successiveMeasured), b1 = firstWord('succ-plain', succPlain);
+          if (!a1 || !b1) out += 'successiveI: no PDF or no band name to compare. ';
+          else if (Math.abs(a1[0] - b1[0]) > 0.5 || Math.abs(a1[1] - b1[1]) > 0.5) out += `successiveI measured but not scaled: its band name at (${a1.join(', ')}), not (${b1.join(', ')}) as unmeasured (not centred). `;
+        }
+        fsm.rmSync(dir, { recursive: true, force: true });
+      }
+    } finally { await c.close(); }
+    if (out) return out;
+  });
+
+  /* 1.8.1: with Keep circles round the drawing keeps its places, so group bands could touch or overlap with no sign of it. */
+  await step('Group bands that overlap (1.8.1): Maher et al. supplementary Fig. 1b with long labels and descriptions shows no line with Keep circles round unticked; ticked, nothing moves and "Two group bands overlap." shows with a Spread out button; pressing it moves every hypothesis away from the centre by the smallest factor that clears the bands (1.2), the line goes and the tick has the focus; Undo brings back the places and the line, Redo spreads again; dragging a hypothesis towards the other band brings the line back; groups that lie between each other get "Drag the hypotheses apart" with no button, and "questions" in the clinician view; the tick is described by the line; in an entangled graph every component\'s bends are spread', async () => {
+    let out = '';
+    const { c, p } = await page144({});
+    try {
+      const ev = (f, a) => p.evaluate(f, a);
+      const LONG = ['Overall survival', 'Progression-free survival', 'Quality of life', 'Time to hospital admission', 'Pain score at week 12', 'Fatigue', 'Six-minute walk distance', 'Exacerbation rate'];
+      const places = () => ev(() => G.nodes.map(n => [n.x, n.y]));
+      const note = () => ev(() => { const e = document.getElementById('bandsNote'); return e ? { text: e.textContent.replace(/\s+/g, ' ').trim(), btn: !!e.querySelector('[data-action="spread-bands"]') } : null; });
+      await p.selectOption('#templateSelect', 'maherSuppFig1b'); await p.waitForTimeout(300);
+      await ev(L => { setSel(null); G.nodes.forEach((n, i) => { n.label = L[i % L.length]; n.desc = 'Key secondary endpoint, analysed in the full analysis set'; }); G.showDesc = true; afterChange(); }, LONG);
+      await p.click('#tabbtn-graph'); await p.waitForTimeout(150);
+      if (await note()) out += 'a line with the tick off. ';
+      const p0 = await places();
+      await p.click('#roundToggle'); await p.waitForTimeout(400);
+      const n1 = await note();
+      if (!n1 || !n1.btn || n1.text !== 'Two group bands overlap. Spread out') out += `tick on: line ${JSON.stringify(n1)}. `;
+      if (!n1 || !n1.btn) return out;
+      /* review of 1.8.1: the tick is described by the line too, for a screen reader */
+      if (await ev(() => $('roundToggle').getAttribute('aria-describedby')) !== 'roundHint bandsNote') out += 'the tick is not described by the line. ';
+      if (JSON.stringify(await places()) !== JSON.stringify(p0)) out += 'the tick moved the hypotheses. ';
+      if (!(await ev(() => bandsTouching(buildVM())))) out += 'the bands do not touch with the tick on. ';
+      /* press it as a keyboard user does */
+      await p.focus('#bandsNote [data-action="spread-bands"]'); await p.keyboard.press('Enter'); await p.waitForTimeout(400);
+      const p1 = await places();
+      const r = await ev(p0 => {
+        const cx = p0.reduce((a, q) => a + q[0], 0) / p0.length, cy = p0.reduce((a, q) => a + q[1], 0) / p0.length;
+        const ks = G.nodes.map((n, i) => Math.hypot(p0[i][0] - cx, p0[i][1] - cy) > 1 ? Math.hypot(n.x - cx, n.y - cy) / Math.hypot(p0[i][0] - cx, p0[i][1] - cy) : null).filter(x => x != null);
+        /* the factor just below would leave the bands touching */
+        const vm = buildVM(), k = Math.max(...ks), kb = k - 0.05;
+        const before = { nodes: vm.nodes.map((n, i) => Object.assign({}, n, { x: cx + (p0[i][0] - cx) * kb, y: cy + (p0[i][1] - cy) * kb })) };
+        return { kmin: Math.min(...ks), kmax: k, touching: bandsTouching(vm), smaller: bandsTouching(before), focus: document.activeElement && document.activeElement.id };
+      }, p0);
+      if (Math.abs(r.kmin - 1.2) > 0.002 || Math.abs(r.kmax - 1.2) > 0.002) out += `spread by ${r.kmin.toFixed(3)} to ${r.kmax.toFixed(3)}, not 1.2 for all. `;
+      if (r.touching) out += 'the bands still touch after Spread out. ';
+      if (!r.smaller) out += '1.15 would have been enough. ';
+      if (await note()) out += 'the line stays after Spread out. ';
+      if (r.focus !== 'roundToggle') out += `focus on ${r.focus}, not the tick. `;
+      await p.click('#undoBtn'); await p.waitForTimeout(300);
+      if (JSON.stringify(await places()) !== JSON.stringify(p0)) out += 'Undo did not bring back the places. ';
+      if (!(await note())) out += 'no line after Undo. ';
+      await p.click('#redoBtn'); await p.waitForTimeout(300);
+      if (JSON.stringify(await places()) !== JSON.stringify(p1)) out += 'Redo did not spread again. ';
+      if (await note()) out += 'a line after Redo. ';
+      /* drag Overall survival 50 px down, towards the secondary band, then press Escape: the line comes back */
+      await p.click('#zoomFit'); await p.waitForTimeout(300);
+      const at = await ev(() => { const r0 = svg.getBoundingClientRect(), vb = svg.viewBox.baseVal, s = r0.width / vb.width; const f = G.nodes.find(n => n.label === 'Overall survival'); return { from: [r0.left + (f.x - vb.x) * s, r0.top + (f.y - vb.y) * s], s }; });
+      await p.mouse.move(at.from[0], at.from[1]); await p.mouse.down(); await p.mouse.move(at.from[0], at.from[1] + 10, { steps: 2 }); await p.mouse.move(at.from[0], at.from[1] + 50 * at.s, { steps: 8 }); await p.mouse.up(); await p.waitForTimeout(200);
+      await p.keyboard.press('Escape'); await p.waitForTimeout(250);
+      const n2 = await note();
+      if (!n2 || !n2.btn) out += `after a drag towards the other band: line ${JSON.stringify(n2)}. `;
+      /* groups that lie between each other: no factor separates them */
+      await ev(() => { loadGraph({ format: 'multiplicity-graph', alpha: 0.025, nodes: ['A', 'B', 'A', 'B'].map((g, i) => ({ id: 'n' + i, label: 'H' + (i + 1), weight: i ? '0' : '1', x: i * 150, y: 0, group: g })), edges: [{ from: 'n0', to: 'n1', weight: '1' }, { from: 'n1', to: 'n2', weight: '1' }, { from: 'n2', to: 'n3', weight: '1' }, { from: 'n3', to: 'n0', weight: '1' }] }); G.round = true; setSel(null); renderAll(); });
+      await p.waitForTimeout(200);
+      const n3 = await note();
+      if (!n3 || n3.btn || n3.text !== 'Two group bands overlap. Drag the hypotheses apart to separate them.') out += `groups between each other: ${JSON.stringify(n3)}. `;
+      await ev(() => { setPlain(true, true); renderAll(); }); await p.waitForTimeout(200);
+      const n4 = await note();
+      if (!n4 || n4.text !== 'Two group bands overlap. Drag the questions apart to separate them.') out += `clinician view: ${JSON.stringify(n4)}. `;
+      await ev(() => { setPlain(false, true); renderAll(); });
+      /* review of 1.8.1: an entangled graph (Maurer and Bretz Fig. 2, a group each side, long labels, descriptions): every
+         component's arrows are bent out with the hypotheses, not only the shown one's */
+      await p.selectOption('#templateSelect', 'ent:maurerFig2'); await p.waitForTimeout(300);
+      await ev(L => { setSel(null); const cx = G.nodes.reduce((a, n) => a + n.x, 0) / G.nodes.length; G.nodes.forEach((n, i) => { n.label = L[i % L.length]; n.desc = 'Key secondary endpoint, analysed in the full analysis set'; n.group = n.x < cx ? 'Left' : 'Right'; }); G.showDesc = true; G.round = true; entSync(G); G.ent.comps.forEach(cs => { if (cs.edges[0]) cs.edges[0].bend = 40; }); entLoad(G, G.ent.active, true); afterChange(); }, LONG);
+      const n5 = await note();
+      if (!n5 || !n5.btn) out += `entangled Fig. 2: line ${JSON.stringify(n5)}. `;
+      else {
+        const k = await ev(() => spreadFactor());
+        await p.click('#bandsNote [data-action="spread-bands"]'); await p.waitForTimeout(300);
+        const bends = await ev(() => { entSync(G); return G.ent.comps.map(cs => cs.edges[0].bend); });
+        if (bends.length < 2 || bends.some(x => Math.abs(x - Math.round(40 * k * 10) / 10) > 1e-9)) out += `entangled Fig. 2: bends ${JSON.stringify(bends)} after a spread of ${k}, not ${Math.round(40 * k * 10) / 10} in every component. `;
+      }
+      /* boxes: no tick, no line */
+      await ev(() => { G.shape = 'box'; renderAll(); }); await p.waitForTimeout(150);
+      if (await note()) out += 'a line with boxes. ';
     } finally { await c.close(); }
     if (out) return out;
   });

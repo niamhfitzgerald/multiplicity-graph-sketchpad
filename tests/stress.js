@@ -3052,6 +3052,207 @@ check('Simes within groups, Bonferroni between (1.7.0 review): Sample size on 20
   return true;
 });
 
+/* 1.8.1: a TikZ title that wraps onto a line starting with "[" stopped pdflatex (since 1.4.18), as tikzTitle() joined the lines
+   with \\, which LaTeX reads with a following [..] as a line break with a length. */
+check('A TikZ title with a line starting with "[" (1.8.1): tikzTitle() puts {} before every such line after the first, and only there; on 3,000 random titles it is otherwise byte for byte the 1.8.0 title line; the TikZ picture and the side-by-side panels of a graph with a bracketed title carry no "\\\\ [" in their title line', () => {
+  const old = lines => `\\node[anchor=south, font=\\large\\bfseries, align=center] at ([yshift=6pt]current bounding box.north) {${lines.map(C.titleTeX).join(' \\\\ ')}};`;
+  let t = C.tikzTitle(['Primary endpoints', '[ITT population]']);
+  if (!t.includes('Primary endpoints \\\\ {}[ITT population]')) return `two lines: ${t}`;
+  t = C.tikzTitle(['[ITT] first', 'second']);
+  if (!t.includes('{[ITT] first \\\\ second}')) return `a first line with "[" should stay as it is: ${t}`;
+  t = C.tikzTitle(['One line']);
+  if (t !== old(['One line'])) return `one line changed: ${t}`;
+  const r = C.mulberry32(20261219), pick = a => a[Math.floor(r() * a.length)];
+  const words = ['Primary', 'key', 'secondary', 'endpoints', '[ITT]', '[ITT population]', '(week 52)', 'α', 'p ≤ 0.025', 'H1', '[a', 'b]', '–', 'Überleben', '50%', '#1', '$', '\\', '{x}', ' [ ', '['];
+  let braced = 0;
+  for (let k = 0; k < 3000; k++) {
+    const text = Array.from({ length: 1 + Math.floor(r() * 14) }, () => pick(words)).join(' ').slice(0, 120);
+    const lines = C.titleLines(text, 120 + r() * 400);
+    if (!lines.length) continue;
+    const a = C.tikzTitle(lines), b = old(lines);
+    const want = lines.some((x, i) => i && /^\s*\[/.test(C.titleTeX(x)));
+    if (want) braced++;
+    if (!want && a !== b) return `title ${JSON.stringify(text)} changed: ${a} | ${b}`;
+    if (want && a.replace(/\\\\ \{\}(\s*)\[/g, '\\\\ $1[') !== b) return `title ${JSON.stringify(text)}: more than {} added: ${a} | ${b}`;
+    if (/\\\\ \s*\[/.test(a)) return `title ${JSON.stringify(text)} still has \\\\ [: ${a}`;
+  }
+  if (braced < 100) return `only ${braced} of 3,000 random titles had a line starting with "["`;
+  /* the exports: a title where every word starts with "[" */
+  const title = '[Primary] [secondary] [ITT] [population] [randomised] [patients] [final] [analysis] [week] [fifty-two]';
+  const Gx = toG(C.templateJSON('bretz'));
+  const v = { nodes: Gx.nodes.map(n => Object.assign({ id: n.id, label: n.label, x: n.x, y: n.y }, C.nodeLook(n, Gx), { w: n.w, p: n.p, rejected: false, group: n.group || '', color: n.color || '' })), edges: Gx.edges.map(e => Object.assign({}, e)) };
+  const T = C.exportTikZ(v, C.layoutEdges(v), { title }).split('\n').find(l => /font=\\large\\bfseries/.test(l));
+  if (!T || !/\\\\ \{\}\[/.test(T) || /\\\\ \[/.test(T)) return `TikZ picture title line: ${T}`;
+  const fq = q => Q.fmt(q), Ge = C.deserializeGraph(C.entangledTemplateJSON(Object.keys(C.ENTANGLED_TEMPLATES)[0]), false, 1).G;
+  const P = C.exportTikZPanels(C.componentPanels(Ge, null, null, fq), { title }).text.split('\n').find(l => /font=\\large\\bfseries/.test(l));
+  if (!P || !/\\\\ \{\}\[/.test(P) || /\\\\ \[/.test(P)) return `side-by-side title line: ${P}`;
+  return true;
+});
+
+/* 1.8.0's exportBeamer, unchanged but for its name. Never called here: its source is run in the engine's context, so it
+   uses the engine's own helpers (none of which 1.8.1 changes). */
+function exportBeamer180(frames, title) {
+  const L = [];
+  /* the fit library (1.4.24) only when a band holds hypotheses with descriptions */
+  const fit = frames.some(f => (f.panels ? f.panels.map(p => p.vm) : [f.vm]).some(v => groupBoxes(v).some(b => bandHasDesc(v, b))));
+  L.push(`% Needs in the preamble: \\usepackage{tikz} \\usetikzlibrary{arrows.meta, shapes.geometric, positioning, backgrounds${fit ? ', fit' : ''}}`);
+  L.push('% One overlay per step: use the arrow keys in the PDF viewer to step through the rejections.');
+  L.push(`\\begin{frame}{${titleTeX(title)}}`);
+  L.push('\\centering');
+  /* With descriptions (1.4.21; Niamh's option 3) the pictures are taller, so LaTeX measures them and scales every overlay
+     by the same factor when the tallest picture and the tallest caption do not fit the frame's height, or the widest
+     picture its width. Frames without descriptions are written as before: side-by-side panels scaled by the 1.3.6
+     estimate, an ordinary graph as it is. The room for the picture, the gap and the caption is the frame's text height
+     less a Metropolis frame title (BEAMER_HEAD; 7 cm on a 4:3 slide, less on a wider one). */
+  const descShown = frames.some(f => (f.panels ? f.panels.flatMap(p => p.vm.nodes) : f.vm.nodes).some(n => n.desc && n.desc.length));
+  /* Keep circles round (1.8.0): larger circles make taller pictures too, so those frames are measured and scaled in the
+     same way; with the tick off, or with short labels only, nothing changes */
+  const roundShown = frames.some(f => (f.panels ? f.panels.flatMap(p => p.vm.nodes) : f.vm.nodes).some(roundLarge));
+  const measured = descShown || roundShown;
+  if (measured) {
+    let pics;
+    if (frames.some(f => f.panels)) {
+      const kR = beamerRoundScale(frames.flatMap(f => f.panels.map(p => p.vm)));
+      const ps = frames.map(f => f.panels.map(p => Object.assign({}, p, beamerCaptioned(p.vm, kR))));
+      const box = panelPlaces(ps.flat(), 0, 0).box;
+      pics = ps.map((p, k) => exportTikZPanels(p, { inner: true, levels: true, alpha: frames[k].alpha, box }).text.trimEnd());
+    } else {
+      const allX = frames.flatMap(f => f.vm.nodes.map(n => n.x)), allY = frames.flatMap(f => f.vm.nodes.map(n => n.y));
+      const x0 = Math.min(...allX), y0 = Math.min(...allY);
+      const kR = beamerRoundScale(frames.map(f => f.vm));
+      pics = frames.map(f => { const c = beamerCaptioned(f.vm, kR); return exportTikZ(c.vm, c.layout, { inner: true, x0, y0, levels: true, alpha: f.alpha }).trimEnd(); });
+    }
+    const pic = k => `\\csname mgsPic${k + 1}\\endcsname`, num = d => `\\numexpr\\dimexpr${d}\\relax\\relax`;
+    L.push('% The pictures are scaled together to fit the frame. Each overlay\'s picture is kept as \\mgsPic1, \\mgsPic2, ...; LaTeX');
+    L.push('% measures the tallest and the widest picture (\\mgsPicH, \\mgsPicW) and the tallest caption (\\mgsCapH).');
+    pics.forEach((t, k) => { L.push(`\\expandafter\\long\\expandafter\\def${pic(k)}{%`); L.push(t); L.push('}%'); });
+    L.push(`\\setbox0=\\hbox{${pics.map((_, k) => pic(k)).join('')}}\\edef\\mgsPicH{\\the\\dimexpr\\ht0+\\dp0\\relax}%`);
+    L.push(`\\setbox0=\\vbox{${pics.map((_, k) => `\\hbox{${pic(k)}}`).join('')}}\\edef\\mgsPicW{\\the\\wd0}%`);
+    L.push('\\def\\mgsCapH{0pt}%');
+    frames.forEach(f => L.push(`\\setbox0=\\vbox{\\hsize=\\linewidth\\centering\\small ${texEscape(f.caption)}}\\ifdim\\dimexpr\\ht0+\\dp0\\relax>\\mgsCapH\\edef\\mgsCapH{\\the\\dimexpr\\ht0+\\dp0\\relax}\\fi`));
+    L.push(`\\edef\\mgsRoom{\\the\\dimexpr\\textheight-${BEAMER_HEAD}cm-\\mgsCapH-0.5em\\relax}%`);
+    /* the scale is \mgsNum / \mgsDen: the room over the tallest picture, or the line width over the widest, whichever is smaller */
+    L.push(`\\ifdim\\dimexpr\\mgsPicW*${num('\\mgsRoom')}/${num('\\mgsPicH')}\\relax>\\linewidth\\edef\\mgsNum{\\the\\linewidth}\\edef\\mgsDen{\\mgsPicW}\\else\\edef\\mgsNum{\\mgsRoom}\\edef\\mgsDen{\\mgsPicH}\\fi`);
+    pics.forEach((_, k) => {
+      L.push(`\\only<${k + 1}>{%`);
+      L.push(`\\setbox0=\\hbox{${pic(k)}}\\ifdim\\mgsDen>\\mgsNum\\relax\\resizebox{!}{\\dimexpr(\\ht0+\\dp0)*${num('\\mgsNum')}/${num('\\mgsDen')}\\relax}{\\copy0}\\else\\copy0\\fi%`);
+      /* no space after the picture: a picture scaled to the full line width would push the line breaks that follow onto an
+         empty second line */
+      L.push('}%');
+    });
+  } else if (frames.some(f => f.panels)) {
+    const box = panelPlaces(frames.flatMap(f => f.panels), 0, 0).box;
+    frames.forEach((f, k) => {
+      const r = exportTikZPanels(f.panels, { inner: true, levels: true, alpha: f.alpha, box });
+      /* fit the picture into the frame: about 11 cm wide and 6.2 cm tall under a Metropolis frame title with the caption below */
+      const scale = Math.min(1, 11 / r.widthCm, 6.2 / r.heightCm);
+      L.push(`\\only<${k + 1}>{%`);
+      if (scale < 1) L.push(`\\resizebox{${(r.widthCm * scale).toFixed(2)}cm}{!}{%`);
+      L.push(r.text.trimEnd());
+      if (scale < 1) L.push('}');
+      L.push('}');
+    });
+  } else {
+    const allX = frames.flatMap(f => f.vm.nodes.map(n => n.x)), allY = frames.flatMap(f => f.vm.nodes.map(n => n.y));
+    const x0 = Math.min(...allX), y0 = Math.min(...allY);
+    frames.forEach((f, k) => {
+      L.push(`\\only<${k + 1}>{%`);
+      L.push(exportTikZ(f.vm, f.layout, { inner: true, x0, y0, levels: true, alpha: f.alpha }).trimEnd());
+      L.push('}');
+    });
+  }
+  L.push('\\par\\vspace{0.5em}');
+  /* with descriptions the caption lines end in %, so no space from the line ends comes before a caption and it is set as
+     it was measured (a space there can push a long caption onto a second line) */
+  frames.forEach((f, k) => L.push(`\\only<${k + 1}>{\\small ${texEscape(f.caption)}}${measured ? '%' : ''}`));
+  L.push('\\end{frame}');
+  /* characters pdflatex cannot print: a note under the "% Needs" line (1.4.28) */
+  L.splice(1, 0, ...texCharsNote(L));
+  L.push('% ' + writtenBy());
+  return L.join('\n') + '\n';
+}
+
+check('Beamer frames too big for the slide (1.8.1): a frame that beamerTooBig() finds too big for a 4:3 or a 16:9 slide, or with text pdflatex cannot print, is measured once and scaled by LaTeX, its pictures the same as in 1.8.0; a frame 1.8.0 measured keeps its pictures and captions; every other frame is byte for byte 1.8.0\'s, on every template, every entangled template side by side, and 1,500 random graphs (seeded) with short and long labels, p-values and captions of different lengths; the templates that ran off the slide with their own labels are scaled, Holm, Bretz et al. Fig. 4 and parallel gatekeeping are not', () => {
+  vm.runInContext(exportBeamer180.toString(), ctx);
+  const old = ctx.exportBeamer180;
+  if (typeof old !== 'function' || typeof C.beamerTooBig !== 'function') return 'no 1.8.0 copy or no beamerTooBig';
+  const fq = q => Q.fmt(q), T = 'Graphical multiple testing procedure';
+  const vmOf = Gx => ({ nodes: Gx.nodes.map(n => Object.assign({ id: n.id, label: n.label, x: n.x, y: n.y }, C.nodeLook(n, Gx), { w: n.w, p: n.p, rejected: false, group: n.group || '', color: n.color || '' })), edges: Gx.edges.map(e => ({ from: e.from, to: e.to, g: e.g, bend: e.bend, text: Q.exact(e.g) })) });
+  const pics = (tex, re) => { const out = []; let m; while ((m = re.exec(tex))) out.push(m[1]); return out; };
+  const oldPics = tex => pics(tex, /\\only<\d+>\{%\n(?:\\resizebox\{[\d.]+cm\}\{!\}\{%\n)?([\s\S]*?\\end\{tikzpicture\})\n\}/g);
+  const newPics = tex => pics(tex, /\\csname mgsPic\d+\\endcsname\{%\n([\s\S]*?\\end\{tikzpicture\})\n\}%/g);
+  let fitted = 0, kept = 0;
+  const test = (frames, what) => {
+    const a = C.exportBeamer(frames, T), b = old(frames, T), big = C.beamerTooBig(frames) || C.beamerOddText(frames);
+    const measured = /\\edef\\mgsPicH/.test(b);
+    /* a frame 1.8.0 measured (descriptions or round circles): from the review of 1.8.1 measured once and centred, its
+       pictures and captions as in 1.8.0 */
+    if (measured) {
+      const pa = newPics(a), pb = newPics(b);
+      if (!/\\ifcsname mgsFit[0-9a-f]{8}N\\endcsname\\else%/.test(a) || !/\\else\\leavevmode\\copy0\\fi%/.test(a)) return `${what}: a measured frame is not measured once, or not centred`;
+      if (pa.length !== pb.length || pa.some((x, k) => x !== pb[k])) return `${what}: a measured frame's pictures changed`;
+      if (frames.some((f, k) => !a.includes(`\\only<${k + 1}>{\\small ${C.texEscape(f.caption)}}%`))) return `${what}: a measured frame's caption changed`;
+      kept++; return null;
+    }
+    if (!big) { if (a !== b) return `${what}: not too big, but the frame changed`; kept++; return null; }
+    fitted++;
+    if (!/\\edef\\mgsPicW/.test(a) || (a.match(/\\resizebox\{!\}\{\\dimexpr/g) || []).length !== frames.length) return `${what}: too big, but not measured and scaled`;
+    if (/\\resizebox\{[\d.]+cm\}/.test(a)) return `${what}: still scaled to an estimate`;
+    const pa = newPics(a), pb = oldPics(b);
+    if (pa.length !== frames.length || pb.length !== frames.length) return `${what}: ${pa.length} and ${pb.length} pictures for ${frames.length} overlays`;
+    for (let k = 0; k < frames.length; k++) if (pa[k] !== pb[k]) return `${what}: overlay ${k + 1}'s picture is not 1.8.0's`;
+    if (frames.some((f, k) => !a.includes(`\\only<${k + 1}>{\\small ${C.texEscape(f.caption)}}%`))) return `${what}: a caption line does not end in %`;
+    return null;
+  };
+  const CAP0 = 'Initial graph. Each hypothesis is tested at its level, weight × α.';
+  const LONG = ['Overall survival', 'Progression-free survival', 'Quality of life', 'Time to hospital admission', 'Pain score at week 12', 'Fatigue', 'Six-minute walk distance', 'Exacerbation rate'];
+  /* every template, with its own labels and with long ones */
+  const bigNow = {};
+  for (const k of Object.keys(C.TEMPLATES)) for (const long of [false, true]) {
+    const o = C.templateJSON(k); if (long) o.nodes.forEach((n, i) => { n.label = LONG[i % LONG.length]; });
+    const v = vmOf(toG(o)), fr = [{ vm: v, layout: C.layoutEdges(v), caption: CAP0, alpha: 0.025 }];
+    if (!long) bigNow[k] = C.beamerTooBig(fr);
+    const e = test(fr, `template ${k}${long ? ' (long labels)' : ''}`); if (e) return e;
+  }
+  for (const k of ['cavenderFig2', 'maherSuppFig1b', 'xiBrockmannFig1', 'efficacySafety']) if (!bigNow[k]) return `template ${k}: ran off the slide in 1.8.0, but is not scaled`;
+  for (const k of ['holm', 'bretz', 'parallel']) if (bigNow[k] !== false) return `template ${k}: fits the slide, but is measured`;
+  /* review of 1.8.1: Chinese labels are always measured; a frame with descriptions (measured since 1.4.21) is measured once and centred */
+  {
+    const o = C.templateJSON('holm'); o.nodes.forEach((n, i) => { n.label = ['全生存期', '无进展生存期', '生活质量', '疲劳'][i % 4]; });
+    const v = vmOf(toG(o)), fr = [{ vm: v, layout: C.layoutEdges(v), caption: CAP0, alpha: 0.025 }];
+    if (C.beamerTooBig(fr) || !C.beamerOddText(fr)) return 'Holm with Chinese labels: the estimate finds it too big, or the text is not seen as text pdflatex cannot print';
+    const e = test(fr, 'Holm with Chinese labels'); if (e) return e;
+    if (!/\\edef\\mgsPicW/.test(C.exportBeamer(fr, T))) return 'Holm with Chinese labels: not measured';
+    const g = C.templateJSON('bretz'); g.showDesc = true; g.nodes.forEach(n => { n.desc = 'Key secondary endpoint'; });
+    const w = vmOf(toG(g)), fw = [{ vm: w, layout: C.layoutEdges(w), caption: CAP0, alpha: 0.025 }, { vm: w, layout: C.layoutEdges(w), caption: 'Final result: none rejected.', alpha: 0.025 }];
+    if (!/\\edef\\mgsPicH/.test(old(fw, T))) return 'Bretz et al. Fig. 4 with descriptions: 1.8.0 did not measure it';
+    const e2 = test(fw, 'Bretz et al. Fig. 4 with descriptions'); if (e2) return e2;
+  }
+  /* every entangled template side by side */
+  for (const k of Object.keys(C.ENTANGLED_TEMPLATES)) {
+    const Ge = C.deserializeGraph(C.entangledTemplateJSON(k), false, 1).G;
+    const fr = [{ panels: C.componentPanels(Ge, null, null, fq), caption: CAP0, alpha: 0.025 }];
+    if (!C.beamerTooBig(fr)) return `entangled template ${k} side by side: not scaled`;
+    const e = test(fr, `entangled template ${k} side by side`); if (e) return e;
+  }
+  /* 1,500 random graphs: 2 to 10 hypotheses on a grid, short or long labels, p-values, one to three overlays */
+  const r = C.mulberry32(20261222), ri2 = (a, b) => a + Math.floor(r() * (b - a + 1));
+  const words = ['Overall survival', 'PFS', 'Quality of life', 'Fatigue', 'Pain', 'Six-minute walk distance', 'ORR', 'Time to first exacerbation'];
+  for (let t = 0; t < 1500; t++) {
+    const m = ri2(2, 10), cols = ri2(1, Math.min(m, 5)), gap = ri2(110, 260), long = r() < 0.5;
+    const nodes = Array.from({ length: m }, (_, i) => ({ id: String(i), label: long ? words[ri2(0, words.length - 1)] + (r() < 0.3 ? ' ' + (i + 1) : '') : 'H' + (i + 1), weight: i === 0 ? '1' : '0', x: (i % cols) * gap, y: Math.floor(i / cols) * ri2(110, 220), p: r() < 0.5 ? String(Math.round(r() * 1000) / 10000) : '' }));
+    const edges = [];
+    for (let i = 0; i < m; i++) { const j = (i + 1) % m; if (m > 1) edges.push({ from: String(i), to: String(j), weight: '1' }); }
+    const G = toG({ format: 'multiplicity-graph', alpha: 0.025, nodes, edges });
+    const v = vmOf(G), lay = C.layoutEdges(v);
+    const caps = [CAP0, 'Rejected ' + nodes[0].label + ': p = 0.001 ≤ 0.025. Passed on: +1 to ' + nodes[1 % m].label + '.', 'Final result: ' + nodes.map(n => n.label).join(', ') + ' rejected.'];
+    const fr = Array.from({ length: ri2(1, 3) }, (_, k) => ({ vm: v, layout: lay, caption: caps[k], alpha: 0.025 }));
+    const e = test(fr, `random graph ${t} (${m} hypotheses)`); if (e) return e;
+  }
+  if (fitted < 300 || kept < 300) return `only ${fitted} frames scaled and ${kept} kept`;
+  return true;
+});
+
 /* ---------- report ---------- */
 Promise.all(results.map(r => r)).then(async () => {
   // resolve promise-returning checks
