@@ -1,5 +1,24 @@
 # Changelog
 
+## 1.8.1 (2026-12-23)
+
+Four older faults, found while 1.8.0 was being built and by its review (plan of 19 December 2026). For the same graph, no test result, weight, level or power has changed.
+
+- TikZ: a graph title that wraps so a line starts with "[" now gets {} in front of it, so pdflatex runs. Up to 1.8.0 such a title stopped pdflatex with "Unknown function", since LaTeX read the bracket as a length after the line break (since 1.4.18). This covers the TikZ picture, the steps picture and graphs side by side. Other titles are written as before.
+- Matrix tab: a weight or transition below 0 or above 1, or a diagonal that is not 0, now has a red border and fill, in an entangled graph's tables too. So does a locked cell (locks shown from the Optimise tab) with such a value, or with a value that is refused. The correlation tables in the Power, Optimise and Test tabs show the red border for a correlation outside -1 to 1. Up to 1.8.0 these boxes were marked, but the red never showed.
+- Beamer: a frame too big for a 4:3 or a 16:9 slide is now scaled down to fit, as frames with descriptions already were.
+  - Up to 1.8.0, frames without descriptions or round circles were written at the graph's own size, so a large graph ran off the slide.
+  - With their own labels this happened to Cavender et al. Fig. 2, the cycle, efficacy and safety, Maher et al. supplementary Fig. 1b, Xi and Brockmann Fig. 1 and several entangled graphs. With p-values it also happened to the Holm graph made from "Holm for any m".
+  - Graphs side by side were scaled to an estimate of 11 cm, about 2 mm wider than a 4:3 slide's line. They now fill the room on the slide, so some come out a little larger.
+  - An estimate of the picture and the caption decides which frames are scaled. LaTeX measures those frames and scales them to fit. Their pictures are drawn as before. A frame with text pdflatex cannot print, such as Chinese, Japanese or Korean, is always measured.
+  - Frames well inside the slide are written as before. A frame close to the edge may be measured too. LaTeX then leaves it at its own size, or shrinks it by a few per cent.
+  - Every measured frame, those with descriptions or round circles included, is now measured once, on its first overlay, so it compiles much faster. Measured on every overlay, Maher et al. supplementary Fig. 1b with seven steps took 14 s; it now takes about 3 s.
+  - A measured frame that LaTeX leaves at its own size is now centred. Up to 1.8.0 a frame with descriptions or round circles that fitted sat at the left of the slide.
+- Graph tab, Keep circles round: when two group bands on the drawing touch or overlap, a line under the tick says "Two group bands overlap." Its **Spread out** button moves every hypothesis away from the graph's centre, by the smallest step that clears the bands, and the arrows' curves with them, as one Undo step. Nothing moves until it is pressed. If one group lies between the hypotheses of another, spreading cannot separate them, and the line says to drag them apart. A screen reader reads the line with the tick. Up to 1.8.0 nothing showed, and Arrange separated the bands only with Line and Column.
+- User guide: the beamer line now says any frame too big for the slide is scaled down, and the Keep circles round line describes Spread out.
+- An independent review of the candidate found two faults, both fixed. A measured beamer frame left at its own size sat at the left of the slide, as frames with descriptions had since 1.4.21. Spread out did not move the curves of an entangled graph's other components. Its points on compile time, on text pdflatex cannot print and on the line for screen readers are taken (Niamh's choices, 23 December).
+- Tests: engine checks 96 and 97 (97 runs a copy of 1.8.0's beamer export against the new one: frames that fit unchanged, frames too big scaled with the same pictures, measured frames with the same pictures and captions); browser checks 152 to 155 (154 also compiles a measured frame that fits and checks it is centred). The browser check of the Help and self-test dialogs now waits up to 60 s for its click on the self-test, as the later self-test check does, since the checks keep the page busy. One self-test, and the browser checks of 1.4.20, 1.4.21 and 1.4.24, now read a beamer frame that is measured, since their frames are too big for the slide. Self-tests: 202.
+
 ## 1.8.0 (2026-12-19)
 
 Five fixes from Niamh's list, and three small points left from 1.7.1 (plan of 18 December 2026). For the same graph, no test result, weight, level or power has changed.
