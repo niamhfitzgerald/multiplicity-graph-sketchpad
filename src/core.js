@@ -1,7 +1,7 @@
 'use strict';
 /* Version shown in About, the footer and the exports. Bump on every published change. */
-const APP_VERSION = '1.8.0';
-const APP_DATE = '2026-12-19';
+const APP_VERSION = '1.8.1';
+const APP_DATE = '2026-12-23';
 /* Public home of the source; shown in About when set. Repository name: multiplicity-graph-sketchpad. */
 const REPO_URL = 'https://github.com/niamhfitzgerald/multiplicity-graph-sketchpad';
 /* The author's LinkedIn profile; the header byline and About link to it. */
@@ -1915,8 +1915,9 @@ function tikzStyles(withComp, withBox) {
    the level under a node is c x w x alpha, the component's own level in a side-by-side panel (Algorithm 1, p. 1743). */
 /* Lines of a node's text joined by \\ (review of 1.8.0): LaTeX reads "\\ [" as \\ with a length, so a line that starts with
    "[" gets {} in front of it. Up to the review a round label that wrapped as "PFS" and "[BICR]" stopped pdflatex, and so,
-   since 1.4.21, did a description line starting with "[". Every other text is written as before. */
-function texLines(lines) { return lines.map((x, i) => (i && /^\s*\[/.test(x) ? '{}' + x : x)).join('\\\\ '); }
+   since 1.4.21, did a description line starting with "[". Every other text is written as before. From 1.8.1 the title of a
+   TikZ picture uses it too, with its own separator ' \\ ' (since 1.4.18 a title line starting with "[" stopped pdflatex). */
+function texLines(lines, sep = '\\\\ ') { return lines.map((x, i) => (i && /^\s*\[/.test(x) ? '{}' + x : x)).join(sep); }
 function tikzBody(vm, layout, opts, cx, cy) {
   const S = TIKZ_S;
   const id = n => 'n' + (vm.nodes.indexOf(n) + 1);
@@ -2182,6 +2183,67 @@ function tikzSpreadScale(vms) {
   }
   return best.k;
 }
+/* Frames too big for the slide (1.8.1). Frames without descriptions or round circles were written at the graph's own size
+   (an ordinary graph), or scaled to an estimate of 11 cm by 6.2 cm (side-by-side panels). So a large graph ran off the
+   slide: with their own labels, the frames of 10 of 27 templates on a 4:3 or a 16:9 slide, and side-by-side panels 5.7 pt
+   past the side of a 4:3 slide. A frame whose picture and caption an estimate finds too big for either slide is now
+   measured and scaled by LaTeX as above, with its pictures drawn as before; any other frame is written byte for byte as
+   before. The room, in Metropolis, in cm: the line width of a 4:3 slide (307.29 pt) and of a 16:9 slide (398.34 pt), and
+   their text heights (245.23 pt and 228.16 pt) less the frame title (BEAMER_HEAD). The picture is estimated from svgBounds,
+   with TikZ's wider labels and the level captions; the caption from its length. Checked against LaTeX on 192 frames (every
+   template, short and long labels, three sets of p-values, side by side): the estimate was at most 3.1% short of LaTeX's
+   width (8.7% for side-by-side panels) and 1% short of its height, so BEAMER_MARGIN. A frame near the edge may be measured
+   though it fits; LaTeX then leaves it at its own size. */
+const BEAMER_ROOM = { w43: 10.8, h43: 8.62 - BEAMER_HEAD, w169: 14.0, h169: 8.02 - BEAMER_HEAD, gap: 0.2 };
+const BEAMER_MARGIN = { w: 1.04, panelW: 1.1, h: 1.03 };
+/* a hypothesis's label in TikZ is in \small, wider than on the drawing: an ellipse reaches about 0.8 of the drawing's label
+   width and 8 px more either side of its centre */
+const BEAMER_LABEL_W = 0.8, BEAMER_LABEL_PAD = 8;
+/* a level caption in TikZ, in the drawing's pixels (TIKZ_S to the cm): \scriptsize, about 4 pt a character and 10 pt a line */
+const BEAMER_LEVEL_CHAR = 8.5, BEAMER_LEVEL_LINE = 20, BEAMER_LEVEL_GAP = 6;
+/* the caption under the picture, in \small: about 0.16 cm a character (no line too few on the 140 captions of those frames,
+   one too many on 26 of 280), 0.31 cm for its first line and 0.47 cm for each other */
+const BEAMER_CAP_CHAR = 0.16, BEAMER_CAP_LINE1 = 0.31, BEAMER_CAP_LINE = 0.47;
+function beamerPicCm(frames) {
+  if (frames.some(f => f.panels)) {
+    const box = panelPlaces(frames.flatMap(f => f.panels), 0, 0).box;
+    return frames.reduce((m, f) => { const r = exportTikZPanels(f.panels, { inner: true, levels: true, alpha: f.alpha, box }); return { w: Math.max(m.w, r.widthCm), h: Math.max(m.h, r.heightCm) }; }, { w: 0, h: 0 });
+  }
+  return frames.reduce((m, f) => {
+    const b = svgBounds(f.vm, f.layout);
+    let x0 = b.minX, x1 = b.maxX, y1 = b.maxY;
+    for (const n of f.vm.nodes) {
+      const lp = labelParts(n.label), lw = lp ? textWidth(lp.base, 17) + textWidth(lp.sub, 12) : textWidth(n.label, 15);
+      /* the level caption: "level $x$" and "$p = y$" (or "rejected") in \scriptsize under the hypothesis */
+      const pv = n.p != null && Number.isFinite(parseP(n.p)) ? fmtNum(parseP(n.p)) : null;
+      const chars = n.rejected ? 8 : Math.max(6 + fmtNum(Q.toNum(n.w) * (f.alpha || 0)).length, pv ? 4 + pv.length : 0);
+      const hw = Math.max(n.shape === 'box' ? n.rx : Math.max(n.rx, BEAMER_LABEL_W * lw + BEAMER_LABEL_PAD), BEAMER_LEVEL_CHAR * chars / 2);
+      x0 = Math.min(x0, n.x - hw); x1 = Math.max(x1, n.x + hw);
+      y1 = Math.max(y1, n.y + n.ry + (n.descH || 0) + BEAMER_LEVEL_GAP + BEAMER_LEVEL_LINE * (n.rejected || !pv ? 1 : 2));
+    }
+    return { w: Math.max(m.w, (x1 - x0) / TIKZ_S), h: Math.max(m.h, (y1 - b.minY) / TIKZ_S) };
+  }, { w: 0, h: 0 });
+}
+/* Review of 1.8.1 (Niamh's choice, 23 December): a frame with text pdflatex cannot print, such as Chinese, Japanese or
+   Korean, is always measured. That text is set with XeLaTeX or LuaLaTeX in another font (the "% Needs" note says so), whose
+   widths the estimate does not know: with Noto Sans CJK, four templates' frames ran up to 16 pt off a 16:9 slide. The text
+   is read as the frame writes it (texEscape), so Greek letters, written as LaTeX maths, do not count. */
+function beamerOddText(frames) {
+  const vms = frames.flatMap(f => f.panels ? f.panels.map(p => p.vm) : [f.vm]);
+  return texCharsNote(frames.map(f => texEscape(f.caption)).concat(vms.flatMap(v => v.nodes.flatMap(n => [n.label, ...(n.desc || []), n.group || ''].map(texEscape))))).length > 0;
+}
+/* a short name for a frame's measured scale (review of 1.8.1): FNV-1a of its pictures and captions, in hex */
+function beamerFitId(texts) {
+  let h = 0x811c9dc5;
+  for (const t of texts) for (let i = 0; i < t.length; i++) { h ^= t.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; }
+  return h.toString(16).padStart(8, '0');
+}
+function beamerTooBig(frames) {
+  const c = beamerPicCm(frames), R = BEAMER_ROOM, M = BEAMER_MARGIN;
+  const capH = lineW => Math.max(...frames.map(f => BEAMER_CAP_LINE1 + BEAMER_CAP_LINE * (Math.max(1, Math.ceil(String(f.caption).length * BEAMER_CAP_CHAR / lineW)) - 1)));
+  const h = c.h * M.h + R.gap;
+  return c.w * (frames.some(f => f.panels) ? M.panelW : M.w) > R.w43 || h + capH(R.w43) > R.h43 || h + capH(R.w169) > R.h169;
+}
 function exportBeamer(frames, title) {
   const L = [];
   /* the fit library (1.4.24) only when a band holds hypotheses with descriptions */
@@ -2192,55 +2254,75 @@ function exportBeamer(frames, title) {
   L.push('\\centering');
   /* With descriptions (1.4.21; Niamh's option 3) the pictures are taller, so LaTeX measures them and scales every overlay
      by the same factor when the tallest picture and the tallest caption do not fit the frame's height, or the widest
-     picture its width. Frames without descriptions are written as before: side-by-side panels scaled by the 1.3.6
-     estimate, an ordinary graph as it is. The room for the picture, the gap and the caption is the frame's text height
+     picture its width. Frames without descriptions are written as before, unless too big for the slide (1.8.1, above):
+     side-by-side panels and an ordinary graph at their own size. The room for the picture, the gap and the caption is the frame's text height
      less a Metropolis frame title (BEAMER_HEAD; 7 cm on a 4:3 slide, less on a wider one). */
   const descShown = frames.some(f => (f.panels ? f.panels.flatMap(p => p.vm.nodes) : f.vm.nodes).some(n => n.desc && n.desc.length));
   /* Keep circles round (1.8.0): larger circles make taller pictures too, so those frames are measured and scaled in the
      same way; with the tick off, or with short labels only, nothing changes */
   const roundShown = frames.some(f => (f.panels ? f.panels.flatMap(p => p.vm.nodes) : f.vm.nodes).some(roundLarge));
   const measured = descShown || roundShown;
-  if (measured) {
+  /* a frame too big for the slide (1.8.1): measured and scaled in the same way, its pictures drawn as before */
+  const fitted = !measured && (beamerTooBig(frames) || beamerOddText(frames));
+  if (measured || fitted) {
     let pics;
     if (frames.some(f => f.panels)) {
-      const kR = beamerRoundScale(frames.flatMap(f => f.panels.map(p => p.vm)));
-      const ps = frames.map(f => f.panels.map(p => Object.assign({}, p, beamerCaptioned(p.vm, kR))));
-      const box = panelPlaces(ps.flat(), 0, 0).box;
-      pics = ps.map((p, k) => exportTikZPanels(p, { inner: true, levels: true, alpha: frames[k].alpha, box }).text.trimEnd());
+      if (fitted) {
+        const box = panelPlaces(frames.flatMap(f => f.panels), 0, 0).box;
+        pics = frames.map(f => exportTikZPanels(f.panels, { inner: true, levels: true, alpha: f.alpha, box }).text.trimEnd());
+      } else {
+        const kR = beamerRoundScale(frames.flatMap(f => f.panels.map(p => p.vm)));
+        const ps = frames.map(f => f.panels.map(p => Object.assign({}, p, beamerCaptioned(p.vm, kR))));
+        const box = panelPlaces(ps.flat(), 0, 0).box;
+        pics = ps.map((p, k) => exportTikZPanels(p, { inner: true, levels: true, alpha: frames[k].alpha, box }).text.trimEnd());
+      }
     } else {
       const allX = frames.flatMap(f => f.vm.nodes.map(n => n.x)), allY = frames.flatMap(f => f.vm.nodes.map(n => n.y));
       const x0 = Math.min(...allX), y0 = Math.min(...allY);
-      const kR = beamerRoundScale(frames.map(f => f.vm));
-      pics = frames.map(f => { const c = beamerCaptioned(f.vm, kR); return exportTikZ(c.vm, c.layout, { inner: true, x0, y0, levels: true, alpha: f.alpha }).trimEnd(); });
+      if (fitted) pics = frames.map(f => exportTikZ(f.vm, f.layout, { inner: true, x0, y0, levels: true, alpha: f.alpha }).trimEnd());
+      else {
+        const kR = beamerRoundScale(frames.map(f => f.vm));
+        pics = frames.map(f => { const c = beamerCaptioned(f.vm, kR); return exportTikZ(c.vm, c.layout, { inner: true, x0, y0, levels: true, alpha: f.alpha }).trimEnd(); });
+      }
     }
     const pic = k => `\\csname mgsPic${k + 1}\\endcsname`, num = d => `\\numexpr\\dimexpr${d}\\relax\\relax`;
+    /* review of 1.8.1 (Niamh's choices, 23 December): LaTeX measures once a frame, on the first of its slides it sets, and
+       keeps the scale as \mgsFit<id>N and \mgsFit<id>D for the others (beamer sets the frame again for every overlay, so up
+       to 1.8.0 every overlay measured every picture twice: a frame of seven overlays took about seven times as long). Each
+       picture is set once in the measuring: the tallest height and depth, and the widest width, as the old \hbox and \vbox
+       of all the pictures gave. A picture left at its own size starts a paragraph (\leavevmode), so it is centred, as one
+       scaled by \resizebox is (up to 1.8.0 it sat at the left of the frame). */
+    const fitId = beamerFitId(pics.concat(frames.map(f => f.caption))), fit = x => `\\csname mgsFit${fitId}${x}\\endcsname`;
     L.push('% The pictures are scaled together to fit the frame. Each overlay\'s picture is kept as \\mgsPic1, \\mgsPic2, ...; LaTeX');
-    L.push('% measures the tallest and the widest picture (\\mgsPicH, \\mgsPicW) and the tallest caption (\\mgsCapH).');
+    L.push('% measures the tallest and the widest picture (\\mgsPicH, \\mgsPicW) and the tallest caption (\\mgsCapH) once, and');
+    L.push(`% keeps the scale as \\mgsFit${fitId}N over \\mgsFit${fitId}D for the frame's other overlays.`);
     pics.forEach((t, k) => { L.push(`\\expandafter\\long\\expandafter\\def${pic(k)}{%`); L.push(t); L.push('}%'); });
-    L.push(`\\setbox0=\\hbox{${pics.map((_, k) => pic(k)).join('')}}\\edef\\mgsPicH{\\the\\dimexpr\\ht0+\\dp0\\relax}%`);
-    L.push(`\\setbox0=\\vbox{${pics.map((_, k) => `\\hbox{${pic(k)}}`).join('')}}\\edef\\mgsPicW{\\the\\wd0}%`);
+    L.push(`\\ifcsname mgsFit${fitId}N\\endcsname\\else%`);
+    L.push('\\def\\mgsHt{0pt}\\def\\mgsDp{0pt}\\def\\mgsWd{0pt}%');
+    pics.forEach((_, k) => L.push(`\\setbox0=\\hbox{${pic(k)}}\\ifdim\\ht0>\\mgsHt\\edef\\mgsHt{\\the\\ht0}\\fi\\ifdim\\dp0>\\mgsDp\\edef\\mgsDp{\\the\\dp0}\\fi\\ifdim\\wd0>\\mgsWd\\edef\\mgsWd{\\the\\wd0}\\fi%`));
+    L.push('\\edef\\mgsPicH{\\the\\dimexpr\\mgsHt+\\mgsDp\\relax}\\edef\\mgsPicW{\\mgsWd}%');
     L.push('\\def\\mgsCapH{0pt}%');
     frames.forEach(f => L.push(`\\setbox0=\\vbox{\\hsize=\\linewidth\\centering\\small ${texEscape(f.caption)}}\\ifdim\\dimexpr\\ht0+\\dp0\\relax>\\mgsCapH\\edef\\mgsCapH{\\the\\dimexpr\\ht0+\\dp0\\relax}\\fi`));
     L.push(`\\edef\\mgsRoom{\\the\\dimexpr\\textheight-${BEAMER_HEAD}cm-\\mgsCapH-0.5em\\relax}%`);
     /* the scale is \mgsNum / \mgsDen: the room over the tallest picture, or the line width over the widest, whichever is smaller */
     L.push(`\\ifdim\\dimexpr\\mgsPicW*${num('\\mgsRoom')}/${num('\\mgsPicH')}\\relax>\\linewidth\\edef\\mgsNum{\\the\\linewidth}\\edef\\mgsDen{\\mgsPicW}\\else\\edef\\mgsNum{\\mgsRoom}\\edef\\mgsDen{\\mgsPicH}\\fi`);
+    L.push(`\\expandafter\\xdef${fit('N')}{\\mgsNum}\\expandafter\\xdef${fit('D')}{\\mgsDen}%`);
+    L.push('\\fi%');
+    L.push(`\\edef\\mgsNum{${fit('N')}}\\edef\\mgsDen{${fit('D')}}%`);
     pics.forEach((_, k) => {
       L.push(`\\only<${k + 1}>{%`);
-      L.push(`\\setbox0=\\hbox{${pic(k)}}\\ifdim\\mgsDen>\\mgsNum\\relax\\resizebox{!}{\\dimexpr(\\ht0+\\dp0)*${num('\\mgsNum')}/${num('\\mgsDen')}\\relax}{\\copy0}\\else\\copy0\\fi%`);
+      L.push(`\\setbox0=\\hbox{${pic(k)}}\\ifdim\\mgsDen>\\mgsNum\\relax\\resizebox{!}{\\dimexpr(\\ht0+\\dp0)*${num('\\mgsNum')}/${num('\\mgsDen')}\\relax}{\\copy0}\\else\\leavevmode\\copy0\\fi%`);
       /* no space after the picture: a picture scaled to the full line width would push the line breaks that follow onto an
          empty second line */
       L.push('}%');
     });
   } else if (frames.some(f => f.panels)) {
+    /* panels that fit the frame (1.8.1: larger ones are measured above; up to 1.8.0 they were scaled to an estimate of 11 cm
+       by 6.2 cm, which ran past the side of a 4:3 slide) */
     const box = panelPlaces(frames.flatMap(f => f.panels), 0, 0).box;
     frames.forEach((f, k) => {
-      const r = exportTikZPanels(f.panels, { inner: true, levels: true, alpha: f.alpha, box });
-      /* fit the picture into the frame: about 11 cm wide and 6.2 cm tall under a Metropolis frame title with the caption below */
-      const scale = Math.min(1, 11 / r.widthCm, 6.2 / r.heightCm);
       L.push(`\\only<${k + 1}>{%`);
-      if (scale < 1) L.push(`\\resizebox{${(r.widthCm * scale).toFixed(2)}cm}{!}{%`);
-      L.push(r.text.trimEnd());
-      if (scale < 1) L.push('}');
+      L.push(exportTikZPanels(f.panels, { inner: true, levels: true, alpha: f.alpha, box }).text.trimEnd());
       L.push('}');
     });
   } else {
@@ -2255,7 +2337,7 @@ function exportBeamer(frames, title) {
   L.push('\\par\\vspace{0.5em}');
   /* with descriptions the caption lines end in %, so no space from the line ends comes before a caption and it is set as
      it was measured (a space there can push a long caption onto a second line) */
-  frames.forEach((f, k) => L.push(`\\only<${k + 1}>{\\small ${texEscape(f.caption)}}${measured ? '%' : ''}`));
+  frames.forEach((f, k) => L.push(`\\only<${k + 1}>{\\small ${texEscape(f.caption)}}${measured || fitted ? '%' : ''}`));
   L.push('\\end{frame}');
   /* characters pdflatex cannot print: a note under the "% Needs" line (1.4.28) */
   L.splice(1, 0, ...texCharsNote(L));
@@ -2397,7 +2479,7 @@ function needsLineAmssymb(lines) {
   return ams ? lines[0].replace('\\usepackage{tikz} and ', '\\usepackage{tikz}, \\usepackage{amssymb} and ') : lines[0];
 }
 function tikzTitle(lines) {
-  return `\\node[anchor=south, font=\\large\\bfseries, align=center] at ([yshift=6pt]current bounding box.north) {${lines.map(titleTeX).join(' \\\\ ')}};`;
+  return `\\node[anchor=south, font=\\large\\bfseries, align=center] at ([yshift=6pt]current bounding box.north) {${texLines(lines.map(titleTeX), ' \\\\ ')}};`;
 }
 /* Unpadded bounds of a picture: nodes, group bands, every curve and its label, and the All view's key */
 function svgBounds(vm, layout) {
@@ -7112,11 +7194,13 @@ function runEntangledSelfTests() {
     const tex = exportBeamer([{ panels: componentPanels(G, stateFromGraph(G), null, fq), caption: 'start', alpha: 0.025 }, { panels, caption: 'two steps', alpha: 0.025 }], 'T');
     if ((tex.match(/\\only<\d>\{%/g) || []).length !== 2 || (tex.match(/name prefix=g[12]-/g) || []).length !== 4) return 'beamer overlays';
     /* second overlay, panel 1: H4 at level 1/2 × 999/1000 × 0.025 = 0.0124875 and H5 at 1/2 × 1/1000 × 0.025 = 0.0000125; panel 2: H4 and H5 at level 0 */
-    const second = tex.split('\\only<2>{%')[1];
+    /* the second overlay's picture: from 1.8.1 this frame is too big for the slide, so its pictures are kept as \mgsPic1 and \mgsPic2 */
+    const second = tex.split('\\csname mgsPic2\\endcsname{%')[1] || '';
     if (!/level \$0\.01249\$/.test(second)) return 'panel 1 level of H4: ' + (second.match(/level \$[^$]*\$/g) || []).join(' ');
     if (!/level \$0\.0000125\$/.test(second)) return 'panel 1 level of H5: ' + (second.match(/level \$[^$]*\$/g) || []).join(' ');
     if ((second.match(/level \$0\$/g) || []).length !== 3) return 'panel 2 levels of H2, H4 and H5 should be 0, 0.0125 and 0: ' + (second.match(/level \$[^$]*\$/g) || []).join(' ');
-    if (!/\\resizebox\{\d+\.\d\dcm\}\{!\}/.test(tex)) return 'no resizebox for a picture too big for the frame';
+    /* too big for the frame: measured and scaled by LaTeX (1.8.1; up to 1.8.0 scaled to an estimate of 11 cm with \resizebox{…cm}{!}) */
+    if (!/\\edef\\mgsPicW/.test(tex) || (tex.match(/\\resizebox\{!\}\{\\dimexpr/g) || []).length !== 2) return 'no scaling for a picture too big for the frame';
     return true;
   });
   return res;

@@ -403,6 +403,44 @@ function arrangeAs(shape) {
   };
   requestAnimationFrame(frame);
 }
+/* Spread out (1.8.1; Niamh's choice on the 1.8.1 plan, option (a)). With Keep circles round the drawing keeps its places, so
+   group bands can touch or overlap (8 of 10 grouped templates with long labels and descriptions; Arrange separates them
+   only with Line and Column). When two bands are closer than BAND_APART on the drawing, a line under the tick says so.
+   Its button moves every hypothesis away from the graph's centre by the smallest factor, 1.05, 1.1 and so on up to
+   SPREAD_MAX, that leaves every two bands at least BAND_APART apart, the arrows' bends with them, as one Undo step.
+   Nothing moves unless it is pressed. In an entangled graph every component's bends are scaled. Places are whole pixels and bends kept to 0.1 px, as a saved file keeps them. Where no factor separates the bands (a group lying
+   between the hypotheses of another), the line says to drag them apart instead. */
+const SPREAD_STEP = 0.05, SPREAD_MAX = 3;
+const spreadAt = (v, c, k) => Math.round(c + (v - c) * k);
+function spreadCentre() { return { x: G.nodes.reduce((a, n) => a + n.x, 0) / G.nodes.length, y: G.nodes.reduce((a, n) => a + n.y, 0) / G.nodes.length }; }
+function bandsClash() { return !!(G.round && G.shape !== 'box' && mode === 'design' && !inAllView() && G.nodes.some(n => n.group) && bandsTouching(buildVM())); }
+function spreadFactor() {
+  const vm = buildVM(), c = spreadCentre();
+  for (let i = 1; 1 + i * SPREAD_STEP <= SPREAD_MAX + 1e-9; i++) {
+    const k = 1 + i * SPREAD_STEP;
+    if (!bandsTouching({ nodes: vm.nodes.map(n => Object.assign({}, n, { x: spreadAt(n.x, c.x, k), y: spreadAt(n.y, c.y, k) })) })) return k;
+  }
+  return null;
+}
+function bandsNote(plain) {
+  if (!bandsClash()) return '';
+  return `<p class="box-note warn" id="bandsNote">Two group bands overlap. ${spreadFactor() ? '<button class="btn small" data-action="spread-bands">Spread out</button>' : `Drag the ${plain ? 'questions' : 'hypotheses'} apart to separate them.`}</p>`;
+}
+function spreadBands() {
+  if (mode !== 'design' || animating || testBusy() || !bandsClash()) return;
+  const k = spreadFactor();
+  if (!k) return;
+  const c = spreadCentre(), focused = document.activeElement && document.activeElement.dataset && document.activeElement.dataset.action === 'spread-bands';
+  checkpoint();
+  G.nodes.forEach(n => { n.x = spreadAt(n.x, c.x, k); n.y = spreadAt(n.y, c.y, k); });
+  const bend = e => { if (typeof e.bend === 'number') e.bend = Math.round(e.bend * k * 10) / 10; };
+  G.edges.forEach(bend);
+  /* an entangled graph (review of 1.8.1): the other components' arrows too; G.edges is the shown component's live copy */
+  if (isEntangled(G)) G.ent.comps.forEach((cs, i) => { if (i !== G.ent.active) cs.edges.forEach(bend); });
+  renderAll(); fitView(); scheduleHash();
+  /* the button goes with the line, so a keyboard user is put back on the tick above it */
+  if (focused && $('roundToggle')) $('roundToggle').focus();
+}
 function doFix(f) {
   if (!f || mode !== 'design') return;
   checkpoint();
@@ -911,6 +949,8 @@ function sumStatus(q) {
 function handsOnWords(r) { return Q.eq(r, Q.ONE) ? 'all' : Q.isZero(r) ? 'nothing' : shareWords(r); }
 function overviewPanel() {
   const tot = weightSum();
+  /* the line on overlapping bands (1.8.1), also read out with the tick by a screen reader (review of 1.8.1) */
+  const bandsLine = bandsNote(plain);
   const ent = isEntangled(G), stAll = ent ? stateFromGraph(G) : null;
   /* the clinician view (1.3.5): no weight column (as in the Test tab, D1), the share as a percentage, and the row sum in
      words ("all", "half", "nothing"); every other string is as before */
@@ -922,7 +962,8 @@ function overviewPanel() {
   return `<h2>Graph</h2>
   <div class="form"><label for="graph-title">Title <span class="hint">Optional. Shown above the drawing and in the pictures.</span><input class="txt" id="graph-title" value="${esc(G.title || '')}" maxlength="${TITLE_MAX}" autocomplete="off" spellcheck="true"></label></div>
   <div class="row-actions" id="shapeRow"><span class="small">Shape</span><div class="seg" role="group" aria-label="Shape of the ${plain ? 'questions' : 'hypotheses'} on the drawing"><button data-action="shape" data-shape="circle" aria-pressed="${G.shape !== 'box'}">Circles</button><button data-action="shape" data-shape="box" aria-pressed="${G.shape === 'box'}">Boxes</button></div></div>
-  ${G.shape !== 'box' ? `<label class="chk" id="roundRow"><input type="checkbox" id="roundToggle"${G.round ? ' checked' : ''} aria-describedby="roundHint"> Keep circles round</label><p class="small muted" id="roundHint" style="margin:-4px 0 10px">Long labels wrap inside, and every circle is the same size.</p>` : ''}
+  ${G.shape !== 'box' ? `<label class="chk" id="roundRow"><input type="checkbox" id="roundToggle"${G.round ? ' checked' : ''} aria-describedby="roundHint${bandsLine ? ' bandsNote' : ''}"> Keep circles round</label><p class="small muted" id="roundHint" style="margin:-4px 0 10px">Long labels wrap inside, and every circle is the same size.</p>` : ''}
+  ${bandsLine}
   <label class="chk" id="descRow"><input type="checkbox" id="descToggle"${G.showDesc ? ' checked' : ''}> Show descriptions on the drawing</label>
   ${G.showDesc && G.nodes.length && G.nodes.every(n => !(n.desc || '').trim()) ? `<p class="small muted" id="descNone">${touchWords(`No descriptions yet. Click a ${plain ? 'question' : 'hypothesis'} and open Description and group.`)}</p>` : ''}
   ${tplW && mode === 'design' ? `<div class="tpl-w"><p class="small"><b>${WEIGHT_GEN[tplW.key].title}${WEIGHT_GEN[tplW.key].kind === 'kofm' ? '' : ' for any m'}.</b> ${WEIGHT_GEN[tplW.key].prompt || 'Type the initial weights of H1, H2, &hellip; separated by commas.'} ${WEIGHT_GEN[tplW.key].blurb} This replaces the current graph (Undo brings it back).</p>
@@ -4284,6 +4325,7 @@ $('tab-graph').addEventListener('click', e => {
   else if (act === 'equal-row' && sel && sel.type === 'node') doFix({ act: 'equalRow', id: sel.id });
   else if (act === 'equal-w') doFix({ act: 'equalW' });
   /* the shape of the hypotheses (1.4.21): saved with the graph, so it can be undone */
+  else if (act === 'spread-bands') spreadBands();
   else if (act === 'shape') { const v = b.dataset.shape === 'box' ? 'box' : undefined; if (v !== G.shape) { checkpoint(); G.shape = v; renderAll(); if (autoFit) fitView(); scheduleHash(); } }
   else if (act === 'make-ent') makeEntangled();
   else if (act === 'comp-add') addComponent();

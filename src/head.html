@@ -320,6 +320,10 @@ table.mx td input[aria-invalid="true"] { border-color: var(--err); background: v
 table.mx td.sum { padding: 0 6px; white-space: nowrap; font-size: 13px; }
 table.mx td.lockcell { white-space: nowrap; }
 table.mx td.lockcell input.locked { background: var(--accent-soft); border-color: var(--accent); }
+/* 1.8.1: a value out of range in these tables is red too (the bad class: a weight below 0 or above 1, a diagonal that is not 0, a correlation
+   outside -1 to 1). Since the matrix tables got their own style, td input.bad never showed there.
+   After the locked rule, so a locked cell with a wrong value is red too. */
+table.mx td input.bad, table.mx td.lockcell input.bad, table.mx td.lockcell input[aria-invalid="true"] { border-color: var(--err); background: var(--err-soft); }
 table.mx .lock { vertical-align: middle; margin-left: 2px; min-height: 28px; min-width: 28px; padding: 0 4px; border: 1px solid var(--line-strong); border-radius: 6px; background: var(--surface); cursor: pointer; font-size: 13px; line-height: 1; }
 table.mx .lock[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); }
 table.mx .lock:disabled { opacity: .55; cursor: default; }
