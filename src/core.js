@@ -1,7 +1,7 @@
 'use strict';
 /* Version shown in About, the footer and the exports. Bump on every published change. */
-const APP_VERSION = '1.8.1';
-const APP_DATE = '2026-12-23';
+const APP_VERSION = '1.8.2';
+const APP_DATE = '2026-12-24';
 /* Public home of the source; shown in About when set. Repository name: multiplicity-graph-sketchpad. */
 const REPO_URL = 'https://github.com/niamhfitzgerald/multiplicity-graph-sketchpad';
 /* The author's LinkedIn profile; the header byline and About link to it. */
@@ -2228,9 +2228,11 @@ function beamerPicCm(frames) {
    Korean, is always measured. That text is set with XeLaTeX or LuaLaTeX in another font (the "% Needs" note says so), whose
    widths the estimate does not know: with Noto Sans CJK, four templates' frames ran up to 16 pt off a 16:9 slide. The text
    is read as the frame writes it (texEscape), so Greek letters, written as LaTeX maths, do not count. */
-function beamerOddText(frames) {
+/* title (review of 1.8.2, Niamh's choice): the frame title counts too, as the frame writes it (titleTeX). Chinese, Japanese
+   or Korean wraps at about 29 characters a line on 4:3, so the estimate's 40 would miss it. With no title given, as 1.8.1. */
+function beamerOddText(frames, title) {
   const vms = frames.flatMap(f => f.panels ? f.panels.map(p => p.vm) : [f.vm]);
-  return texCharsNote(frames.map(f => texEscape(f.caption)).concat(vms.flatMap(v => v.nodes.flatMap(n => [n.label, ...(n.desc || []), n.group || ''].map(texEscape))))).length > 0;
+  return texCharsNote(frames.map(f => texEscape(f.caption)).concat(vms.flatMap(v => v.nodes.flatMap(n => [n.label, ...(n.desc || []), n.group || ''].map(texEscape))), title == null ? [] : [titleTeX(title)])).length > 0;
 }
 /* a short name for a frame's measured scale (review of 1.8.1): FNV-1a of its pictures and captions, in hex */
 function beamerFitId(texts) {
@@ -2238,11 +2240,20 @@ function beamerFitId(texts) {
   for (const t of texts) for (let i = 0; i < t.length; i++) { h ^= t.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; }
   return h.toString(16).padStart(8, '0');
 }
-function beamerTooBig(frames) {
+/* A long frame title (1.8.2): each line of a Metropolis frame title after the first takes 16.1 pt, on a 4:3 and a 16:9 slide
+   alike (measured). Titles of ordinary words wrap from 52 characters on 4:3 and 67 on 16:9; all capitals from 44 and 53;
+   Greek letters from 62 and 77. The estimate counts a line as 40 characters on 4:3 and 50 on 16:9 (Niamh's choice,
+   23 December: cautious, so all-capital titles are allowed for), with the title's characters as typed. */
+const BEAMER_TITLE_CHARS = { w43: 40, w169: 50 }, BEAMER_TITLE_LINE = 16.1 / 28.4527;
+function beamerTitleLines(title, chars) { return Math.max(1, Math.ceil([...String(title || '')].length / chars)); }
+/* title (1.8.2): the frame title. Each further line the estimate expects comes off the room; with none given, a title of one
+   line, as up to 1.8.1 */
+function beamerTooBig(frames, title) {
   const c = beamerPicCm(frames), R = BEAMER_ROOM, M = BEAMER_MARGIN;
   const capH = lineW => Math.max(...frames.map(f => BEAMER_CAP_LINE1 + BEAMER_CAP_LINE * (Math.max(1, Math.ceil(String(f.caption).length * BEAMER_CAP_CHAR / lineW)) - 1)));
+  const extra = chars => title == null ? 0 : (beamerTitleLines(title, chars) - 1) * BEAMER_TITLE_LINE;
   const h = c.h * M.h + R.gap;
-  return c.w * (frames.some(f => f.panels) ? M.panelW : M.w) > R.w43 || h + capH(R.w43) > R.h43 || h + capH(R.w169) > R.h169;
+  return c.w * (frames.some(f => f.panels) ? M.panelW : M.w) > R.w43 || h + capH(R.w43) > R.h43 - extra(BEAMER_TITLE_CHARS.w43) || h + capH(R.w169) > R.h169 - extra(BEAMER_TITLE_CHARS.w169);
 }
 function exportBeamer(frames, title) {
   const L = [];
@@ -2263,7 +2274,8 @@ function exportBeamer(frames, title) {
   const roundShown = frames.some(f => (f.panels ? f.panels.flatMap(p => p.vm.nodes) : f.vm.nodes).some(roundLarge));
   const measured = descShown || roundShown;
   /* a frame too big for the slide (1.8.1): measured and scaled in the same way, its pictures drawn as before */
-  const fitted = !measured && (beamerTooBig(frames) || beamerOddText(frames));
+  /* 1.8.2: with the frame title, so a frame near the foot of the slide with a title of two or more lines is measured too */
+  const fitted = !measured && (beamerTooBig(frames, title) || beamerOddText(frames, title));
   if (measured || fitted) {
     let pics;
     if (frames.some(f => f.panels)) {
@@ -2292,7 +2304,9 @@ function exportBeamer(frames, title) {
        picture is set once in the measuring: the tallest height and depth, and the widest width, as the old \hbox and \vbox
        of all the pictures gave. A picture left at its own size starts a paragraph (\leavevmode), so it is centred, as one
        scaled by \resizebox is (up to 1.8.0 it sat at the left of the frame). */
-    const fitId = beamerFitId(pics.concat(frames.map(f => f.caption))), fit = x => `\\csname mgsFit${fitId}${x}\\endcsname`;
+    /* review of 1.8.2 (Niamh's choice): the title is in the name too, since the room now depends on it; up to the 1.8.2
+       candidate two frames with the same pictures and captions and different titles shared one scale */
+    const fitId = beamerFitId(pics.concat(frames.map(f => f.caption), [titleTeX(title)])), fit = x => `\\csname mgsFit${fitId}${x}\\endcsname`;
     L.push('% The pictures are scaled together to fit the frame. Each overlay\'s picture is kept as \\mgsPic1, \\mgsPic2, ...; LaTeX');
     L.push('% measures the tallest and the widest picture (\\mgsPicH, \\mgsPicW) and the tallest caption (\\mgsCapH) once, and');
     L.push(`% keeps the scale as \\mgsFit${fitId}N over \\mgsFit${fitId}D for the frame's other overlays.`);
@@ -2303,7 +2317,16 @@ function exportBeamer(frames, title) {
     L.push('\\edef\\mgsPicH{\\the\\dimexpr\\mgsHt+\\mgsDp\\relax}\\edef\\mgsPicW{\\mgsWd}%');
     L.push('\\def\\mgsCapH{0pt}%');
     frames.forEach(f => L.push(`\\setbox0=\\vbox{\\hsize=\\linewidth\\centering\\small ${texEscape(f.caption)}}\\ifdim\\dimexpr\\ht0+\\dp0\\relax>\\mgsCapH\\edef\\mgsCapH{\\the\\dimexpr\\ht0+\\dp0\\relax}\\fi`));
-    L.push(`\\edef\\mgsRoom{\\the\\dimexpr\\textheight-${BEAMER_HEAD}cm-\\mgsCapH-0.5em\\relax}%`);
+    /* 1.8.2: the room allows for the frame title as the theme sets it. Up to 1.8.1 it allowed for a title of one line
+       (BEAMER_HEAD), and each further line of a Metropolis title takes 16.1 pt, on a 4:3 and a 16:9 slide alike (measured),
+       so a frame with a long title ran past the foot of the slide: with a title of two lines, 53 of 132 frames of the
+       templates on a 4:3 slide and 102 on a 16:9 slide, up to 15.8 pt. LaTeX now measures the frame title, and a title of
+       one line ("A"), each as the theme's frametitle template sets it, and takes the difference off the room. With a title
+       of one line the difference is 0, so the room is 1.8.1's. In a theme whose template does not use \insertframetitle
+       the difference is 0 too. */
+    L.push('\\setbox0=\\vbox{\\usebeamertemplate*{frametitle}}\\edef\\mgsTitleH{\\the\\dimexpr\\ht0+\\dp0\\relax}%');
+    L.push('\\begingroup\\def\\insertframetitle{A}\\setbox0=\\vbox{\\usebeamertemplate*{frametitle}}\\xdef\\mgsTitleOne{\\the\\dimexpr\\ht0+\\dp0\\relax}\\endgroup%');
+    L.push(`\\edef\\mgsRoom{\\the\\dimexpr\\textheight-${BEAMER_HEAD}cm-\\mgsTitleH+\\mgsTitleOne-\\mgsCapH-0.5em\\relax}%`);
     /* the scale is \mgsNum / \mgsDen: the room over the tallest picture, or the line width over the widest, whichever is smaller */
     L.push(`\\ifdim\\dimexpr\\mgsPicW*${num('\\mgsRoom')}/${num('\\mgsPicH')}\\relax>\\linewidth\\edef\\mgsNum{\\the\\linewidth}\\edef\\mgsDen{\\mgsPicW}\\else\\edef\\mgsNum{\\mgsRoom}\\edef\\mgsDen{\\mgsPicH}\\fi`);
     L.push(`\\expandafter\\xdef${fit('N')}{\\mgsNum}\\expandafter\\xdef${fit('D')}{\\mgsDen}%`);
