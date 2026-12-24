@@ -8,8 +8,8 @@ authors:
     given-names: Niamh
     affiliation: "Newcastle University and GSK"
     orcid: "https://orcid.org/0009-0006-2866-2892"
-version: 1.8.1
-date-released: 2026-12-23
+version: 1.8.2
+date-released: 2026-12-24
 doi: 10.5281/zenodo.25021294
 license: MIT
 repository-code: "https://github.com/niamhfitzgerald/multiplicity-graph-sketchpad"
