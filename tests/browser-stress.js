@@ -7725,6 +7725,93 @@ async function step(name, fn) {
     } finally { await c.close(); }
     if (out) return out;
   });
+
+  /* 1.8.2: a beamer frame left room for a frame title of one line only, so with a long graph title (each further line of a
+     Metropolis frame title takes 16.1 pt) a frame ran past the foot of the slide. */
+  await step('Beamer frames with a long title (1.8.2): from the Export tab, with graph titles of 106 and 120 characters (two lines on both slides, and three on 4:3) typed in the Graph tab, the frames of Holm, Bretz et al. Fig. 4 and Hung and Wang with p-values, Bretz et al. Fig. 14 (left) and Huque, Alosh and Bhore Fig. 3 (frames 1.8.1 did not measure), simple successive I with long labels and p-values and entangled Fig. 2 side by side (measured in 1.8.1) are measured, with the frame title in the room; with the default title, Holm is not measured; where pdflatex and Metropolis are installed, the long-title frames compile on a 4:3 and a 16:9 slide with no overfull box, and a measured frame with the default title gives the same slide as 1.8.1\'s room line; the fixed sequence with p-values and a 106-character title is not measured and also compiles with no overfull box; simple successive I with the default title and again with the 120-character title in one document keep two scales and compile with no overfull box (review of 1.8.2)', async () => {
+    let out = '';
+    const { c, p } = await page144({});
+    try {
+      const ev = (f, a) => p.evaluate(f, a);
+      const T3 = 'Two doses compared with placebo on the primary endpoint and two key secondary endpoints, full analysis set';
+      const T4 = 'Primary endpoint and two key secondary endpoints for two doses compared with placebo in the full analysis set at week 52';
+      const LONG = ['Overall survival', 'Progression-free survival', 'Quality of life', 'Time to hospital admission'];
+      const ROOM = '\\setbox0=\\vbox{\\usebeamertemplate*{frametitle}}\\edef\\mgsTitleH';
+      const ROOM181 = '\\edef\\mgsRoom{\\the\\dimexpr\\textheight-1.62cm-\\mgsCapH-0.5em\\relax}%';
+      const beamerOf = async (v, o) => {
+        await p.selectOption('#templateSelect', 'holm'); await p.waitForTimeout(120);
+        if (v !== 'holm') { await p.selectOption('#templateSelect', v); await p.waitForTimeout(250); }
+        await ev(([o, LONG]) => { setSel(null); if (o.long) G.nodes.forEach((n, i) => { n.label = LONG[i % LONG.length]; }); if (o.p) G.nodes.forEach(n => { n.p = '0.0001'; }); renderAll(); }, [o, LONG]);
+        await p.click('#tabbtn-graph'); await p.waitForTimeout(120);
+        await p.fill('#graph-title', o.title || ''); await p.press('#graph-title', 'Tab'); await p.waitForTimeout(150);
+        await ev(s => { sideBySide = s; }, !!o.sbs);
+        await p.click('#tabbtn-export'); await p.waitForTimeout(100);
+        await p.click('#tab-export [data-export="beamer"]'); await p.waitForTimeout(250);
+        const t = await ev(() => exportPayload);
+        await ev(() => { sideBySide = false; });
+        return t;
+      };
+      const frames = { holm: ['holm', { p: true }], bretz: ['bretz', { p: true }], hungWang: ['hungWang', { p: true }], fig14Left: ['bretzFig14Left', {}], huque: ['huqueAloshBhoreFig3', {}], successiveLong: ['successiveI', { long: true, p: true }], fig2SideBySide: ['ent:maurerFig2', { sbs: true }] };
+      const texts = {};
+      for (const [title, tk] of [[T3, '106'], [T4, '120']]) for (const [k, [v, o]] of Object.entries(frames)) {
+        const t = texts[`${k}-${tk}`] = await beamerOf(v, Object.assign({ title }, o));
+        if (!t.includes(`\\begin{frame}{${title}}`)) { out += `${k}, ${tk} characters: no frame with that title. `; continue; }
+        if (!t.includes(ROOM)) out += `${k}, ${tk} characters: not measured with its frame title. `;
+        else if ((t.match(/\\resizebox\{!\}\{\\dimexpr/g) || []).length !== (t.match(/\\only<\d+>\{\\small /g) || []).length) out += `${k}, ${tk} characters: not every overlay scaled to fit. `;
+      }
+      /* review of 1.8.2: a frame the estimate leaves alone with a long title must fit too, so it is compiled below */
+      texts['fixedP-106'] = await beamerOf('fixed', { title: T3, p: true });
+      if (/mgsPic/.test(texts['fixedP-106'])) out += 'the fixed sequence with p-values and a 106-character title: measured (the check needs a frame that is not). ';
+      const holmPlain = await beamerOf('holm', { p: true });
+      if (/mgsPic/.test(holmPlain)) out += 'Holm with p-values and the default title: measured, as 1.8.1 did not. ';
+      const succPlain = await beamerOf('successiveI', { long: true, p: true });
+      if (!succPlain.includes(ROOM)) out += 'simple successive I with the default title: not measured with its frame title. ';
+      /* compile where pdflatex and Metropolis are installed (not on the GitHub runner) */
+      const cp = require('child_process'), fsm = require('fs'), os = require('os');
+      let have = true; try { cp.execSync('kpsewhich beamerthememetropolis.sty', { stdio: 'pipe' }).toString().trim() || (have = false); } catch (e) { have = false; }
+      if (have) {
+        const dir = fsm.mkdtempSync(path.join(os.tmpdir(), 'mgs-title-'));
+        const doc = (ar, t) => [`\\documentclass[aspectratio=${ar}]{beamer}`, '\\usetheme{metropolis}', '\\usepackage{tikz}', '\\usepackage{amssymb}', '\\usetikzlibrary{arrows.meta, shapes.geometric, positioning, backgrounds, fit}', '\\begin{document}', t, '\\end{document}'].join('\n');
+        const run = (f, ar, t) => {
+          fsm.writeFileSync(path.join(dir, f + '.tex'), doc(ar, t));
+          try { cp.execSync(`pdflatex -interaction=nonstopmode -halt-on-error ${f}.tex`, { cwd: dir, stdio: 'ignore', timeout: 120000 }); } catch (e) { return { err: (fsm.existsSync(path.join(dir, f + '.log')) ? fsm.readFileSync(path.join(dir, f + '.log'), 'utf8').match(/^!.*$/m) || ['no log'] : ['no log'])[0] }; }
+          return { log: fsm.readFileSync(path.join(dir, f + '.log'), 'utf8') };
+        };
+        for (const [k, t] of Object.entries(texts)) for (const ar of ['43', '169']) {
+          const r = run(`${k}-${ar}`, ar, t);
+          if (r.err) { out += `${k} on ${ar}: does not compile: ${r.err}. `; continue; }
+          const over = r.log.match(/Overfull \\[hv]box \([\d.]+pt too (wide|high)\)/g) || [];
+          if (over.length) out += `${k} on ${ar}: ${over.length} overfull boxes (${over[0]}). `;
+        }
+        /* review of 1.8.2: the same graph with two titles in one document keeps a scale for each (up to the candidate they shared one) */
+        {
+          const two = succPlain + '\n' + texts['successiveLong-120'];
+          const ids = [...new Set(two.match(/mgsFit[0-9a-f]{8}/g) || [])];
+          if (ids.length !== 2) out += `simple successive I with two titles: ${ids.length} names for the kept scale, not 2. `;
+          for (const ar of ['43', '169']) {
+            const r = run(`two-titles-${ar}`, ar, two);
+            if (r.err) out += `two titles on ${ar}: does not compile: ${r.err}. `;
+            else { const over = r.log.match(/Overfull \\[hv]box \([\d.]+pt too (wide|high)\)/g) || []; if (over.length) out += `two titles on ${ar}: ${over.length} overfull boxes (${over[0]}). `; }
+          }
+        }
+        /* with the default title the room is 1.8.1's: the same slide as the frame with 1.8.1's room line */
+        let haveBbox = true; try { cp.execSync('pdftotext -v', { stdio: 'pipe' }); } catch (e) { haveBbox = false; }
+        if (haveBbox && succPlain.includes(ROOM)) {
+          const room182 = succPlain.slice(succPlain.indexOf(ROOM)).split('\n').slice(0, 3).join('\n');
+          const words = (name, t) => {
+            const r = run(name, '43', t); if (r.err) return null;
+            try { cp.execSync(`pdftotext -bbox ${name}.pdf ${name}.html`, { cwd: dir, stdio: 'ignore' }); } catch (e) { return null; }
+            return [...fsm.readFileSync(path.join(dir, name + '.html'), 'utf8').matchAll(/<word xMin="([\d.]+)" yMin="([\d.]+)" xMax="([\d.]+)" yMax="([\d.]+)">([^<]*)</g)].map(w => w.slice(1).join(' '));
+          };
+          const a = words('succ-182', succPlain), b = words('succ-181', succPlain.replace(room182, ROOM181));
+          if (!a || !b) out += 'simple successive I, default title: no PDF to compare. ';
+          else if (a.length < 20 || a.join('\n') !== b.join('\n')) out += `simple successive I, default title: the slide differs from 1.8.1's room (${a.length} and ${b.length} words). `;
+        }
+        fsm.rmSync(dir, { recursive: true, force: true });
+      }
+    } finally { await c.close(); }
+    if (out) return out;
+  });
   for (const r of results) console.log((r.ok ? 'PASS ' : 'FAIL ') + r.name + ` (${r.ms} ms)` + (r.ok ? '' : '\n      ' + r.detail));
   console.log(`\n${results.length - fails}/${results.length} browser checks passed`);
   console.log('page errors:', errors.length ? errors : 'none');
