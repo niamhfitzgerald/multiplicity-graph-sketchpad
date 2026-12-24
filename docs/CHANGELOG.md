@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.8.2 (2026-12-24)
+
+Beamer frames with a long title (plan of 23 December 2026). For the same graph, no test result, weight, level or power has changed.
+
+- Beamer: a frame with a long graph title now fits the slide. The frame title is the graph's title, and Metropolis sets a long title on two or three lines. Each line after the first takes 16.1 pt of the slide, on 4:3 and 16:9 alike.
+  - Up to 1.8.1 the frame left room for a title of one line only. With a title of 106 characters (two lines), 53 of 132 frames of the templates ran past the foot of a 4:3 slide and 102 of a 16:9 slide, by up to 15.8 pt. With 120 characters (three lines on 4:3), 80 ran past a 4:3 slide, by up to 31.9 pt. Frames with descriptions had done this since 1.4.21, and frames with round circles since 1.8.0.
+  - A frame that LaTeX measures now measures the frame title too, as the theme sets it, and takes each line after the first off the room for the picture. With a title of one line the room is as before.
+  - The estimate that decides which frames to measure allows for a long title too. It counts a line of title as 40 characters on 4:3 and 50 on 16:9 (Niamh's choice, 23 December), so a frame near the foot of the slide with a long title is measured as well.
+  - A title with text pdflatex cannot print, such as Chinese, Japanese or Korean, makes the frame measured, as such text in the labels has done since 1.8.1. These characters are wider, so such a title wraps at about 29 characters on 4:3.
+  - A frame with a title of 40 characters or fewer, in letters pdflatex can print, is written as before. In a measured frame only the lines that set the room and the name of the kept scale change, and they give the same slide. The default title, "Graphical multiple testing procedure", has 36 characters.
+- User guide: the beamer line says a long title that takes two or three lines on the slide is allowed for.
+- An independent review of the candidate found two faults, both fixed (Niamh's choices, 23 December). LaTeX kept a measured frame's scale under a name made from its pictures and captions, so the same graph with two titles in one document shared one scale, and the second frame could run past the slide; the title is now part of the name. A frame with a Chinese, Japanese or Korean title and Latin text elsewhere was not measured; such a title now makes it measured. Its points on the tests are taken: check 98 now checks the estimate against numbers written in the check, so a wrong line height or count fails it.
+- Tests: engine check 98 (it runs a copy of 1.8.1's beamer export against the new one: measured frames change only in the lines that set their room and the name of their scale; frames the estimate now finds too big, or with a title pdflatex cannot print, are measured, with the same pictures and captions; every other frame is byte for byte as before; the estimate matches one written in the check from 1.8.1's, with 16.1 pt a line and 40 and 50 characters a line; two titles give two scales); browser check 156 (graph titles of 106 and 120 characters typed in the Graph tab; where pdflatex and Metropolis are installed, the frames compile on 4:3 and 16:9 with no overfull box, and so do a frame left unmeasured with a long title and the same graph with two titles in one document; a measured frame with the default title gives the same slide as 1.8.1). The 1.4.21 engine check reads the new lines that set the room. Self-tests: 202.
+
 ## 1.8.1 (2026-12-23)
 
 Four older faults, found while 1.8.0 was being built and by its review (plan of 19 December 2026). For the same graph, no test result, weight, level or power has changed.
