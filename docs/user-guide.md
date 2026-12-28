@@ -1,6 +1,6 @@
 # Multiplicity Graph Sketchpad User Guide
 
-Niamh Fitzgerald · version 1.8.2
+Niamh Fitzgerald · version 1.8.3
 
 The Sketchpad draws, tests and explains graphical multiple testing procedures (Bretz et al., 2009) in the browser. Nothing you enter leaves your computer. Visits to the live page are counted without cookies (GoatCounter). This guide covers how to use the Sketchpad.
 
@@ -38,6 +38,12 @@ Alpha is set in the toolbar (default 0.025). If it is not a number between 0 and
 ### Variables and ε Edges
 
 Type a letter in any weight, such as `ε`, `1-ε` or `(1-γ)/2` (eps, gamma, delta, nu, tau and omega are recognised), and it becomes a variable. The Variables section of the Graph tab lists them with their values; ε defaults to 1/1000. Any other word typed in a box, such as a typing slip, also becomes a variable, set to 1/2. A line under the box (on the drawing, the hint) says so, and a warning shows under the drawing while the variable is in use. Change its value under Variables, or type a number in its place. A Greek name followed by a number, such as γ1 or eps2, gets no warning, and nor do the variables of a template, a saved file or a share link. Tests and exports use the values, and the canvas and TikZ show the symbols. "Replace variables with their values" makes the numbers permanent.
+
+**Families tested in sequence:** set ε to 1/1000000000 under Variables, in Design mode. With the default, 1/1000, an ε edge passes on a small share early, and this can decide a result.
+
+- A warning says so when it does, with the value to set. It shows under the result of the Bonferroni test in the Test tab, and under the powers in the Power tab (Plain language off).
+- The Sample size section gives no such warning, so set ε before you search.
+- If a p-value is 0, or below 1e-30, type 1e-20 in its place. A smaller one is still rejected early, with no warning.
 
 ### More Templates, Join and Extract
 

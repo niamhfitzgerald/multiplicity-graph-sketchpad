@@ -1,5 +1,30 @@
 # Changelog
 
+## 1.8.3 (2026-12-28)
+
+A warning when the size of ε decides a result, safe arithmetic for a small ε, and graphicalMCP 0.3.1 (plan of 28 December 2026). For the same graph no test result, weight, level or power has changed, apart from the graphs named under "Quick arithmetic".
+
+- Test tab: a warning after the Bonferroni test when a result depends on the size of ε.
+  - ε is the number 1/1000 unless it is changed, as in gMCP. So a hypothesis at the end of an ε edge has a small level before its turn. With families of hypotheses tested in sequence, it could be rejected although the family before it was not complete. Up to 1.8.2 only the help under Variables mentioned that small share.
+  - The app now also runs the p-values with a smaller ε, and the warning names each hypothesis whose result changes. It says which value to set: 1/1000000000, or 1e-30 when a p-value is so small (below about 1e-11) that it would still pass early. The graph with ε is a valid procedure at any size, so the error rate was controlled before too.
+- Power tab: the same for powers. The first 10,000 simulated trials are tested again with the smaller values of ε. If the power of a hypothesis, or of the success rule, moves by 0.5 percentage points or more, a warning gives the largest change.
+  - Against Grayling et al. (2027), Table 1, p. 5, families of 6, 2 and 2 hypotheses in sequence read up to 10.7 points too high with ε = 1/1000. With ε = 1/1000000000 all 72 numbers of the table agree within 0.34 points.
+- The default stays at 1/1000. The warnings show with Plain language off, for a value of ε up to 1/100; a larger one is a share the user chose. They are not worked out for the Simes and parametric tests or in the Sample size section.
+- Quick arithmetic: the Power tab, the sample size search, Compare, the closed tests and the intersection weights use rounded numbers. These now keep about 15 correct figures, for ε as small as 1/1000000000, and as small as 1e-30 with up to 12 hypotheses.
+  - The update of the graph divides by 1 minus a product. When level is passed back and ε is small, that product is very close to 1. Up to 1.8.2 the difference lost its digits, and below 1e-12 it was read as 0. The divisor is now added up from the graph's own weights, with nothing subtracted.
+  - Affected with ε = 1/1000, in every version up to 1.8.2: graphs that pass level back through a long chain of ε edges, such as improved fallback II with six or more hypotheses, in the closed tests (Simes and parametric), the Power tab and the sample size search. It depended on the order in which the hypotheses are listed.
+  - Level was mostly lost: one weight was 0.17 in place of 1. From seven hypotheses a closed test could also give an intersection about 2.5% too much level, so that a hypothesis was rejected at p = 0.0256 with α = 0.025. With a smaller ε typed in, more graphs were affected, and an intersection could get more than ten times its level. The error rate was not controlled in those cases.
+  - The Bonferroni test in the Test tab uses exact fractions and was right. No template was affected at its own values.
+- SAP text: the sentence on ε said that decisions can differ from the infinitesimal procedure "only when a p-value lies very close to a critical value". They can also differ when a p-value is smaller than the small level passed along an ε edge, and the text now says so. It names gMCP only when ε is 1/1000, gMCP's own value. When ε is only in an initial weight, or above 1/100, the text names it as a parameter like any other, not as an infinitesimal weight on an edge.
+- R code: graphicalMCP and gMCP use the same rounded update as the app did. When their rounding changes the graph's weights, a comment in the code for either package says that R's results can be wrong. graphicalMCP also warns about a transition weight below 1e-6; where its results are right all the same, a comment says that the warning is expected.
+- Variables (Graph tab): the help says to type a smaller ε, such as 1/1000000000, for families tested in sequence. It and the Help dialog say that ε is 1/1000 unless it is changed.
+- graphicalMCP 0.3.1 (CRAN, 8 December 2026) is the version named in About. The comment in the Sample size R code says that versions before 0.3.1 do not finish at a power of exactly 1; the code itself is as before. The engine suite and the R scripts pass with 0.3.1.
+- About lists Grayling et al. (2027).
+- GitHub's automatic checks now run `R/validate-literature-1.4.35.R` too, and the R job may take 60 minutes, up from 40.
+- User guide: a paragraph on families tested in sequence, with what to type for a p-value of 0. README: "Not covered" no longer lists the simultaneous confidence intervals of 1.5.0 and the sample size of 1.6.0, and the number of checks that call R is brought up to date.
+- An independent review of the candidate, in two rounds, found the fault in the quick arithmetic, the p-values that a value of 1/1000000000 still passes early, the sentence in the SAP text, an R comment that was not true for every graph, and a warning that stayed after "Replace variables with their values". All are fixed, and its points on the tests are taken.
+- Tests: engine checks 99 to 105 (the 72 numbers of the paper's table; the rounded update against exact fractions, for ε down to 1e-30, and against 1.8.2's own update where that was right; the copy of a graph with a smaller ε; the hypotheses the warning names, on 4,000 random sets of p-values; the comments in the R code, with the code run in R; the SAP sentence); browser checks 157 and 159 (both warnings, where they show and where they do not, and the powers of 1.8.2) and 158 (About and the Sample size R code). One new self-test: families of 3, 3, 2 and 2 hypotheses in sequence at both sizes of ε. Self-tests: 203.
+
 ## 1.8.2 (2026-12-24)
 
 Beamer frames with a long title (plan of 23 December 2026). For the same graph, no test result, weight, level or power has changed.
