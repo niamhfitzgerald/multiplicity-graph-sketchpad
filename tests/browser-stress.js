@@ -7812,6 +7812,181 @@ async function step(name, fn) {
     } finally { await c.close(); }
     if (out) return out;
   });
+  /* 1.8.3: the size of ε. Families of 3, 3, 2 and 2 hypotheses tested in sequence with Holm inside each, as an ordinary
+     graph with ε arrows (the structure of Grayling et al., 2027, Fig. 1E, p. 4). H4 is not significant. */
+  await step('The size of ε (1.8.3): for families in sequence the Test tab names the hypothesis whose rejection depends on ε being 1/1000 (one, two, or one that is rejected only with a smaller ε), and the Power tab names the largest change, with the powers of 1.8.2 to the last trial; no line in What if, with Plain language, for a closed test, for a result that is out of date, when nothing depends on ε, with no ε, or once ε is set to 1/1000000000 under Variables, where the help says so', async () => {
+    const { c, p } = await page144({ reducedMotion: 'reduce' }); let out = '';
+    const flat = t => t.replace(/\s+/g, ' ').replace(/^! /, '').trim();
+    const line = async k => (await p.locator(`[data-warn="${k}"]`).allInnerTexts()).map(flat).join(' | ');
+    const want = async (what, k, text) => { const got = await line(k); if (got !== text) out += `${what}: "${got}", not "${text}". `; };
+    const tab = k => p.evaluate(x => setTab(x), k);
+    const open = async id => { const d = p.locator('#' + id); if (!(await d.evaluate(x => x.open))) { await d.locator('summary').click(); await p.waitForTimeout(60); } };
+    const runTest = async () => { await p.click('#tab-test [data-action="run"]'); await p.waitForFunction(() => T && T.done && !T.running && !animating && !ctRunning, null, { timeout: 60000 }); await p.waitForTimeout(100); };
+    const pv = async (i, v) => { const box = '#tp-' + await p.evaluate(k => G.nodes[k].id, i); await p.fill(box, v); await p.press(box, 'Tab'); await p.waitForTimeout(80); };
+    const rejected = async () => flat(await p.locator('#tab-test .r-ok').innerText()).replace(/^✓ Rejected: /, '');
+    const runPower = async () => { await p.click('#tab-power [data-action="sim-run"]'); await p.waitForFunction(() => SIM.result && !SIM.running, null, { timeout: 60000 }); await p.waitForTimeout(60); };
+    const setEps = async v => { await tab('graph'); await open('det-vars'); await p.fill('[data-var="ε"]', v); await p.press('[data-var="ε"]', 'Enter'); await p.waitForTimeout(150); };
+    const TYPE = 'switch to Design mode and set ε to 1/1000000000 under Variables in the Graph tab.';
+    const load = () => p.evaluate(() => {
+      const fam = [[0, 1, 2], [3, 4, 5], [6, 7], [8, 9]], P = ['0.001', '0.002', '0.003', '0.2', '0.004', '0.005', '0.000002', '0.03', '0.04', '0.05'], edges = [];
+      const nodes = P.map((q, i) => ({ id: String(i), label: 'H' + (i + 1), weight: i < 3 ? '1/3' : '0', x: 200 * (i % 3), y: 200 * Math.floor(i / 3), p: q, group: '' }));
+      fam.forEach((A, k) => { const N = fam[k + 1]; for (const i of A) { for (const j of A) if (j !== i) edges.push(Object.assign({ from: String(i), to: String(j) }, N ? { weight: '0', expr: `(1-ε)/${A.length - 1}` } : { weight: `1/${A.length - 1}` })); if (N) for (const j of N) edges.push({ from: String(i), to: String(j), weight: '0', expr: `ε/${N.length}` }); } });
+      loadGraph({ format: 'multiplicity-graph', alpha: 0.025, nodes, edges });
+    });
+    try {
+      await load(); await p.waitForTimeout(200);
+      /* the Variables help */
+      const help = flat(await p.locator('#det-vars').textContent());
+      if (!help.includes('For families tested in sequence, type a smaller ε, such as 1/1000000000.')) out += 'Variables: no sentence on families in sequence. ';
+      /* the Test tab */
+      await tab('test'); await want('Before the test', 'eps', ''); await runTest();
+      if (await rejected() !== 'H1, H2, H3, H5, H6, H7') out += `ε = 1/1000 rejects ${await rejected()}. `;
+      await want('One hypothesis', 'eps', `Warning: H7 is rejected only through the small share that ε passes on early. With a smaller ε it is not rejected. If H7 should wait for the hypotheses before it, ${TYPE}`);
+      /* the box for ε is off in Test mode, so the line sends the user to Design first */
+      await tab('graph'); await open('det-vars'); if (!(await p.locator('[data-var="ε"]').isDisabled())) out += 'The box for ε is on in Test mode. '; await tab('test');
+      await p.check('#plainToggle'); await p.waitForTimeout(150); await want('Plain language', 'eps', '');
+      await p.uncheck('#plainToggle'); await p.waitForTimeout(150); if (!(await line('eps')).includes('H7')) out += 'Plain language off again: no line. ';
+      await pv(7, '0.000002'); await want('A p-value changed, no result yet', 'eps', ''); await runTest();
+      await want('Two hypotheses', 'eps', `Warning: H7 and H8 are rejected only through the small share that ε passes on early. With a smaller ε they are not rejected. If they should wait for the hypotheses before them, ${TYPE}`);
+      await pv(7, '0.03'); await pv(3, '0.02498'); await runTest();
+      if (await rejected() !== 'H1, H2, H3, H5, H6, H7') out += `p = 0.02498 for H4 rejects ${await rejected()}. `;
+      await want('The other way round', 'eps', `Warning: H4 is not rejected, but with a smaller ε it is. To treat ε as close to 0, ${TYPE}`);
+      await pv(3, '0.2'); await pv(6, '0.01'); await runTest(); await want('Nothing depends on ε', 'eps', '');
+      await pv(6, '0.000002');
+      await p.click('[data-action="mode-whatif"]'); await p.waitForTimeout(150);
+      for (let i = 0; i < 10; i++) { await p.locator('#tab-test [data-action="reject"]:not([disabled])').first().click(); await p.waitForFunction(() => !animating, null, { timeout: 8000 }); await p.waitForTimeout(40); }
+      if (await p.evaluate(() => T.order.length) !== 10) out += 'What if did not reject all ten. ';
+      await want('What if', 'eps', '');
+      await p.click('[data-action="mode-p"]'); await p.waitForTimeout(150); await want('Use p-values again, no result yet', 'eps', '');
+      await open('det-testtype'); await p.selectOption('#testType', 'simes'); await p.waitForTimeout(150); await runTest(); await want('Closed test with Simes', 'eps', '');
+      await open('det-testtype'); await p.selectOption('#testType', 'bonferroni'); await p.waitForTimeout(150); await runTest(); if (!(await line('eps')).includes('H7')) out += 'Bonferroni again: no line. ';
+      await p.click('#tab-test [data-action="exit-test"]'); await p.waitForTimeout(150);
+      /* the Power tab: the counts are those of 1.8.2 (10,000 trials, seed 2009), and the line gives the largest change */
+      await tab('power');
+      await p.evaluate(() => { G.nodes.forEach((n, i) => { SIM.power[n.id] = i === 3 ? '50' : '90'; }); SIM.n = 10000; renderPowerPanel(); });
+      await runPower();
+      const was = { rej: [8656, 8621, 8664, 4373, 7030, 7039, 4527, 4519, 4063, 4064], any: 9484, all: 3947, total: 61556 };
+      const got = await p.evaluate(() => { const t = SIM.result.tally; return { rej: [...t.rej], any: t.any, all: t.all, total: t.total }; });
+      /* another browser's Math.log and Math.cos may move a trial or two */
+      if (got.rej.some((x, i) => Math.abs(x - was.rej[i]) > 2) || Math.abs(got.any - was.any) > 2 || Math.abs(got.all - was.all) > 2 || Math.abs(got.total - was.total) > 10) out += `Powers changed: ${JSON.stringify(got)}. `;
+      const power = async (what, name, now, small) => {
+        const t = await line('eps-power'), m = t.match(/^Warning: The size of ε changes these powers\. (.+) has ([\d.]+)% now and about ([\d.]+)% with a smaller ε\. If ε stands for almost nothing, as for families tested in sequence, (switch to Design mode and )?set ε to 1\/1000000000 under Variables in the Graph tab\.$/);
+        if (!m) out += `${what}: "${t}". `;
+        else if (m[1] !== name || Math.abs(m[2] - now) > 0.11 || Math.abs(m[3] - small) > 0.11) out += `${what}: ${m[1]} ${m[2]} ${m[3]}, not ${name} ${now} ${small}. `;
+        else if (!!m[4] !== await p.evaluate(() => mode === 'test')) out += `${what}: "${m[4] || 'set ε'}" is wrong for this mode. `;
+      };
+      await power('Power', 'H8', 45.2, 41.5);
+      await p.click('#modeTest'); await p.waitForTimeout(150); await tab('power'); await power('Power in Test mode', 'H8', 45.2, 41.5); await p.click('#modeDesign'); await p.waitForTimeout(150); await tab('power');
+      /* the success rule: any of H7 and H8, 42.5% in Table 1, p. 5 (its fourth strategy, H4 at 50% power) */
+      await p.evaluate(() => { SIM.success = { rule: 'any', ids: [G.nodes[6].id, G.nodes[7].id] }; renderPowerPanel(); });
+      await want('Power out of date', 'eps-power', ''); await runPower();
+      await power('Power with a success rule', 'Success (any of H7, H8)', 48.4, 42.2);
+      await p.evaluate(() => { SIM.success = { rule: 'any', ids: [] }; renderPowerPanel(); }); await runPower();
+      /* ε set small under Variables: no lines, and H7 waits for H4 */
+      await setEps('1/1000000000'); await tab('power'); await want('ε changed, power out of date', 'eps-power', ''); await runPower(); await want('Power with a small ε', 'eps-power', '');
+      await tab('test'); await runTest(); await want('Test with a small ε', 'eps', '');
+      if (await rejected() !== 'H1, H2, H3, H5, H6') out += `ε = 1/1000000000 rejects ${await rejected()}. `;
+      await p.click('#tab-test [data-action="exit-test"]'); await p.waitForTimeout(150);
+      /* a share of 1/2 called ε is a choice, not "close to 0" */
+      await setEps('1/2'); await tab('power'); await runPower(); await want('Power with ε = 1/2', 'eps-power', '');
+      if (await p.evaluate(() => SIM.result.eps) !== null) out += 'ε = 1/2 was compared with a small ε. ';
+      /* templates: with ε but no change worth a line, and with no ε */
+      for (const [k, has] of [['improvedParallel', true], ['holm', false]]) {
+        await p.selectOption('#templateSelect', k); await p.waitForTimeout(200); await tab('power'); await runPower(); await want(`Template ${k}`, 'eps-power', '');
+        const e = await p.evaluate(() => SIM.result.eps && SIM.result.eps.n); if (has ? !e : e !== null) out += `Template ${k}: ${e} trials compared. `;
+      }
+    } finally { await c.close(); }
+    if (out) return out;
+  });
+  /* 1.8.3: graphicalMCP 0.3.1 (CRAN, 8 December 2026) */
+  await step('graphicalMCP 0.3.1 (1.8.3): About gives version 0.3.1 (2026) in the reference and under "Not covered", and lists Grayling et al. (2027) with its doi; the Sample size R code says that before 0.3.1 graphicalMCP does not finish at a power of exactly 1, and still keeps the power below 1', async () => {
+    const { c, p } = await page144({}); let out = '';
+    try {
+      await p.click('#versionBtn'); await p.waitForTimeout(150);
+      const about = await p.evaluate(() => { const t = s => (document.querySelector(s) || { textContent: '' }).textContent.replace(/\s+/g, ' '); return { ref: t('#ref-graphicalMCP'), gray: t('#ref-Grayling2027'), tips: [...document.querySelectorAll('ul.tips li')].map(x => x.textContent).find(x => x.startsWith('Not covered')) || '' }; });
+      if (!about.ref.includes('Brockmann E (2026)') || !about.ref.includes('R package version 0.3.1.')) out += `the reference: "${about.ref.slice(0, 160)}". `;
+      if (!about.tips.includes('graphicalMCP (version 0.3.1) tests a graph at each look')) out += 'Not covered does not name 0.3.1. ';
+      if (!/^Grayling M, Jörgens S, Li S, .*\(2027\)\. .*Pharmaceutical Statistics 26:e70164\. doi:10\.1002\/pst\.70164/.test(about.gray)) out += `Grayling et al.: "${about.gray.slice(0, 160)}". `;
+      await p.keyboard.press('Escape'); await p.waitForTimeout(100);
+      await p.evaluate(() => { loadGraph(generatedTemplate('holm', 2)); SIM.n = 2000; G.nodes.forEach(n => { SS.d[n.id] = '0.5'; }); setTab('power'); runSampleSize(); });
+      await p.waitForFunction(() => !SS.run && SS.result, null, { timeout: 60000 });
+      const code = await p.evaluate(() => ssRCode(SS.result));
+      if (!code.includes('pmin() keeps it below 1:\n# before 0.3.1, graphicalMCP does not finish its Bonferroni test at exactly 1.\n') || !code.includes('power_marginal = pmin(pnorm(d * sqrt(n * f) - qnorm(1 - alpha)), 1 - 1e-12)')) out += `the R code: "${(code.match(/# graph_calculate_power\(\)[\s\S]{0,260}/) || [''])[0]}". `;
+      if (/0\.3\.0/.test(code + about.ref + about.tips)) out += '0.3.0 is still named. ';
+    } finally { await c.close(); }
+    if (out) return out;
+  });
+  await step('The size of ε after the review (1.8.3): a p-value of 1e-20 is caught too, with 1e-30 as the value to set, and then the hypothesis waits; "Replace variables with their values" takes both lines away and Undo brings them back; a label with HTML is shown as typed in both lines and a new name shows at once; ε in an initial weight has its own sentence; with 1-ε on one arrow and 0.001 on another there is no line and no error; the Power line gives the largest change, a fall or a rise, from 0.5 points, and 100,000 trials compare the first 10,000; improved fallback II for four has the same powers at every size of ε, with no line, and with 15 hypotheses listed from last to first there is no line either', async () => {
+    const { c, p } = await page144({ reducedMotion: 'reduce' }); let out = '';
+    const errs = []; p.on('pageerror', e => errs.push(e.message));
+    const flat = t => t.replace(/\s+/g, ' ').replace(/^! /, '').trim();
+    const line = async k => (await p.locator(`[data-warn="${k}"]`).allInnerTexts()).map(flat).join(' | ');
+    const want = async (what, k, text) => { const got = await line(k); if (got !== text) out += `${what}: "${got}", not "${text}". `; };
+    const tab = k => p.evaluate(x => setTab(x), k);
+    const open = async id => { const d = p.locator('#' + id); if (!(await d.evaluate(x => x.open))) { await d.locator('summary').click(); await p.waitForTimeout(60); } };
+    const runTest = async () => { await tab('test'); await p.click('#tab-test [data-action="run"]'); await p.waitForFunction(() => T && T.done && !T.running && !animating, null, { timeout: 60000 }); await p.waitForTimeout(80); };
+    const design = async () => { await p.click('#modeDesign'); await p.waitForTimeout(100); };
+    const runPower = async () => { await tab('power'); await p.click('#tab-power [data-action="sim-run"]'); await p.waitForFunction(() => SIM.result && !SIM.running, null, { timeout: 60000 }); await p.waitForTimeout(60); };
+    const setEps = async v => { await tab('graph'); await open('det-vars'); await p.fill('[data-var="ε"]', v); await p.press('[data-var="ε"]', 'Enter'); await p.waitForTimeout(120); };
+    const rejected = async () => flat(await p.locator('#tab-test .r-ok').innerText()).replace(/^✓ Rejected: /, '');
+    const EARLY = (h, to) => `Warning: ${h} is rejected only through the small share that ε passes on early. With a smaller ε it is not rejected. If ${h} should wait for the hypotheses before it, switch to Design mode and set ε to ${to} under Variables in the Graph tab.`;
+    const load = p7 => p.evaluate(p7 => {
+      const fam = [[0, 1, 2], [3, 4, 5], [6, 7], [8, 9]], P = ['0.001', '0.002', '0.003', '0.2', '0.004', '0.005', p7, '0.03', '0.04', '0.05'], edges = [];
+      const nodes = P.map((q, i) => ({ id: String(i), label: 'H' + (i + 1), weight: i < 3 ? '1/3' : '0', x: 200 * (i % 3), y: 200 * Math.floor(i / 3), p: q, group: '' }));
+      fam.forEach((A, k) => { const N = fam[k + 1]; for (const i of A) { for (const j of A) if (j !== i) edges.push(Object.assign({ from: String(i), to: String(j) }, N ? { weight: '0', expr: `(1-ε)/${A.length - 1}` } : { weight: `1/${A.length - 1}` })); if (N) for (const j of N) edges.push({ from: String(i), to: String(j), weight: '0', expr: `ε/${N.length}` }); } });
+      loadGraph({ format: 'multiplicity-graph', alpha: 0.025, nodes, edges });
+      G.nodes.forEach((n, i) => { SIM.power[n.id] = i === 3 ? '50' : '90'; }); SIM.n = 10000;
+    }, p7);
+    const small = (nodes, edges, pw) => p.evaluate(([nodes, edges, pw]) => { loadGraph({ format: 'multiplicity-graph', alpha: 0.025, nodes: nodes.map(([label, w, q], i) => ({ id: String(i), label, weight: /ε/.test(w) ? '0' : w, wexpr: /ε/.test(w) ? w : undefined, p: q, x: 200 * i, y: 0 })), edges: edges.map(([a, b, x]) => Object.assign({ from: String(a), to: String(b) }, /ε/.test(x) ? { weight: '0', expr: x } : { weight: x })) }); G.nodes.forEach(n => { SIM.power[n.id] = pw; }); SIM.n = 10000; }, [nodes, edges, pw]);
+    try {
+      /* a p-value so small that ε = 1/1000000000 passes it early too */
+      await load('1e-20'); await runTest(); await want('H7 at 1e-20', 'eps', EARLY('H7', '1e-30'));
+      await design(); await setEps('1/1000000000'); await runTest(); await want('H7 at 1e-20 with ε at 1/1000000000', 'eps', EARLY('H7', '1e-30'));
+      await design(); await setEps('1e-30'); await runTest(); await want('ε at 1e-30', 'eps', '');
+      if (await rejected() !== 'H1, H2, H3, H5, H6') out += `ε = 1e-30 rejects ${await rejected()}. `;
+      await design();
+      /* Replace variables with their values, and Undo */
+      await load('0.000002'); await runTest(); await want('Before Replace', 'eps', EARLY('H7', '1/1000000000'));
+      await design(); await runPower(); const was = await line('eps-power'); if (!/^Warning: The size of ε changes these powers\. H8 has/.test(was)) out += `Power before Replace: "${was}". `;
+      await tab('graph'); await open('det-vars'); await p.click('[data-action="vars-fix"]'); await p.waitForTimeout(150);
+      await tab('power'); await want('Power after Replace', 'eps-power', ''); if (await p.locator('#tab-power .stale').count()) out += 'Replace made the powers out of date. ';
+      await runTest(); await want('After Replace', 'eps', ''); if (await rejected() !== 'H1, H2, H3, H5, H6, H7') out += 'Replace changed the result. ';
+      await design(); await p.keyboard.press('Control+z'); await p.waitForTimeout(150);
+      if (!(await p.evaluate(() => Object.keys(G.vars).join())).includes('ε')) out += 'Undo did not bring ε back. ';
+      await tab('power'); await want('Power after Undo', 'eps-power', was); await runTest(); await want('After Undo', 'eps', EARLY('H7', '1/1000000000'));
+      /* names: HTML as typed, and a new name at once */
+      await p.evaluate(() => { G.nodes[6].label = '<b>x</b> & y'; G.nodes[7].label = '<i>z</i>'; renderAll(); }); await want('A new name with HTML', 'eps', EARLY('<b>x</b> & y', '1/1000000000'));
+      if (await p.locator('[data-warn="eps"] b').count() !== 1) out += 'the label is written into the Test line as HTML. ';
+      await design(); await runPower(); if (!/changes these powers\. <i>z<\/i> has/.test(await line('eps-power')) || await p.locator('[data-warn="eps-power"] i').count()) out += `Power line with an HTML label: "${await line('eps-power')}". `;
+      /* 100,000 trials: the first 10,000 are compared, as with 10,000 trials */
+      const e1 = await p.evaluate(() => JSON.stringify([SIM.result.eps.n, SIM.result.eps.at.map(a => [a.to, a.d])]));
+      await p.evaluate(() => { SIM.n = 100000; renderPowerPanel(); }); await runPower();
+      const e2 = await p.evaluate(() => JSON.stringify([SIM.result.eps.n, SIM.result.eps.at.map(a => [a.to, a.d])])); if (e1 !== e2 || !e1.startsWith('[10000,')) out += `100,000 trials compare ${e2.slice(0, 80)}, not ${e1.slice(0, 80)}. `;
+      /* which change, and from what size: made-up results for the same graph */
+      const made = (d9, d30, s) => p.evaluate(([d9, d30, s]) => epsPowerLine({ labels: ['A', 'B', 'C'], successText: 'any of A, B', tally: { n: 10000, rej: [5000, 6000, 7000], custom: 8000 }, eps: { n: 10000, success: s != null, sig: epsSig(), at: [{ to: '1/1000000000', d: d9, s: s || 0 }, { to: '1e-30', d: d30, s: s || 0 }] } }).replace(/<[^>]*>/g, ''), [d9, d30, s]);
+      for (const [what, a, re] of [['a change of 0.49 points', [[49, 0, 0], [49, 0, 0]], /^$/], ['a change of 0.5 points', [[50, 0, 0], [50, 0, 0]], /A has 50\.0% now and about 49\.5% with a smaller ε.* set ε to 1\/1000000000 /], ['a rise larger than a fall', [[100, -300, 0], [100, -300, 0]], /B has 60\.0% now and about 63\.0% /], ['a fall larger than a rise', [[0, -100, 300], [0, -100, 300]], /C has 70\.0% now and about 67\.0% /], ['the success rule', [[60, 0, 0], [60, 0, 0], 400], /Success \(any of A, B\) has 80\.0% now and about 76\.0% /], ['1/1000000000 not small enough', [[100, 0, 0], [400, 0, 0]], /A has 50\.0% now and about 46\.0% .* set ε to 1e-30 /]]) { const t = await made(...a); if (!re.test(t)) out += `Power line for ${what}: "${t}". `; }
+      /* ε in an initial weight: nothing is passed on early */
+      await small([['H1', '1-ε', '0.5'], ['H2', 'ε', '0.00001']], [[1, 0, '1'], [0, 1, '1']], '80'); await runTest();
+      await want('ε in an initial weight', 'eps', 'Warning: H2 is rejected, but with a smaller ε it is not. To treat ε as close to 0, switch to Design mode and set ε to 1/1000000000 under Variables in the Graph tab.'); await design();
+      /* 1-ε on one arrow and the number 0.001 on another: with a smaller ε the row would add up to more than 1 */
+      await small([['H1', '1', '0.001'], ['H2', '0', '0.03'], ['H3', '0', '0.00001']], [[0, 1, '1-ε'], [0, 2, '0.001'], [1, 2, '1'], [2, 1, '1']], '80'); await runTest(); await want('A number in place of ε', 'eps', ''); await design(); await runPower(); await want('A number in place of ε, power', 'eps-power', '');
+      if (await p.evaluate(() => SIM.result.eps) !== null) out += 'the copy whose row adds up to more than 1 was used. ';
+      /* improved fallback II for four: the level goes back to H1, and the powers do not depend on ε (review, finding 1) */
+      const pw = {};
+      for (const v of ['1/1000', '1/1000000000', '1e-30']) {
+        await small([['H1', '1/4', ''], ['H2', '1/4', ''], ['H3', '1/4', ''], ['H4', '1/4', '']], [[0, 1, '1'], [1, 0, '1-ε'], [1, 2, 'ε'], [2, 0, '1-ε'], [2, 3, 'ε'], [3, 0, '1']], '80');
+        if (v !== '1/1000') await setEps(v);
+        await runPower(); await want(`Improved fallback II, ε = ${v}`, 'eps-power', ''); pw[v] = await p.evaluate(() => [...SIM.result.tally.rej].join());
+      }
+      if (new Set(Object.values(pw)).size !== 1 || Math.abs(pw['1/1000'].split(',')[3] - 6930) > 15) out += `Improved fallback II: ${JSON.stringify(pw)}. `;
+      /* 15 hypotheses: at 1e-30 the quick arithmetic would run out of small numbers, so only 1/1000000000 is compared */
+      const M = 15, back = i => M - 1 - i, chain = [[back(0), back(1), '1']]; for (let i = 1; i < M; i++) { chain.push([back(i), back(0), i === M - 1 ? '1' : '1-ε']); if (i < M - 1) chain.push([back(i), back(i + 1), 'ε']); }
+      await small(Array.from({ length: M }, (_, i) => ['H' + (i + 1), '1/15', '']), chain, '80'); await runPower(); await want('Improved fallback II for 15, last to first', 'eps-power', '');
+      if (await p.evaluate(() => SIM.result.eps.at.map(a => a.to).join()) !== '1/1000000000') out += '15 hypotheses are compared at 1e-30 too. ';
+    } finally { await c.close(); }
+    if (errs.length) out += `page errors ${JSON.stringify([...new Set(errs)].slice(0, 2))}. `;
+    if (out) return out;
+  });
   for (const r of results) console.log((r.ok ? 'PASS ' : 'FAIL ') + r.name + ` (${r.ms} ms)` + (r.ok ? '' : '\n      ' + r.detail));
   console.log(`\n${results.length - fails}/${results.length} browser checks passed`);
   console.log('page errors:', errors.length ? errors : 'none');

@@ -3453,6 +3453,238 @@ check('Beamer frames with a long title (1.8.2): on every template (own and long 
   return true;
 });
 
+/* ---------- 1.8.3: the size of ε ---------- */
+/* Families of hypotheses tested in sequence, Holm inside each, as an ordinary graph with ε arrows: inside a family of m each
+   arrow is (1 - ε)/(m - 1), and ε is shared equally over the next family; a family of one passes everything on. */
+function familiesInSequence(sizes, eps) {
+  let k = 0; const F = sizes.map(n => Array.from({ length: n }, () => k++)), edges = [];
+  F.forEach((A, f) => {
+    const N = F[f + 1], one = A.length === 1;
+    for (const a of A) {
+      for (const b of A) if (a !== b) edges.push({ from: String(a), to: String(b), weight: N ? '0' : `1/${A.length - 1}`, expr: N ? `(1-ε)/${A.length - 1}` : undefined });
+      if (N) for (const b of N) edges.push({ from: String(a), to: String(b), weight: one ? `1/${N.length}` : '0', expr: one ? undefined : `ε/${N.length}` });
+    }
+  });
+  const nodes = Array.from({ length: k }, (_, i) => ({ id: String(i), label: 'H' + (i + 1), weight: i < sizes[0] ? `1/${sizes[0]}` : '0', x: 0, y: 0 }));
+  return toG({ format: 'multiplicity-graph', alpha: 0.025, nodes, edges, vars: eps ? { 'ε': eps } : undefined });
+}
+check('The size of ε (1.8.3): Grayling et al. (2027), Table 1, p. 5, the power of four strategies for ten hypotheses (all ten in sequence; Holm on all ten; families of 6, 2 and 2 in sequence; families of 3, 3, 2 and 2 in sequence), three sets of powers, correlation 0.5, one-sided α 0.025: with ε = 1/1000000000 all 72 numbers agree within 0.75 percentage points (half of them within 0.2) at 100,000 trials; with ε = 1/1000 the power to reject H7 or H8 in the third strategy, with H4 at 50% power, reads more than 9 points too high', () => {
+  const paper = {
+    1: { any: [90.1, 96.9, 96.4, 95.2], all: [59.7, 55.0, 57.6, 58.7], a: [90.1, 90.3, 92.7, 95.2], b: [74.2, 90.3, 92.8, 76.0], c: [65.5, 86.4, 64.1, 65.8], d: [61.4, 86.6, 60.3, 61.6] },
+    2: { any: [80.0, 90.8, 89.7, 87.3], all: [38.7, 33.5, 36.4, 37.4], a: [80.0, 78.0, 82.7, 87.3], b: [55.8, 78.2, 82.7, 57.5], c: [45.1, 72.1, 43.2, 45.0], d: [40.5, 72.2, 39.1, 40.4] },
+    3: { any: [90.1, 96.6, 95.5, 95.1], all: [40.6, 37.2, 38.6, 39.8], a: [90.1, 90.1, 92.3, 95.1], b: [45.7, 86.3, 89.1, 74.5], c: [42.8, 85.9, 41.1, 42.5], d: [41.3, 85.8, 39.7, 41.0] }
+  };
+  const groups = { a: [0, 1, 2], b: [3, 4, 5], c: [6, 7], d: [8, 9] }, m = 10, alpha = 0.025, n = 100000;
+  const graphs = [Array(10).fill(1), [10], [6, 2, 2], [3, 3, 2, 2]].map(z => { const G = familiesInSequence(z); return C.smallEpsGraph(G) || G; });
+  const R = new Float64Array(m * m).fill(0.5); for (let i = 0; i < m; i++) R[i * m + i] = 1;
+  const L = C.cholesky(R, m);
+  const power = (G, s) => {
+    const mean = Array.from({ length: m }, (_, i) => C.qnorm(1 - alpha) + C.qnorm(s === 2 ? 0.8 : s === 3 && i === 3 ? 0.5 : 0.9));
+    const fg = C.floatGraph(G), t = { n: 0, any: 0, all: 0, total: 0, custom: 0, rej: new Float64Array(m) }, c = { a: 0, b: 0, c: 0, d: 0 };
+    C.simulateChunk(fg, mean, L, alpha, n, C.normalGen(C.mulberry32(2009 + s)), t, null, (p, out) => { C.runShortcut(fg, p, alpha, out); for (const k in groups) if (groups[k].some(i => out[i])) c[k]++; });
+    const o = { any: t.any, all: t.all, ...c }; for (const k in o) o[k] *= 100 / n;
+    return o;
+  };
+  const gaps = [];
+  for (const s of [1, 2, 3]) for (let g = 0; g < 4; g++) {
+    const got = power(graphs[g], s);
+    for (const k in paper[s]) { const d = Math.abs(got[k] - paper[s][k][g]); if (d > 0.75) return `powers ${s}, strategy ${g + 1}, ${k}: ${got[k].toFixed(2)}%, paper ${paper[s][k][g]}%`; gaps.push(d); }
+  }
+  gaps.sort((x, y) => x - y);
+  if (gaps.length !== 72 || gaps[36] > 0.2) return `${gaps.length} numbers, median gap ${gaps[36]}`;
+  const big = power(familiesInSequence([6, 2, 2]), 3).c - paper[3].c[2];
+  return big > 9 || `ε = 1/1000: only ${big.toFixed(2)} points above the paper`;
+});
+/* improved fallback II with m hypotheses (Bretz et al., 2009, section 3.3): the level goes back to H1, and ε goes on.
+   reversed: the same graph with its hypotheses listed from last to first. */
+function fallbackII(m, eps, reversed) {
+  const at = i => (reversed ? m - 1 - i : i), e = [[at(0), at(1), '1']];
+  for (let i = 1; i < m; i++) { e.push([at(i), at(0), i === m - 1 ? '1' : '1-ε']); if (i < m - 1) e.push([at(i), at(i + 1), 'ε']); }
+  const sym = x => /ε/.test(x);
+  return toG({ format: 'multiplicity-graph', alpha: 0.025, nodes: Array.from({ length: m }, (_, i) => ({ id: String(i), label: 'H' + (i + 1), weight: `1/${m}`, x: 0, y: 0 })), edges: e.map(([a, b, x]) => ({ from: String(a), to: String(b), weight: sym(x) ? '0' : x, expr: sym(x) ? x : undefined })), vars: { 'ε': eps } });
+}
+/* random graphs in which each row passes 1 - ε back and forth among a few hypotheses and ε to others, with leaves and rows
+   that lose ε */
+function epsGraphJSON(r, m, eps) {
+  const ri2 = (a, b) => a + Math.floor(r() * (b - a + 1)), w = Array.from({ length: m }, () => ri2(0, 3)); if (!w.some(Boolean)) w[0] = 1;
+  const sw = w.reduce((a, b) => a + b, 0), edges = [];
+  for (let i = 0; i < m; i++) {
+    const kind = r(); if (kind < 0.08) continue;
+    const o = [...Array(m).keys()].filter(j => j !== i).map(j => [r(), j]).sort((a, b) => a[0] - b[0]).map(x => x[1]);
+    const nb = ri2(1, Math.min(3, o.length)), big = o.slice(0, nb), small = o.slice(nb, nb + ri2(0, 3)), loss = kind < 0.16;
+    for (const j of big) edges.push(small.length || loss ? { from: String(i), to: String(j), weight: '0', expr: `(1-ε)/${big.length}` } : { from: String(i), to: String(j), weight: `1/${big.length}` });
+    if (!loss) for (const j of small) edges.push({ from: String(i), to: String(j), weight: '0', expr: `ε/${small.length}` });
+  }
+  return { format: 'multiplicity-graph', alpha: 0.025, nodes: w.map((x, i) => ({ id: String(i), label: 'H' + (i + 1), weight: `${x}/${sw}`, x: 0, y: 0 })), edges, vars: { 'ε': eps } };
+}
+/* an entangled graph of two such graphs */
+function epsEntangled(r, m, eps) {
+  const A = epsGraphJSON(r, m, eps), B = epsGraphJSON(r, m, eps);
+  return toG(Object.assign({}, A, { version: 2, ent: { c: ['1/3', '2/3'], active: 0, comps: [A, B].map(X => ({ nodes: X.nodes.map(n => ({ id: n.id, weight: n.weight })), edges: X.edges })) } }));
+}
+check('The quick arithmetic with a small ε (1.8.3 review): the closed-test weights in floating point are the exact ones to 1 part in 10^12, and the step-by-step test rejects what the exact fractions reject, on 900 random graphs that pass level back, 150 entangled graphs of two such graphs, and improved fallback II with 3 to 10 hypotheses in both orders, with ε at 1/1000, 1/1000000000 and 1e-30, on the entangled templates with ε, and on a file with the same arrow twice (the last one counts); the step-by-step test also on improved fallback II with 12 hypotheses at 1e-30 and up to 30 at 1/1000000000. Up to 1.8.2 a divisor below 1e-12 was read as 0 (improved fallback II with six hypotheses at ε = 1/1000 lost level), and the rounding could also give an intersection too much', () => {
+  const r = C.mulberry32(20261229), all = [];
+  for (let t = 0; t < 900; t++) all.push([`random graph ${t}`, toG(epsGraphJSON(r, 3 + (t % 4), ['1/1000', '1/1000000000', '1e-30'][t % 3]))]);
+  for (let t = 0; t < 150; t++) all.push([`random entangled graph ${t}`, epsEntangled(r, 3 + (t % 3), ['1/1000', '1/1000000000', '1e-30'][t % 3])]);
+  /* the same arrow twice: H1 passes 1/2 to H2, not 1 */
+  all.push(['the same arrow twice', toG({ format: 'multiplicity-graph', alpha: 0.025, nodes: [{ label: 'H1', weight: '1/2' }, { label: 'H2', weight: '1/2' }, { label: 'H3', weight: '0' }], edges: [['0', '1', '1/3'], ['0', '1', '1/2'], ['1', '0', '1/2'], ['1', '2', '1/2'], ['2', '0', '1']].map(([from, to, weight]) => ({ from, to, weight })) })]);
+  for (const e of ['1/1000', '1/1000000000', '1e-30']) {
+    for (let m = 3; m <= 10; m++) all.push([`improved fallback II for ${m}, ε = ${e}`, fallbackII(m, e)], [`improved fallback II for ${m} reversed, ε = ${e}`, fallbackII(m, e, true)]);
+    for (const k of Object.keys(C.ENTANGLED_TEMPLATES)) { const G = toG(C.entangledTemplateJSON(k)), H = e === '1/1000' ? G : C.smallEpsGraph(G, e); if (H && Object.keys(H.vars).includes('ε')) all.push([`entangled ${k}, ε = ${e}`, H]); }
+  }
+  /* more hypotheses: the step-by-step test only */
+  const long = [[12, '1e-30'], [13, '1/1000'], [15, '1/1000000000'], [20, '1/1000000000'], [30, '1/1000000000']].flatMap(([m, e]) => [false, true].map(v => [`improved fallback II for ${m}${v ? ' reversed' : ''}, ε = ${e}`, fallbackII(m, e, v)]));
+  let sets = 0, six = null;
+  for (const [name, G] of all.concat(long)) {
+    const m = G.nodes.length, ids = G.nodes.map(n => n.id), fg = C.floatGraph(G), more = m > 10, full = more ? 0 : (1 << m) - 1, W = more ? null : C.closureWeights(fg), st = new Map([[full, C.stateFromGraph(G)]]);
+    const masks = more ? [] : Array.from({ length: full - 1 }, (_, i) => i + 1).sort((a, b) => C.popcount(b) - C.popcount(a));
+    for (const mask of masks) {
+      let k = 0; while (mask & (1 << k)) k++;
+      const s = C.rejectNode(st.get(mask | (1 << k)), ids[k]); st.set(mask, s);
+      for (let i = 0; i < m; i++) if (mask & (1 << i)) { const want = Q.toNum(s.w.get(ids[i]) || Q.ZERO), got = W[mask * m + i]; if (Math.abs(got - want) > 1e-12 * Math.max(want, 1e-300)) return `${name}, intersection ${mask}, H${i + 1}: ${got}, exact ${want}`; }
+    }
+    if (name === 'improved fallback II for 6, ε = 1/1000') six = W[(1 << 5) * 6 + 5];
+    for (let t = 0; t < 12; t++, sets++) {
+      /* for a long chain most p-values are small, so that the level has a way to go */
+      const few = more || t % 3 === 0, p = Float64Array.from({ length: m }, () => { const u = r(); return u < (few ? 0.1 : 0.5) ? r() * 0.03 : u < (few ? 0.98 : 0.7) ? r() * 1e-5 : u < 0.8 ? r() * 1e-11 : r() * 0.1; }), out = new Uint8Array(m);
+      C.runShortcut(fg, p, 0.025, out);
+      const want = C.runProcedure(C.stateFromGraph(G), id => p[ids.indexOf(id)], 0.025).order.map(id => ids.indexOf(id)).sort((a, b) => a - b).join(), got = [...out].map((x, i) => (x ? i : '')).filter(x => x !== '').join();
+      if (want !== got) return `${name}: rejects ${got}, exact ${want}, p = ${[...p].join(', ')}`;
+    }
+  }
+  if (sets < 10000) return `only ${sets} sets of p-values`;
+  return near(six, 1, 1e-12) || `improved fallback II for 6: the weight of H6 alone is ${six}, not 1`;
+});
+check('The quick arithmetic without ε (1.8.3 review): on every template at its own values, Holm for up to 20 and 300 random graphs, the step-by-step test in floating point makes the same decisions as 1.8.2\'s (a copy of its update is in the check) on 300,000 sets of p-values, and the closed-test weights agree to 1e-12', () => {
+  /* 1.8.2's shortcutFloat() and updateFloat(), with the divisor as 1 - g_lj g_jl and 0 below 1e-12 */
+  const old = (m, w0, g0, p, alpha, out) => {
+    const w = w0.slice(); let g = g0.slice(); const act = new Uint8Array(m).fill(1); out.fill(0);
+    for (;;) {
+      let j = -1; for (let i = 0; i < m; i++) if (act[i] && w[i] > 0 && p[i] <= w[i] * alpha * (1 + 1e-12)) { j = i; break; }
+      if (j < 0) return;
+      act[j] = 0; out[j] = 1; const wj = w[j], gn = new Float64Array(m * m);
+      for (let l = 0; l < m; l++) if (act[l]) w[l] += wj * g[j * m + l];
+      for (let l = 0; l < m; l++) { if (!act[l]) continue; const glj = g[l * m + j], den = 1 - glj * g[j * m + l]; for (let k = 0; k < m; k++) if (act[k] && k !== l) gn[l * m + k] = den > 1e-12 ? (g[l * m + k] + glj * g[j * m + k]) / den : 0; }
+      g = gn; w[j] = 0;
+    }
+  };
+  const oldW = fg => {
+    const m = fg.m, full = (1 << m) - 1, st = new Map([[full, [fg.w, fg.g]]]);
+    for (const mask of Array.from({ length: full - 1 }, (_, i) => i + 1).sort((a, b) => C.popcount(b) - C.popcount(a))) {
+      let j = 0; while (mask & (1 << j)) j++;
+      const [w, g] = st.get(mask | (1 << j)), w2 = w.slice(), g2 = new Float64Array(m * m);
+      for (let l = 0; l < m; l++) if (l !== j) { w2[l] = w[l] + w[j] * g[j * m + l]; const glj = g[l * m + j], den = 1 - glj * g[j * m + l]; for (let k = 0; k < m; k++) if (k !== l && k !== j) g2[l * m + k] = den > 1e-12 ? (g[l * m + k] + glj * g[j * m + k]) / den : 0; }
+      w2[j] = 0; st.set(mask, [w2, g2]);
+    }
+    return st;
+  };
+  const r = C.mulberry32(182183), graphs = Object.keys(C.TEMPLATES).map(k => [k, toG(C.templateJSON(k))]).concat([3, 6, 12, 20].map(m => [`Holm for ${m}`, toG(C.generatedTemplate('holm', m))]));
+  for (let t = 0; t < 300; t++) graphs.push([`random graph ${t}`, toG(randomGraphJSON(2 + Math.floor(r() * 7), { allowLeaf: true, underWeight: r() < 0.3, underRow: r() < 0.3 }))]);
+  const n = Math.ceil(300000 / graphs.length);
+  for (const [name, G] of graphs) {
+    const m = G.nodes.length, fg = C.floatGraph(G), a = new Uint8Array(m), b = new Uint8Array(m), p = new Float64Array(m);
+    for (let t = 0; t < n; t++) {
+      for (let i = 0; i < m; i++) { const u = r(); p[i] = u < 0.5 ? r() * 0.03 : u < 0.8 ? r() * 0.002 : r(); }
+      C.runShortcut(fg, p, 0.025, a); old(m, fg.w, fg.g, p, 0.025, b);
+      if (a.some((x, i) => x !== b[i])) return `${name}: ${[...a].join('')}, 1.8.2 ${[...b].join('')}, p = ${[...p].join(', ')}`;
+    }
+    if (m > 8) continue;
+    const W = C.closureWeights(fg), V = oldW(fg);
+    for (const [mask, [w]] of V) for (let i = 0; i < m; i++) if (!near(W[mask * m + i], w[i], 1e-12)) return `${name}, intersection ${mask}: ${W[mask * m + i]}, 1.8.2 ${w[i]}`;
+  }
+  return true;
+});
+check('The size of ε (1.8.3): smallEpsGraph() gives a copy in which only ε has changed (every weight, transition and component weight worked out again by hand with ε = 1/1000000000 and 1e-30), on every template, entangled template and families in sequence that has ε; the graph itself does not change; no copy for a graph with no ε, or with ε at 0, at the smaller value or less, or above 1/100, nor when the copy would not be a valid graph (1-ε on one arrow and the number 0.001 on another); ε1 and eps_2 count, γ does not; epsOnArrowsOnly() is false with ε in an initial weight or a component weight', () => {
+  const all = [], js = G => JSON.stringify(C.serializeGraph(G));
+  for (const k of Object.keys(C.TEMPLATES)) all.push([k, toG(C.templateJSON(k))]);
+  for (const k of Object.keys(C.ENTANGLED_TEMPLATES)) all.push(['entangled ' + k, toG(C.entangledTemplateJSON(k))]);
+  all.push(['at least 3 of 4', toG(C.entangledKOfM(4, 3, 0.025))], ['families 3, 3, 2, 2', familiesInSequence([3, 3, 2, 2])]);
+  let withEps = 0;
+  for (const [k, G] of all) for (const to of ['1/1000000000', '1e-30']) {
+    const S = Q.parse(to), before = js(G), H = to === '1e-30' ? C.smallEpsGraph(G, to) : C.smallEpsGraph(G);
+    if (js(G) !== before) return `${k}: the graph changed`;
+    if (!Object.keys(G.vars).includes('ε')) { if (H) return `${k}: a copy without ε`; continue; }
+    if (!H) return `${k}: no copy`;
+    withEps++;
+    const vars = Object.assign({}, G.vars, { 'ε': S }), want = (q, x) => (x ? C.evalExpr(x, vars) : q);
+    if (!Q.eq(H.vars['ε'], S) || Object.keys(G.vars).some(v => v !== 'ε' && !Q.eq(G.vars[v], H.vars[v]))) return `${k}: variables`;
+    const same = (A, B) => A.nodes.length === B.nodes.length && A.nodes.every((n, i) => B.nodes[i].id === n.id && B.nodes[i].label === n.label && Q.eq(B.nodes[i].w, want(n.w, n.wexpr)))
+      && A.edges.length === B.edges.length && A.edges.every(e => { const f = B.edges.find(x => x.from === e.from && x.to === e.to); return f && Q.eq(f.g, want(e.g, e.expr)); });
+    if (C.isEntangled(G)) { if (G.ent.comps.some((_, h) => !same(C.entViewGraph(G, h), C.entViewGraph(H, h)) || !Q.eq(H.ent.c[h], want(G.ent.c[h], (G.ent.cexpr || [])[h])))) return `${k}: a component`; }
+    else if (!same(G, H)) return `${k}: weights`;
+  }
+  if (withEps < 14) return `only ${withEps} copies`;
+  for (const [v, nine, thirty] of [['0', 0, 0], ['1e-31', 0, 0], ['1e-30', 0, 0], ['1/10000000000', 0, 1], ['1/1000000000', 0, 1], ['1/100000000', 1, 1], ['1/1000', 1, 1], ['1/100', 1, 1], ['1/99', 0, 0], ['1/2', 0, 0]]) {
+    const G = familiesInSequence([2, 2], v); if (!!C.smallEpsGraph(G) !== !!nine || !!C.smallEpsGraph(G, '1e-30') !== !!thirty) return `ε = ${v}`;
+  }
+  const two = (g, name, v, w) => toG({ format: 'multiplicity-graph', alpha: 0.025, nodes: [{ label: 'A', weight: '0', wexpr: w }, { label: 'B', weight: '1/2' }, { label: 'C', weight: '0' }], edges: g, vars: { [name]: v } });
+  const arrow = (a, b, x) => (/[^\d./]/.test(x) ? { from: a, to: b, weight: '0', expr: x } : { from: a, to: b, weight: x });
+  if (!C.smallEpsGraph(two([arrow('0', '1', 'ε1')], 'ε1', '1/1000')) || !C.smallEpsGraph(two([arrow('0', '1', 'eps_2')], 'eps_2', '1/1000')) || C.smallEpsGraph(two([arrow('0', '1', 'γ')], 'γ', '1/1000'))) return 'names';
+  if (C.smallEpsGraph(two([arrow('0', '1', '1-ε'), arrow('0', '2', '0.001')], 'ε', '1/1000')) || !C.smallEpsGraph(two([arrow('0', '1', '1-ε'), arrow('0', '2', 'ε')], 'ε', '1/1000'))) return 'a copy whose row adds up to more than 1';
+  const ent = toG(C.entangledTemplateJSON('maurerFig2')), entC = toG(C.entangledTemplateJSON('maurerFig2')); entC.ent.cexpr = ['1-ε', 'ε']; C.evaluateGraph(entC);
+  return (C.epsOnArrowsOnly(familiesInSequence([2, 2])) && C.epsOnArrowsOnly(ent) && !C.epsOnArrowsOnly(entC) && !C.epsOnArrowsOnly(two([arrow('0', '1', '1')], 'ε', '1/1000', 'ε'))) || 'epsOnArrowsOnly()';
+});
+check('The size of ε (1.8.3): epsDecides() names exactly the hypotheses whose adjusted p-value is at most α with one ε and not with the other (ε at 1e-30), and gives 1/1000000000 when that is small enough for these p-values and 1e-30 when it is not (a p-value below about 1e-11), on 4,000 random sets of p-values for families in sequence and the templates with ε', () => {
+  const graphs = [[2, 2], [3, 3], [2, 3, 1], [6, 2, 2], [3, 3, 2, 2]].map(z => familiesInSequence(z)).concat(['improvedParallel', 'xiBrockmannFig1', 'improvedFallbackII'].map(k => toG(C.templateJSON(k))), [toG(C.entangledTemplateJSON('maurerFig2')), toG(C.entangledKOfM(4, 3, 0.025))]);
+  const r = C.mulberry32(20261228), seen = { lost: 0, gained: 0, nine: 0, thirty: 0 };
+  for (let t = 0; t < 4000; t++) {
+    const G = graphs[t % graphs.length], m = G.nodes.length;
+    /* p-values on the scales that matter: about α times each ε, and just under α and its shares */
+    const p = Array.from({ length: m }, () => { const u = r(); return u < 0.4 ? r() * 0.004 : u < 0.52 ? r() * 0.00004 : u < 0.6 ? r() * 1e-10 : u < 0.75 ? 0.025 * (1 - r() * 0.003) / [1, 2, 3][Math.floor(r() * 3)] : r() * 0.3; }), pOf = id => p[G.nodes.findIndex(n => n.id === id)];
+    const rej = X => { const a = C.adjustedPValues(C.stateFromGraph(X), pOf); return G.nodes.filter(n => a.get(n.id) <= G.alpha * (1 + 1e-12)).map(n => n.label); };
+    const now = rej(G), nine = rej(C.smallEpsGraph(G)), least = rej(C.smallEpsGraph(G, '1e-30')), d = C.epsDecides(G, pOf, C.runProcedure(C.stateFromGraph(G), pOf, G.alpha).order);
+    const L = now.filter(x => !least.includes(x)).join(), W = least.filter(x => !now.includes(x)).join();
+    if (!L && !W) { if (d) return `set ${t}: ${JSON.stringify(d)}, but nothing changes`; continue; }
+    const to = nine.join() === least.join() ? '1/1000000000' : '1e-30';
+    if (!d || d.lost.join() !== L || d.gained.join() !== W || d.to !== to) return `set ${t}: ${JSON.stringify(d)}, not lost ${L}, gained ${W}, ${to}`;
+    if (L) seen.lost++; if (W) seen.gained++; seen[to === '1e-30' ? 'thirty' : 'nine']++;
+  }
+  return seen.lost > 50 && seen.gained > 20 && seen.nine > 50 && seen.thirty > 20 ? true : `too few: ${JSON.stringify(seen)}`;
+});
+check(`The size of ε (1.8.3): the R code of every template and entangled template at the default ε has no new line. With a transition weight below 1e-6 that R rounds correctly, the graphicalMCP code (not gMCP's) says that graphicalMCP's warning is expected; where R's rounding changes the graph's weights, both say so (improved fallback II for four at ε = 1/1000000000, for six at 1/1000 and for ten at 1/100, families in sequence at 1e-30)${gmcpInstalled ? '. In R: families of 3, 3, 2 and 2 at ε = 1/1000000000 give that warning and the app\'s adjusted p-values to 1e-7, with ε = 1/1000 no warning, and improved fallback II for four at 1/1000000000 does give a wrong adjusted p-value' : ' (the R part is skipped: no Rscript or graphicalMCP)'}`, () => {
+  const FINE = '# graphicalMCP warns about transition weights below 1e-6. That is expected here.\n', CARE = "# Take care: with transition weights this small, R's rounding changes the weights of this graph, so R's results\n# can be wrong. Use a larger ε in R.\n";
+  const has = (G, fine, care, name) => {
+    const a = C.exportGraphicalMCP(G), b = C.exportGMCP(G), n = (s, x) => s.split(x).length - 1;
+    if (n(a, FINE) !== fine || n(b, FINE) !== 0 || n(a, CARE) !== care || n(b, CARE) !== care) return `${name}: ${n(a, FINE)}, ${n(b, FINE)} notes and ${n(a, CARE)}, ${n(b, CARE)} cautions, not ${fine} and ${care}`;
+    if ((fine || care) && a.indexOf(fine ? FINE : CARE) > a.indexOf('graph_create(')) return `${name}: the line comes after the graph`;
+    return '';
+  };
+  for (const [k, G] of [...Object.keys(C.TEMPLATES).map(k => [k, toG(C.templateJSON(k))]), ...Object.keys(C.ENTANGLED_TEMPLATES).map(k => ['entangled ' + k, toG(C.entangledTemplateJSON(k))])]) { const e = has(G, 0, 0, k); if (e) return e; }
+  const pair = g => toG({ format: 'multiplicity-graph', alpha: 0.025, nodes: [{ label: 'A', weight: '1' }, { label: 'B', weight: '0' }, { label: 'C', weight: '0' }], edges: [{ from: '0', to: '1', weight: g }, { from: '0', to: '2', weight: '0' }, { from: '1', to: '2', weight: '1/2' }] });
+  for (const [G, fine, care, name] of [[familiesInSequence([3, 3, 2, 2]), 0, 0, 'families, 1/1000'], [familiesInSequence([3, 3, 2, 2], '1/1000000000'), 1, 0, 'families, 1/1000000000'], [familiesInSequence([3, 3, 2, 2], '1e-30'), 0, 1, 'families, 1e-30'],
+    [C.smallEpsGraph(toG(C.entangledTemplateJSON('maurerFig2'))), 1, 0, 'entangled Fig. 2, 1/1000000000'], [fallbackII(4, '1/1000'), 0, 0, 'improved fallback II for 4, 1/1000'], [fallbackII(4, '1/1000000000'), 0, 1, 'improved fallback II for 4, 1/1000000000'], [fallbackII(6, '1/1000'), 0, 1, 'improved fallback II for 6, 1/1000'], [fallbackII(10, '1/100'), 0, 1, 'improved fallback II for 10, 1/100'], [fallbackII(4, '1/100'), 0, 0, 'improved fallback II for 4, 1/100'],
+    [pair('1e-6'), 0, 0, 'a weight of 1e-6'], [pair('0.99e-6'), 1, 0, 'a weight just below 1e-6'], [familiesInSequence([3, 3], '0'), 0, 0, 'ε = 0']]) { const e = has(G, fine, care, name); if (e) return e; }
+  if (!gmcpInstalled) return true;
+  const path = require('path'), dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mgs-eps-'));
+  const cases = [[familiesInSequence([3, 3, 2, 2], '1/1000000000'), [0.001, 0.002, 0.003, 0.02, 0.004, 0.005, 0.000002, 0.03, 0.04, 0.05]], [familiesInSequence([3, 3, 2, 2]), [0.001, 0.002, 0.003, 0.02, 0.004, 0.005, 0.000002, 0.03, 0.04, 0.05]], [fallbackII(4, '1/1000000000'), [0.001, 0.002, 0.003, 0.02]]];
+  cases.forEach(([G, p], k) => { G.nodes.forEach((n, i) => { n.p = String(p[i]); }); fs.writeFileSync(path.join(dir, `case${k}.R`), C.exportGraphicalMCP(G)); });
+  const d = dir.replace(/\\/g, '/'), runner = path.join(dir, 'run.R');
+  fs.writeFileSync(runner, `suppressMessages(library(graphicalMCP))\nfor (k in 0:2) {\n  w <- character(0)\n  v <- withCallingHandlers(source(file.path("${d}", paste0("case", k, ".R")), local = new.env())$value, warning = function(e) { w <<- c(w, conditionMessage(e)); invokeRestart("muffleWarning") })\n  cat("CASE", k, any(grepl("very small", w)), sprintf("%.15f", v$outputs$adjusted_p), "\\n")\n}\n`);
+  let out;
+  try { out = cp.execSync(`Rscript "${runner}"`, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 600000 }); }
+  catch (e) { return 'R failed: ' + (e.stderr || e.stdout || String(e)).slice(-400); }
+  const res = out.split('\n').filter(l => l.startsWith('CASE ')).map(l => l.trim().split(/\s+/));
+  if (res.length !== 3) return out.slice(-300);
+  const worst = cases.map(([G, p], k) => { const a = C.adjustedPValues(C.stateFromGraph(G), id => p[G.nodes.findIndex(n => n.id === id)]); return Math.max(...G.nodes.map((n, i) => Math.abs(Math.min(1, +res[k][3 + i]) - Math.min(1, a.get(n.id))))); });
+  if (res.map(x => x[2]).join() !== 'TRUE,FALSE,TRUE') return `warnings ${res.map(x => x[2]).join()}`;
+  if (worst[0] > 1e-7 || worst[1] > 1e-7) return `families: R differs by ${worst[0]} and ${worst[1]}`;
+  return worst[2] > 0.01 || `improved fallback II for four: R differs by only ${worst[2]}, so the caution is not needed`;
+});
+check('The size of ε (1.8.3 review): the SAP text gives the value of ε, says "as in the gMCP package" (and lists gMCP) only at 1/1000, and says that decisions can differ when a p-value is very close to a critical value or smaller than the small level passed along; it no longer says "only when", for the step-by-step test and for a closed test. With ε only in an initial weight, or at 1/2, ε is named as a parameter like any other', () => {
+  const text = (eps, type) => { const G = familiesInSequence([3, 3], eps); G.test = Object.assign(C.defaultTest(), { type }); return C.sapText(G); };
+  for (const [eps, shown, type] of [['1/1000', '0.001', 'bonferroni'], ['1/1000', '0.001', 'simes'], ['1/1000000000', '1e-9', 'bonferroni'], ['1e-30', '1e-30', 'simes']]) {
+    const s = text(eps, type), t = s.paragraphs.join('\n'), g = eps === '1/1000', what = type === 'simes' ? 'weight' : 'level';
+    if (!t.includes(`For computation ε = ${shown}${g ? ', as in the gMCP package' : ''}. A small share of ${what} then always passes along these edges, so decisions can differ from those of the infinitesimal procedure when a p-value is very close to a critical value, or smaller than the small level passed along these edges.`)) return `ε = ${eps}, ${type}: ${(t.match(/For computation[^\n]{0,400}/) || ['no sentence'])[0]}`;
+    if (/only when a p-value/.test(t)) return `ε = ${eps}: "only when"`;
+    if (s.refs.some(x => /gMCP: Graph Based/.test(x)) !== g) return `ε = ${eps}: gMCP ${g ? 'missing from' : 'in'} the references`;
+  }
+  const inWeight = toG({ format: 'multiplicity-graph', alpha: 0.025, nodes: [{ label: 'H1', weight: '0', wexpr: '1-ε' }, { label: 'H2', weight: '0', wexpr: 'ε' }], edges: [{ from: '0', to: '1', weight: '1' }, { from: '1', to: '0', weight: '1' }] });
+  for (const [G, want] of [[inWeight, 'The graph uses the parameter ε = 0.001;'], [familiesInSequence([3, 3], '1/2'), 'The graph uses the parameter ε = 1/2;']]) {
+    const t = C.sapText(G).paragraphs.join('\n'); if (!t.includes(want) || /Edges labelled ε|as in the gMCP package/.test(t)) return `"${want}" missing, or the sentence on ε arrows is there`;
+  }
+  return true;
+});
+
 /* ---------- report ---------- */
 Promise.all(results.map(r => r)).then(async () => {
   // resolve promise-returning checks
