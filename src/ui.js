@@ -1002,7 +1002,7 @@ function varsSection() {
   if (!names.length && plain) return '';
   const dis = mode === 'test' ? 'disabled' : '';
   const rows = names.map(v => `<tr><th scope="row">${esc(v)}</th><td><input id="var-${esc(v)}" data-var="${esc(v)}" value="${esc(editVal(G.vars[v]))}" ${dis} aria-label="Value of ${esc(v)}"></td><td class="small muted">${esc([...G.nodes.filter(n => n.wexpr && exprVars(n.wexpr).includes(v)).map(n => n.label), ...G.edges.filter(e => e.expr && exprVars(e.expr).includes(v)).map(e => `${nodeById(e.from).label}→${nodeById(e.to).label}`)].join(', '))}</td></tr>`).join('');
-  return det('det-vars', 'Variables', `<p class="small muted">Type a letter in any weight, such as <code>ε</code>, <code>1-ε</code> or <code>(1-γ)/2</code> (eps, gamma, delta, nu, tau and omega are recognised), and it becomes a variable listed here. Tests use the values below. ε is evaluated numerically as 1/1000, as gMCP does by default (substituteEps). Bretz et al. (2009) treat ε symbolically, so here a share α/1000 is carried along an ε edge instead of nothing. Exports evaluate the variables too.</p>
+  return det('det-vars', 'Variables', `<p class="small muted">Type a letter in any weight, such as <code>ε</code>, <code>1-ε</code> or <code>(1-γ)/2</code> (eps, gamma, delta, nu, tau and omega are recognised), and it becomes a variable listed here. Tests use the values below. ε is evaluated numerically, as 1/1000 unless you change it, as gMCP does by default (substituteEps). Bretz et al. (2009) treat ε symbolically, so here a small share, α/1000 by default, is carried along an ε edge instead of nothing. For families tested in sequence, type a smaller ε, such as 1/1000000000. Exports evaluate the variables too.</p>
     ${names.length ? `<table class="t"><thead><tr><th scope="col">Variable</th><th scope="col">Value</th><th scope="col">Used in</th></tr></thead><tbody>${rows}</tbody></table>
     <div class="row-actions"><button class="btn small" data-action="vars-fix" ${dis}>Replace variables with their values</button></div>` : '<p class="small muted">No variables yet.</p>'}`, names.length ? names.map(v => `${v} = ${fmt(G.vars[v])}`).join(', ') : '');
 }
@@ -1675,6 +1675,49 @@ function twoSidedBonfWarning(pl) {
     : 'Two-sided p-values: the step-through cannot see the direction of an effect, so it passes on the level of any small p-value, whichever way the effect goes. For claims of benefit, enter 1 for a hypothesis whose estimate does not favour treatment, or set the p-values to one-sided in the toolbar and halve &alpha;.';
   return `<p class="warn-line" data-warn="two-sided"><span class="ic" aria-hidden="true">!</span><span><b>Warning:</b> ${t}</span></p>`;
 }
+/* The size of ε (1.8.3): when the Bonferroni test has finished and a rejection depends on ε being 1/1000, a line names the
+   hypothesis (epsDecides in core.js). Statistician view only. The last answer is kept, since the panel is drawn often. */
+let epsSeen = { sig: '', html: '' };
+/* the graph with its symbols, which testSig() and powerSig() leave out: "Replace variables with their values" keeps every
+   number, and then there is no ε to speak of */
+function epsSig() {
+  const o = serializeGraph(G), one = x => [x.nodes.map(n => n.wexpr), x.edges.map(e => [e.from, e.to, e.expr])];
+  return JSON.stringify([o.vars, one(o), o.ent && [o.ent.cexpr, o.ent.comps.map(one)]]);
+}
+/* the boxes under Variables are off in Test mode, so the line sends the user to Design first */
+const epsSet = to => `${mode === 'test' ? 'switch to Design mode and ' : ''}set ${joinWords(epsNames(G, to).map(esc))} to ${to} under Variables in the Graph tab`;
+function epsTestLine() {
+  const sig = testSig() + '|' + T.order.slice().sort().join(',') + '|' + JSON.stringify(G.nodes.map(n => n.label)) + epsSig();
+  if (epsSeen.sig === sig) return epsSeen.html;
+  const r = epsDecides(G, pOf, T.order);
+  let html = '';
+  if (r) {
+    const L = r.lost.map(esc), W = r.gained.map(esc), many = a => a.length > 1, is = a => (many(a) ? 'are' : 'is'), itIs = a => (many(a) ? 'they are' : 'it is'), out = [];
+    /* with ε in an initial weight or a component weight, nothing is passed on early, so the plain sentence is used */
+    const early = L.length && epsOnArrowsOnly(G);
+    if (early) out.push(`${joinWords(L)} ${is(L)} rejected only through the small share that ε passes on early. With a smaller ε ${itIs(L)} not rejected.`);
+    else if (L.length) out.push(`${joinWords(L)} ${is(L)} rejected, but with a smaller ε ${itIs(L)} not.`);
+    if (W.length) out.push(`${joinWords(W)} ${is(W)} not rejected, but with a smaller ε ${itIs(W)}.`);
+    out.push(early ? `If ${many(L) ? 'they' : L[0]} should wait for the hypotheses before ${many(L) ? 'them' : 'it'}, ${epsSet(r.to)}.` : `To treat ε as close to 0, ${epsSet(r.to)}.`);
+    html = `<p class="warn-line" data-warn="eps"><span class="ic" aria-hidden="true">!</span><span><b>Warning:</b> ${out.join(' ')}</span></p>`;
+  }
+  epsSeen = { sig, html };
+  return html;
+}
+/* The same for the Power tab (1.8.3). runSim() tests the first EPS_TRIALS simulated trials again with each of the two
+   smaller values of ε. The line gives the largest change among the hypotheses and the success rule, from 0.5 points up,
+   with the larger of the two values when its powers are within 0.5 points of the other's. */
+function epsPowerLine(R) {
+  const e = R.eps;
+  if (!e || !e.n || e.sig !== epsSig()) return '';
+  const n = R.tally.n, least = e.at[e.at.length - 1], close = a => a.d.every((x, i) => Math.abs(x - least.d[i]) < 0.005 * e.n) && Math.abs(a.s - least.s) < 0.005 * e.n;
+  const use = e.at.find(close), all = R.labels.map((l, i) => ({ l, now: R.tally.rej[i] / n, d: use.d[i] / e.n }));
+  if (e.success) all.push({ l: `Success (${R.successText})`, now: R.tally.custom / n, d: use.s / e.n });
+  const w = all.reduce((a, b) => (Math.abs(b.d) > Math.abs(a.d) ? b : a));
+  if (Math.abs(w.d) < 0.005) return '';
+  const pc = x => (100 * Math.min(1, Math.max(0, x))).toFixed(1) + '%';
+  return `<p class="warn-line" data-warn="eps-power"><span class="ic" aria-hidden="true">!</span><span><b>Warning:</b> The size of ε changes these powers. ${esc(w.l)} has ${pc(w.now)} now and about ${pc(w.now - w.d)} with a smaller ε. If ε stands for almost nothing, as for families tested in sequence, ${epsSet(use.to)}.</span></p>`;
+}
 function testTypeSection() {
   const t = G.test, type = t.type;
   const groups = [...new Set(G.nodes.map(n => n.group).filter(Boolean))];
@@ -2023,6 +2066,8 @@ function renderTestPanel() {
           : `<div class="result-card" role="status"><b>Result at &alpha; = ${fmtNum(G.alpha)}</b>
           <span class="r-ok">✓ Rejected: ${rej.length ? rej.map(n => esc(n.label)).join(', ') : 'none'}</span>
           <span class="r-no">✕ Not rejected: ${not.length ? not.map(n => esc(n.label)).join(', ') : 'none'}</span></div>`;
+        /* 1.8.3: a rejection that depends on the size of ε */
+        if (!plain && isBonf() && !T.closed) h += epsTestLine();
       }
       if (!plain) h += testTypeSection();
       if (T.closed) h += closedSection(true);
@@ -2174,6 +2219,7 @@ function renderPowerPanel() {
       h += `<h3>Results (${n.toLocaleString('en-GB')} simulated trials)</h3>
         <table class="t"><thead><tr><th scope="col">Hyp.</th><th scope="col" class="num">Power</th><th scope="col" class="num">&plusmn; 1 SE</th><th scope="col" class="num">Alone</th></tr></thead><tbody>${R.labels.map((l, i) => `<tr><th scope="row">${esc(l)}</th><td class="num"><b>${pct(t.rej[i])}</b></td><td class="num muted">${se(t.rej[i])}</td><td class="num muted">${R.pw[i]}%</td></tr>`).join('')}</tbody></table>
         <dl class="facts"><dt>At least one rejected</dt><dd><b>${pct(t.any)}</b></dd><dt>All rejected</dt><dd>${pct(t.all)}</dd><dt>Expected number rejected</dt><dd>${(t.total / n).toFixed(2)}</dd>${R.successText ? `<dt>Success (${esc(R.successText)})</dt><dd><b>${pct(t.custom)}</b></dd>` : ''}${R.gainText ? `<dt>Expected gain</dt><dd><b>${gainMeanText(t.gain, t.gain2, n)}</b> <span class="small muted">gain function from the Optimise tab</span></dd>` : ''}</dl>
+        ${R.sig === powerSig() ? epsPowerLine(R) : ''}
         <p class="small muted">Test: ${esc(R.testNote || 'Bonferroni')}. Correlation: ${esc(R.corrText)}. Seed 2009, so the same settings give the same numbers.</p>
         <div class="row-actions"><button class="btn small" data-action="sim-keep">Keep for comparison</button></div>`;
     }
@@ -2250,6 +2296,26 @@ function runSim() {
       testNote = TEST_TYPES[testType()] + ' closed test';
     } catch (err) { SIM.error = err.message; renderPowerPanel(); return; }
   } else testNote = 'Bonferroni' + (G.test.upscale ? ' (upscale is ignored in the step-by-step Bonferroni test)' : '');
+  /* 1.8.3: with ε in the graph, the first EPS_TRIALS trials are tested again with ε at each of the two smaller values. The
+     first test of each trial is the one runShortcut() did before, so the powers themselves do not change. With more than 12
+     hypotheses only the larger of the two: at 1e-30, products of many ε can fall below the smallest number there is. */
+  let eps = null;
+  const small = isBonf() ? EPS_SMALLER.slice(0, m <= 12 ? 2 : 1).map(to => [to, smallEpsGraph(G, to)]).filter(x => x[1]) : [];
+  if (small.length) {
+    const o2 = new Uint8Array(m), rule = sIdx.length ? SIM.success.rule : '';
+    const won = o => (rule === 'all' ? sIdx.every(i => o[i]) : sIdx.some(i => o[i])) ? 1 : 0;
+    eps = { n: 0, success: !!rule, sig: epsSig(), at: small.map(([to, H]) => ({ to, fg: floatGraph(H), d: Array(m).fill(0), s: 0 })) };
+    tester = (p, out) => {
+      runShortcut(fg, p, G.alpha, out);
+      if (eps.n >= EPS_TRIALS) return;
+      eps.n++;
+      for (const a of eps.at) {
+        runShortcut(a.fg, p, G.alpha, o2);
+        for (let i = 0; i < m; i++) a.d[i] += out[i] - o2[i];
+        if (rule) a.s += won(out) - won(o2);
+      }
+    };
+  }
   const total = SIM.n, sig = powerSig();
   const corrText = (SIM.useMatrix ? 'set pair by pair' : `${Number(SIM.rho)} for every pair`) + corrCapText(capped);
   const successText = success ? `${success.rule} of ${sIdx.map(i => G.nodes[i].label).join(', ')}` : '';
@@ -2262,7 +2328,7 @@ function runSim() {
     SIM.running.done = tally.n;
     const pr = $('simProgress'); if (pr) pr.textContent = `${Math.round(100 * tally.n / total)}% done`;
     if (tally.n < total) setTimeout(step, 0);
-    else { SIM.running = null; SIM.result = { tally, sig, labels, pw: pwTxt, corrText, successText, testNote, gainText }; renderPowerPanel(); }
+    else { SIM.running = null; SIM.result = { tally, sig, labels, pw: pwTxt, corrText, successText, testNote, gainText, eps }; renderPowerPanel(); }
   };
   setTimeout(step, 0);
 }
@@ -2477,7 +2543,7 @@ alpha <- ${a}
   const x = graphicalMCPTest(G);
   if (x.bad) return `${base}\n\n# The known correlations in the Test tab do not form complete blocks, so no power call can be written.\n# Fix the correlation matrix in the Test tab.\n`;
   const test = x.type === 'bonferroni' ? '' : `${x.groups ? `    test_groups = ${x.groups},\n` : ''}    test_types = ${x.types},\n${x.corr ? `    test_corr = ${x.corr},\n` : ''}`;
-  let out = `${base}\n${x.pre || '\n'}${head}# graph_calculate_power() takes each hypothesis's power alone at the full alpha. pmin() keeps it below 1:\n# at exactly 1, graphicalMCP 0.3.0 simulates p = 0 and its Bonferroni test does not finish.\npower_at <- function(n) {\n  set.seed(2009)\n  graph_calculate_power(\n    graph,\n    alpha = alpha,\n    power_marginal = pmin(pnorm(d * sqrt(n * f) - qnorm(1 - alpha)), 1 - 1e-12),\n${test}    sim_corr = ${corr.replace(/\n/g, '\n    ')},\n    sim_n = 1e5${sFn ? `,\n    sim_success = ${sFn}` : ''}\n  )\n}\n${calls}${x.post}`;
+  let out = `${base}\n${x.pre || '\n'}${head}# graph_calculate_power() takes each hypothesis's power alone at the full alpha. pmin() keeps it below 1:\n# before 0.3.1, graphicalMCP does not finish its Bonferroni test at exactly 1.\npower_at <- function(n) {\n  set.seed(2009)\n  graph_calculate_power(\n    graph,\n    alpha = alpha,\n    power_marginal = pmin(pnorm(d * sqrt(n * f) - qnorm(1 - alpha)), 1 - 1e-12),\n${test}    sim_corr = ${corr.replace(/\n/g, '\n    ')},\n    sim_n = 1e5${sFn ? `,\n    sim_success = ${sFn}` : ''}\n  )\n}\n${calls}${x.post}`;
   if (x.type === 'bonferroni') {
     const g = exportGMCP(G).split('\ngraph\n')[0].split('\n').filter(l => !/^# Written by/.test(l)).join('\n').trim();
     out += `\n# gMCP's own search, sampSize() (gMCP 0.8-17; it needs Java). Its mean is effSize * sqrt(n) * esf,\n# so esf = sqrt(f). It uses its own random numbers and stops once power is within 0.001 of the target,\n# so its n can differ from the Sketchpad's by a few patients. Its help page marks its own example as\n# not yet working, so treat it as a rough check. This replaces graph above with gMCP's graph.\n${g}\nset.seed(2009)\nsampSize(graph, esf = sqrt(f), effSize = d,\n  powerReqFunc = function(x) ${rule}(${pick}),\n  target = ${num(r.target)},\n  corr.sim = ${corr},\n  alpha = alpha, n.sim = 1e5)\n`;
@@ -4909,7 +4975,7 @@ $('helpBtn').addEventListener('click', () => openModal('Help and shortcuts', tou
     <li><b>Bonferroni graph:</b> strong control of the familywise error rate at &alpha; for any dependence between the tests (Bretz et al., 2009). The p-values must be valid; say in the toolbar whether they are one-sided or two-sided.</li>
     <li><b>Weighted Simes:</b> is guaranteed to control the error rate with positively regression dependent (PRDS) test statistics, for example one-sided multivariate normal statistics with non-negative correlations (Bretz et al., 2011, section 3.3; Benjamini and Heller, 2007). Negative dependence can inflate the level (Samuel-Cahn, 1996; Block, Savits and Wang, 2008).</li>
     <li><b>Parametric:</b> needs one-sided p-values whose statistics are multivariate normal, centred at zero when the effects are zero, with the correlations you enter (Xi et al., 2017, p. 920; gMCP manual).</li>
-    <li><b>Weights that sum to less than 1</b> are valid but waste alpha (Hommel et al., 2007). The FDA guidance makes a total of 1 a key requirement (FDA, 2022, Appendix, section 8). <b>&epsilon;</b> is evaluated numerically as 1/1000.</li>
+    <li><b>Weights that sum to less than 1</b> are valid but waste alpha (Hommel et al., 2007). The FDA guidance makes a total of 1 a key requirement (FDA, 2022, Appendix, section 8). <b>&epsilon;</b> is evaluated numerically, as 1/1000 unless you change it under Variables.</li>
   </ul>
   <p class="small muted">Weights are kept as exact fractions and shown as fractions when the denominator is 100 or less. Type decimals (0.25) or fractions (1/3).</p>
   <p id="helpContact"><b>Questions, or a fault to report?</b> Email Niamh Fitzgerald at <a class="ext" href="mailto:${esc(AUTHOR_EMAIL)}?subject=${encodeURIComponent('Multiplicity Graph Sketchpad ' + APP_VERSION)}">${esc(AUTHOR_EMAIL)}</a>.</p>`)));
@@ -5026,6 +5092,7 @@ const REFERENCES = [
   ['Minini2026', 'Minini P, Paux G, Dmitrienko A (2026). Comparison of multiple testing procedures for clinical trials with two doses and multiple ranked endpoints. Journal of Biopharmaceutical Statistics, published online 11 October 2026. doi:10.1080/10543406.2026.2741424', 'Figs. 4 and 5 are the two doses, three endpoints templates (Bretz et al., 2009, Fig. 14).'],
   ['Cavender2027', 'Cavender MA, Jastreboff AM, Cheng AYY, et al. (2027). Design and baseline characteristics of the CagriSema cardiovascular outcomes trial (REDEFINE 3). American Heart Journal 304:107626. doi:10.1016/j.ahj.2026.107626', 'Fig. 2 (p. 5): the noninferiority at two margins, then superiority on six endpoints template.'],
   ['Maher2026', 'Maher TM, Martinez F, Kreuter M, et al. (2026). Protocol and rationale for a randomised, double-blind, placebo-controlled phase 3 trial of admilparant (BMS-986278), an oral lysophosphatidic acid receptor 1 antagonist, in patients with idiopathic pulmonary fibrosis: ALOFT-IPF. BMJ Open Respiratory Research 13:e004324. doi:10.1136/bmjresp-2026-004324', 'Online supplemental figure 1b: the two doses, a primary and two key secondary endpoints template.'],
+  ['Grayling2027', 'Grayling M, Jörgens S, Li S, Cresswell K, Hsu M-C, DeKlotz C, DeLozier AM, Ota T, Öhrn F (2027). A structured approach to optimizing multiple testing strategies: a case study of a psoriasis phase 3 program with a large number of hypotheses. Pharmaceutical Statistics 26:e70164. doi:10.1002/pst.70164', 'Table 1, p. 5: the power of families of hypotheses tested in sequence, used to check the warnings on the size of ε in the Test and Power tabs. Fig. 1E, p. 4: the graph of a self-test.'],
   ['Klinglmueller2014', 'Klinglmueller F, Posch M, Koenig F (2014). Adaptive graph-based multiple testing procedures. Pharmaceutical Statistics 13(6):345–356. doi:10.1002/pst.1640', 'Graphical procedures in adaptive designs with an interim analysis (not covered here).'],
   ['Lu2016', 'Lu K (2016). Graphical approaches using a Bonferroni mixture of weighted Simes tests. Statistics in Medicine 35(22):4041–4055. doi:10.1002/sim.6985', 'Adjusted p-values for the Bonferroni mixture of Simes tests (Bretz et al., 2011, eq. 8): eqs. 2 and 3 (p. 4042), used by the Simes within groups, Bonferroni between option. Its worked example (p. 4042) is a self-test. It notes that gMCP lacks this test (p. 4041).'],
   ['FDA2022', 'US Food and Drug Administration (2022). Multiple Endpoints in Clinical Trials: Guidance for Industry. October 2022.', 'Regulatory context; graphical approaches in the Appendix, section 8.'],
@@ -5041,7 +5108,7 @@ const REFERENCES = [
   ['Genz2004', 'Genz A (2004). Numerical computation of rectangular bivariate and trivariate normal and t probabilities. Statistics and Computing 14:251-260. doi:10.1023/B:STCO.0000035304.20635.31', 'The bivariate normal routine used for blocks of two correlated hypotheses in the parametric test (1.4.0), and inside the integration for blocks of three and four.'],
   ['Genz2009', 'Genz A, Bretz F (2009). Computation of Multivariate Normal and t Probabilities. Lecture Notes in Statistics 195. Springer. doi:10.1007/978-3-642-01689-9', 'The recursive conditioning used for blocks of three and four correlated hypotheses in the parametric test (section 2.1.2), the variable ordering (section 4.1.3), the treatment of singular correlation matrices (section 4.1.4) and the randomised lattice rule used for blocks of five or more.'],
   ['gMCP', 'Rohmeyer K, Klinglmüller F (2024). gMCP: Graph Based Multiple Comparison Procedures. R package version 0.8-17. https://github.com/kornl/gMCP', 'Templates, ε convention, upscale option, Simes within groups rule; R export.'],
-  ['graphicalMCP', 'Xi D, Brockmann E (2025). graphicalMCP: Graphical Multiple Comparison Procedures. R package version 0.3.0. https://openpharma.github.io/graphicalMCP/', 'R export and the validation scripts.'],
+  ['graphicalMCP', 'Xi D, Brockmann E (2026). graphicalMCP: Graphical Multiple Comparison Procedures. R package version 0.3.1. https://openpharma.github.io/graphicalMCP/', 'R export and the validation scripts.'],
   ['Spiers2026', 'Spiers ADV, Grayling MJ, Wheeler GM, Mander AP (2026). Gain-function optimisation of graphical multiple testing procedures for confirmatory clinical trials. arXiv:2609.19994. https://arxiv.org/abs/2609.19994', 'The Optimise tab: gain functions (section 2.3.1), the hurdle form and elicitation (section 2.4, eq. 5, p. 8), expected gain (eq. 3), the optimisation problem (eq. 6), noncentrality from nominal power (eq. 9), re-estimation on a fresh sample (p. 20) and the note that a gain function may be commercially sensitive (p. 19). Examples 3 and 4 are self-tests.'],
   ['multigrain', 'Spiers A, Moldovan-Grünfeld D (2026). multigrain: Optimise Graphical Approaches to Multiple Testing Procedures. R package version 1.0.0. https://CRAN.R-project.org/package=multigrain', 'The search the Optimise tab writes a script for: simulate_pvalues(), trial_success(), graph_constraint(), graph_optimise(). The app reads $hyp_weight, $trans_matrix, $power and $solution from the result and reimplements nothing from the package. Its constraint rules were checked against the package\'s own validation code. LGPL (>= 3).']
 ];
@@ -5102,7 +5169,7 @@ function aboutHTML() {
     <li>Parametric adjusted p-values are exact for blocks of two to four correlated hypotheses. For blocks of five or more they are Monte Carlo estimates (512-point lattice, 12 random shifts), and the standard error is shown with the result. For a regulatory submission, confirm them in R with graphicalMCP or gMCP using the exported code.</li>
     <li>Closed tests are available for up to 12 hypotheses. The step-by-step view, adjusted p-values and power simulation for the Bonferroni graph have no such limit (power up to 10 for closed tests).</li>
     <li>Entangled graphs (Maurer and Bretz, 2013, Statistics in Medicine): gMCP tests them with Bonferroni only and rejects when p is strictly below the level, so a p-value equal to its level is the one case where the two differ. The Simes and parametric closed tests on an entangled graph follow p. 1746 of the paper (the full closure on the Algorithm 2 weights). gMCP does not run them, so confirm those by hand from the intersection weights in the exported code.</li>
-    <li>Not covered: trimmed Simes tests, group sequential designs (Maurer and Bretz, 2013, Statistics in Biopharmaceutical Research), adaptive designs (Klinglmueller, Posch and Koenig, 2014) and simultaneous confidence intervals other than the Test tab&rsquo;s bounds for the Bonferroni graph (Guilbaud, 2008, 2009, 2018; Brannath, Kluge and Scharpenberg, 2026). Nor are co-primary endpoints, where every endpoint must succeed and no split of alpha is needed (Dmitrienko and D’Agostino, 2018, p. 2116), or evidence combined across several trials (Bretz, Maurer and Xi, 2019). graphicalMCP (version 0.3.0) tests a graph at each look of a group sequential design (<code>graph_test_shortcut_gsd</code>). gMCP has experimental functions for an adaptive interim analysis (<code>doInterim</code>, <code>secondStageTest</code>).</li>
+    <li>Not covered: trimmed Simes tests, group sequential designs (Maurer and Bretz, 2013, Statistics in Biopharmaceutical Research), adaptive designs (Klinglmueller, Posch and Koenig, 2014) and simultaneous confidence intervals other than the Test tab&rsquo;s bounds for the Bonferroni graph (Guilbaud, 2008, 2009, 2018; Brannath, Kluge and Scharpenberg, 2026). Nor are co-primary endpoints, where every endpoint must succeed and no split of alpha is needed (Dmitrienko and D’Agostino, 2018, p. 2116), or evidence combined across several trials (Bretz, Maurer and Xi, 2019). graphicalMCP (version 0.3.1) tests a graph at each look of a group sequential design (<code>graph_test_shortcut_gsd</code>). gMCP has experimental functions for an adaptive interim analysis (<code>doInterim</code>, <code>secondStageTest</code>).</li>
     <li>Simultaneous confidence intervals (Test tab, Plain language off): one-sided bounds compatible with the Bonferroni graph (Strassburger and Bretz, 2008, eq. 10; Bretz et al., 2009, section 3.2). A rejected hypothesis&rsquo;s bound is its null value, unless every hypothesis is rejected. The p-values decide the test; the estimates and standard errors give the bounds. Not for the Simes or parametric tests, two-sided p-values or entangled graphs. For a graph that is not alpha-exhaustive, Guilbaud (2009) can give sharper bounds for rejected hypotheses (Schmidt and Brannath, 2015, Table 2). The exported R code uses gMCP&rsquo;s <code>simConfint</code> where it gives these bounds, and works them out by hand otherwise.</li>
     <li>Sample size (Power tab, Plain language off): the smallest number of patients per group whose simulated power to succeed reaches a target, with the test set in the Test tab and the Power tab&rsquo;s correlations, success rule and simulated trials. Effects are standardised. Each test statistic has mean d&radic;(n f), as in gMCP&rsquo;s <code>sampSize</code>, where f is the share of patients times r/(1 + r) for an allocation ratio r and n is the control group. The tests are z-tests (known variances), so with t-tests and small groups a few more patients are needed. Checked against Lafaye de Micheaux et al. (2014, Table 1) and Senn and Bretz (2007, p. 169). The exported R code gives the power at n and n &minus; 1 with graphicalMCP (gMCP&rsquo;s <code>calcPower</code> for an entangled graph), and for the Bonferroni test also gMCP&rsquo;s own search, <code>sampSize</code>.</li>
     <li>Two-sided p-values can be entered for the Bonferroni and Simes tests. The parametric test refuses them. For the Bonferroni graph, two-sided p-values with a check of the direction of the effect amount to one-sided testing at &alpha;/2. For the closed Simes test they do not. An effect in the harmful direction can help other hypotheses to be rejected, so use one-sided p-values for claims of benefit (Asikanius et al., 2026, p. 11). For two-sided statements, run the graph twice on one-sided p-values, once for benefit and once for harm, each at &alpha;/2 (Asikanius et al., 2026, pp. 9–10).</li>

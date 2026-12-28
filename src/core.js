@@ -1,7 +1,7 @@
 'use strict';
 /* Version shown in About, the footer and the exports. Bump on every published change. */
-const APP_VERSION = '1.8.2';
-const APP_DATE = '2026-12-24';
+const APP_VERSION = '1.8.3';
+const APP_DATE = '2026-12-28';
 /* Public home of the source; shown in About when set. Repository name: multiplicity-graph-sketchpad. */
 const REPO_URL = 'https://github.com/niamhfitzgerald/multiplicity-graph-sketchpad';
 /* The author's LinkedIn profile; the header byline and About link to it. */
@@ -283,6 +283,47 @@ function evaluateGraph(G) {
   const used = new Set(items.flatMap(it => exprVars(it.src)));
   for (const v of Object.keys(G.vars)) if (!used.has(v)) delete G.vars[v];
   return problems;
+}
+/* The size of ε (1.8.3). ε stands for a weight close to 0, and the app works with a number, 1/1000 unless the user changes
+   it, as gMCP does. A hypothesis at the end of an ε arrow then has a small level before its turn. For families tested in
+   sequence that can decide a result: a p-value below that level is rejected although the family before is not complete,
+   and with high power it often is (Grayling et al., 2027, Table 1, p. 5: up to 10.7 points of power).
+   EPS_SMALLER: the two values the Test and Power tabs compare with, as the user would type them. The first is enough for
+   most p-values, and R's packages can work with it. A p-value below about 1e-11 passes it early too, so then the second
+   counts. A value above EPS_LARGEST, such as 1/2, is a share the user chose, not "close to 0", so it is left alone. */
+const EPS_SMALLER = ['1/1000000000', '1e-30'], EPS_LARGEST = Q.make(1n, 100n), EPS_TRIALS = 10000;
+/* The ε variables of G (ε, or ε with a number) whose value is small but larger than to */
+function epsNames(G, to = EPS_SMALLER[1]) { return Object.keys(G.vars || {}).filter(v => /^(ε|eps|epsilon)(_?\d+)?$/.test(v) && Q.cmp(G.vars[v], Q.parse(to)) > 0 && Q.cmp(G.vars[v], EPS_LARGEST) <= 0); }
+/* G with those variables at the value to, as a copy. null when it has none, or when the copy is not a valid graph: with
+   1-ε on one arrow and the number 0.001 on another, a smaller ε makes the row add up to more than 1. */
+function smallEpsGraph(G, to = EPS_SMALLER[0]) {
+  const names = epsNames(G, to);
+  if (!names.length) return null;
+  let H = deserializeGraph(serializeGraph(G), true).G;
+  for (const v of names) H.vars[v] = Q.parse(to);
+  evaluateGraph(H);
+  if (isEntangled(H)) H = entSync(H);
+  return validateGraph(H, Q.fmt).some(x => x.level === 'error') ? null : H;
+}
+/* Is ε only on arrows? Not in an initial weight, nor in a component weight c */
+function epsOnArrowsOnly(G) {
+  const names = epsNames(G), uses = e => !!e && exprVars(e).some(v => names.includes(v));
+  if (!isEntangled(G)) return !G.nodes.some(n => uses(n.wexpr));
+  return !(G.ent.cexpr || []).some(uses) && !G.ent.comps.some((_, k) => entViewGraph(G, k).nodes.some(n => uses(n.wexpr)));
+}
+/* The Bonferroni test's final rejections that depend on the size of ε: { lost, gained, to }, the hypotheses rejected now
+   and not with a smaller ε, and the other way round, in the order of the graph, and the larger of the two smaller values
+   that gives that result. null when nothing changes. Exact fractions, so any size of ε is right. The final set does not
+   depend on the order of rejection (Bretz et al., 2009), so rejected can come from any run of the test that has finished. */
+function epsDecides(G, pOf, rejected) {
+  const run = to => { const H = smallEpsGraph(G, to); return H && new Set(runProcedure(stateFromGraph(H), pOf, G.alpha).order); };
+  const now = new Set(rejected), least = run(EPS_SMALLER[1]);
+  if (!least) return null;
+  const pick = f => G.nodes.filter(n => f(n.id)).map(n => n.label);
+  const lost = pick(id => now.has(id) && !least.has(id)), gained = pick(id => !now.has(id) && least.has(id));
+  if (!lost.length && !gained.length) return null;
+  const first = run(EPS_SMALLER[0]), enough = first && G.nodes.every(n => first.has(n.id) === least.has(n.id));
+  return { lost, gained, to: EPS_SMALLER[enough ? 0 : 1] };
 }
 /* Sets a weight from user text: a number, or an expression that becomes symbolic */
 function weightFromText(G, txt) {
@@ -1682,6 +1723,63 @@ function pVector(G) {
   if (!ps.length || ps.some(p => p == null || Number.isNaN(p))) return null;
   return `c(${G.nodes.map(n => String(n.p).trim()).join(', ')})`;
 }
+/* Do R's packages round this graph's weights away? graphicalMCP (graph_update() and graph_generate_weights(), 0.3.1) and
+   gMCP (graphproc() in src/mcp.c, 0.8-17) work out the divisor of the update as 1 - g_lj g_jl, as the app did up to 1.8.2
+   (see dropFloat). Here their arithmetic is done beside the app's, for every intersection of up to 12 hypotheses, or for a
+   larger graph along one order, first to last and last to first. true when a weight is out by more than 1e-6. The last
+   answers are kept, since the page writes the R code each time a panel is drawn (0.1 s for 12 hypotheses). */
+const rRoundsSeen = new Map();
+function rRoundsWrong(G) {
+  const key = JSON.stringify([G.nodes.map(n => [n.id, Q.exact(n.w)]), G.edges.map(e => [e.from, e.to, Q.exact(e.g)])]);
+  if (!rRoundsSeen.has(key)) {
+    if (rRoundsSeen.size >= 30) rRoundsSeen.clear();
+    rRoundsSeen.set(key, rRoundsWork(G));
+  }
+  return rRoundsSeen.get(key);
+}
+function rRoundsWork(G) {
+  const fg = floatGraph(G), m = fg.m, full = m <= 12 ? (1 << m) - 1 : 0;
+  const theirs = (s, j) => {
+    const w = s.w.slice(), g = new Float64Array(m * m);
+    for (let l = 0; l < m; l++) {
+      if (l === j) continue;
+      w[l] += s.w[j] * s.g[j * m + l];
+      const den = 1 - s.g[l * m + j] * s.g[j * m + l];
+      if (den > 0) for (let k = 0; k < m; k++) if (k !== l && k !== j) g[l * m + k] = (s.g[l * m + k] + s.g[l * m + j] * s.g[j * m + k]) / den;
+    }
+    w[j] = 0;
+    return { w, g };
+  };
+  const first = { r: { w: fg.w, g: fg.g }, a: { w: fg.w, g: fg.g, d: fg.d } };
+  const next = (s, act, j) => ({ r: theirs(s.r, j), a: updateFloat(m, s.a.w, s.a.g, s.a.d, act, j) });
+  const out = s => s.a.w.some((x, i) => Math.abs(x - s.r.w[i]) > 1e-6);
+  for (const last of [false, true]) {
+    const order = Array.from({ length: m }, (_, i) => (last ? m - 1 - i : i));
+    if (!full) {
+      const act = new Uint8Array(m).fill(1);
+      let s = first;
+      for (const j of order) { act[j] = 0; s = next(s, act, j); if (out(s)) return true; }
+      continue;
+    }
+    const at = new Map([[full, first]]), masks = Array.from({ length: full - 1 }, (_, i) => i + 1).sort((a, b) => popcount(b) - popcount(a));
+    for (const mask of masks) {
+      const j = order.find(i => !(mask & (1 << i)));
+      const s = next(at.get(mask | (1 << j)), Uint8Array.from({ length: m }, (_, i) => (mask >> i) & 1), j);
+      if (out(s)) return true;
+      at.set(mask, s);
+    }
+  }
+  return false;
+}
+/* 1.8.3: a line in the R code for a graph with a very small ε. Where R's rounding changes the graph's weights, both packages'
+   code says so (looked at when a transition weight is below 0.1). graph_create() in graphicalMCP warns about a transition
+   weight between 0 and 1e-6; where R's results are right all the same, its code says that the warning is expected. */
+function tinyWeightComment(Gs, pkg) {
+  const least = Math.min(...Gs.flatMap(G => G.edges.map(e => Q.toNum(e.g)).filter(g => g > 0)));
+  if (!(least < 0.1)) return '';
+  if (Gs.some(rRoundsWrong)) return "# Take care: with transition weights this small, R's rounding changes the weights of this graph, so R's results\n# can be wrong. Use a larger ε in R.\n";
+  return least < 1e-6 && pkg === 'graphicalMCP' ? '# graphicalMCP warns about transition weights below 1e-6. That is expected here.\n' : '';
+}
 function varsComment(G) { const v = Object.keys(G.vars || {}); return v.length ? `# Symbolic weights evaluated with ${v.map(k => `${k} = ${rNum(G.vars[k])}`).join(', ')}\n` : ''; }
 /* Entangled graphs (Maurer and Bretz, 2013). gMCP: one matrix2graph() per component joined as an entangledMCP
    object; gMCP() tests it with Bonferroni only (gMCP 0.8-17 stops for Simes and for the parametric test).
@@ -1711,7 +1809,7 @@ function entWeightTableR(G) {
 function exportGMCPEntangled(G) {
   const m = G.nodes.length, n = G.ent.comps.length, pv = pVector(G), t = G.test || defaultTest();
   const names = `c(${G.nodes.map(x => rStr(x.label)).join(', ')})`;
-  let s = `# Written by Multiplicity Graph Sketchpad ${APP_VERSION}\nlibrary(gMCP)\n# Entangled graph (Maurer and Bretz, 2013): ${n} component graphs on the same hypotheses, joined with the\n# component weights c. Each hypothesis is tested at alpha * sum_h c_h w_hi (Algorithm 1, p. 1743).\n${varsComment(G)}`;
+  let s = `# Written by Multiplicity Graph Sketchpad ${APP_VERSION}\nlibrary(gMCP)\n# Entangled graph (Maurer and Bretz, 2013): ${n} component graphs on the same hypotheses, joined with the\n# component weights c. Each hypothesis is tested at alpha * sum_h c_h w_hi (Algorithm 1, p. 1743).\n${varsComment(G)}${tinyWeightComment(G.ent.comps.map((_, k) => entViewGraph(G, k)), 'gMCP')}`;
   for (let k = 0; k < n; k++) {
     const c = entCompR(G, k, '  ');
     s += `\n${entCompComment(G, k)}\nm_${k + 1} <- matrix(c(\n${c.rows.join(',\n')}\n), nrow = ${m}, byrow = TRUE)\nweights_${k + 1} <- c(${c.weights})\nrownames(m_${k + 1}) <- colnames(m_${k + 1}) <- ${names}\ngraph_${k + 1} <- matrix2graph(m_${k + 1}, weights_${k + 1})\n`;
@@ -1729,7 +1827,7 @@ function exportGMCPEntangled(G) {
 function exportGraphicalMCPEntangled(G) {
   const m = G.nodes.length, n = G.ent.comps.length, pv = pVector(G), t = G.test || defaultTest();
   const names = `c(${G.nodes.map(x => rStr(x.label)).join(', ')})`;
-  let s = `# Written by Multiplicity Graph Sketchpad ${APP_VERSION}\nlibrary(graphicalMCP)\n# Entangled graph (Maurer and Bretz, 2013): ${n} component graphs on the same hypotheses, joined with the\n# component weights c. graphicalMCP has no object for an entangled graph, so this file builds each component\n# and gives the intersection weights of the whole procedure for a closed test by hand. To test the whole\n# procedure in R use the gMCP export instead.\n${varsComment(G)}`;
+  let s = `# Written by Multiplicity Graph Sketchpad ${APP_VERSION}\nlibrary(graphicalMCP)\n# Entangled graph (Maurer and Bretz, 2013): ${n} component graphs on the same hypotheses, joined with the\n# component weights c. graphicalMCP has no object for an entangled graph, so this file builds each component\n# and gives the intersection weights of the whole procedure for a closed test by hand. To test the whole\n# procedure in R use the gMCP export instead.\n${varsComment(G)}${tinyWeightComment(G.ent.comps.map((_, k) => entViewGraph(G, k)), 'graphicalMCP')}`;
   for (let k = 0; k < n; k++) {
     const c = entCompR(G, k, '    ');
     s += `\n${entCompComment(G, k)}\ngraph_${k + 1} <- graph_create(\n  hypotheses = c(${c.weights}),\n  transitions = matrix(c(\n${c.rows.join(',\n')}\n  ), nrow = ${m}, byrow = TRUE),\n  hyp_names = ${names}\n)\n`;
@@ -1796,7 +1894,7 @@ function exportGraphicalMCP(G) {
   const m = G.nodes.length;
   const rows = matrixRows(G, rNum).map(r => '    ' + r.join(', '));
   const pv = pVector(G);
-  let s = `# Written by Multiplicity Graph Sketchpad ${APP_VERSION}\nlibrary(graphicalMCP)\n${varsComment(G)}\ngraph <- graph_create(\n  hypotheses = c(${G.nodes.map(n => rNum(n.w)).join(', ')}),\n  transitions = matrix(c(\n${rows.join(',\n')}\n  ), nrow = ${m}, byrow = TRUE),\n  hyp_names = c(${G.nodes.map(n => rStr(n.label)).join(', ')})\n)\ngraph\n`;
+  let s = `# Written by Multiplicity Graph Sketchpad ${APP_VERSION}\nlibrary(graphicalMCP)\n${varsComment(G)}${tinyWeightComment([G], 'graphicalMCP')}\ngraph <- graph_create(\n  hypotheses = c(${G.nodes.map(n => rNum(n.w)).join(', ')}),\n  transitions = matrix(c(\n${rows.join(',\n')}\n  ), nrow = ${m}, byrow = TRUE),\n  hyp_names = c(${G.nodes.map(n => rStr(n.label)).join(', ')})\n)\ngraph\n`;
   const x = graphicalMCPTest(G), call = `graph_test_closure(graph, p = ${pv}, alpha = ${fmtNum(G.alpha, 12)}`;
   if (pv) {
     /* 1.5.0: with the Test tab's interval inputs, the test result is kept and the simultaneous bounds follow */
@@ -1829,7 +1927,7 @@ function exportGMCP(G) {
   const m = G.nodes.length;
   const rows = matrixRows(G, rNum).map(r => '  ' + r.join(', '));
   const pv = pVector(G);
-  let s = `# Written by Multiplicity Graph Sketchpad ${APP_VERSION}\nlibrary(gMCP)\n${varsComment(G)}\nm <- matrix(c(\n${rows.join(',\n')}\n), nrow = ${m}, byrow = TRUE)\nweights <- c(${G.nodes.map(n => rNum(n.w)).join(', ')})\nrownames(m) <- colnames(m) <- c(${G.nodes.map(n => rStr(n.label)).join(', ')})\n\ngraph <- matrix2graph(m, weights)\ngraph\n`;
+  let s = `# Written by Multiplicity Graph Sketchpad ${APP_VERSION}\nlibrary(gMCP)\n${varsComment(G)}${tinyWeightComment([G], 'gMCP')}\nm <- matrix(c(\n${rows.join(',\n')}\n), nrow = ${m}, byrow = TRUE)\nweights <- c(${G.nodes.map(n => rNum(n.w)).join(', ')})\nrownames(m) <- colnames(m) <- c(${G.nodes.map(n => rStr(n.label)).join(', ')})\n\ngraph <- matrix2graph(m, weights)\ngraph\n`;
   const t = G.test || defaultTest();
   if (pv) {
     const ci = t.type === 'bonferroni' ? ciExport(G) : null, up = t.type === 'bonferroni' && t.upscale ? GMCP_BONF_UPSCALE : '';
@@ -3641,11 +3739,13 @@ const minEigen = (R, m) => Math.min(...symEigen(R, m).val);
 const cholSingular = (L, m) => { for (let i = 0; i < m; i++) if (!(L[i * m + i] > 0)) return true; return false; };
 function floatGraph(G) {
   const m = G.nodes.length, idx = new Map(G.nodes.map((n, i) => [n.id, i]));
+  /* d: the share of its level that each hypothesis passes to nobody, 1 minus its row sum, from the exact weights (1.8.3).
+     A file can hold the same arrow twice; the last one counts, as in stateFromGraph(). */
   const arrays = H => {
     const w = Float64Array.from(H.nodes.map(n => Q.toNum(n.w)));
-    const g = new Float64Array(m * m);
-    for (const e of H.edges) g[idx.get(e.from) * m + idx.get(e.to)] = Q.toNum(e.g);
-    return { w, g };
+    const g = new Float64Array(m * m), left = H.nodes.map(() => Q.ONE), last = new Map(H.edges.map(e => [idx.get(e.from) * m + idx.get(e.to), e.g]));
+    for (const [at, q] of last) { const i = Math.floor(at / m); g[at] = Q.toNum(q); left[i] = Q.sub(left[i], q); }
+    return { w, g, d: Float64Array.from(left.map(Q.toNum)) };
   };
   if (!isEntangled(G)) return Object.assign({ m }, arrays(G));
   /* Entangled: one array pair per component, the component weights c, and the combined weights sum_h c_h w_h
@@ -3655,15 +3755,40 @@ function floatGraph(G) {
   comps.forEach((cs, h) => { for (let i = 0; i < m; i++) w[i] += c[h] * cs.w[i]; });
   return { m, w, g: comps[G.ent.active].g, comps, c };
 }
+/* The transition matrix after H_j goes, on float arrays (Bretz et al., 2009, Algorithm 1, step 3, p. 591):
+   g'_lk = (g_lk + g_lj g_jk) / (1 - g_lj g_jl). g and d (what each row passes to nobody) are changed to the new values; act
+   says which hypotheses are still in, and act[j] is already 0.
+   1.8.3: the divisor is added up instead. The new row, and what it passes to nobody, share out the same amount, so
+   1 - g_lj g_jl = sum_k (g_lk + g_lj g_jk) + d_l + g_lj d_j, over the k that are still in, apart from l. Every term is 0 or
+   more, so nothing cancels, however small ε is. Up to 1.8.2 the divisor was worked out as 1 - g_lj g_jl and read as 0 below
+   1e-12. With a small ε in a graph that passes level back, such as improved fallback II, g_lj g_jl is so close to 1 that
+   the difference has no correct digit, and level was lost (review of 1.8.3). */
+function dropFloat(m, g, d, act, j) {
+  const jm = j * m;
+  for (let l = 0; l < m; l++) {
+    if (!act[l]) continue;
+    const lm = l * m, glj = g[lm + j], rest = d[l] + glj * d[j];
+    let den = rest;
+    if (glj !== 0) for (let k = 0; k < m; k++) if (act[k] && k !== l) den += (g[lm + k] += glj * g[jm + k]);
+    if (glj !== 0) {
+      if (den > 0) { for (let k = 0; k < m; k++) if (act[k] && k !== l) g[lm + k] /= den; d[l] = rest / den; }
+      else { for (let k = 0; k < m; k++) g[lm + k] = 0; d[l] = 1; }
+    }
+    g[lm + j] = 0; g[lm + l] = 0;
+  }
+  for (let k = 0; k < m; k++) g[jm + k] = 0;
+}
+/* d for arrays that come without it: from the row sums, so only as exact as they are */
+function leftFloat(m, g) { return Float64Array.from({ length: m }, (_, l) => { let s = 0; for (let k = 0; k < m; k++) s += g[l * m + k]; return 1 - s; }); }
 /* Shortcut on float arrays for either kind of graph; out[i] = 1 if H_i is rejected */
 function runShortcut(fg, p, alpha, out) {
-  if (fg.comps) shortcutFloatEntangled(fg.m, fg.comps, fg.c, p, alpha, out); else shortcutFloat(fg.m, fg.w, fg.g, p, alpha, out);
+  if (fg.comps) shortcutFloatEntangled(fg.m, fg.comps, fg.c, p, alpha, out); else shortcutFloat(fg.m, fg.w, fg.g, p, alpha, out, fg.d);
 }
 /* Algorithm 1 of Maurer and Bretz (2013, p. 1743) on float arrays: test at sum_h c_h w_hi alpha, then update every
    component separately after each rejection */
 function shortcutFloatEntangled(m, comps, c, p, alpha, out) {
   const n = comps.length;
-  const w = comps.map(cs => cs.w.slice()), g = comps.map(cs => cs.g.slice());
+  const w = comps.map(cs => cs.w.slice()), g = comps.map(cs => cs.g.slice()), d = comps.map(cs => (cs.d || leftFloat(m, cs.g)).slice());
   const act = new Uint8Array(m).fill(1), lv = new Float64Array(m);
   out.fill(0);
   for (;;) {
@@ -3673,23 +3798,15 @@ function shortcutFloatEntangled(m, comps, c, p, alpha, out) {
     if (j < 0) return;
     act[j] = 0; out[j] = 1;
     for (let h = 0; h < n; h++) {
-      const wj = w[h][j], gh = g[h], gn = new Float64Array(m * m);
+      const wj = w[h][j], gh = g[h];
       for (let l = 0; l < m; l++) if (act[l]) w[h][l] += wj * gh[j * m + l];
-      for (let l = 0; l < m; l++) {
-        if (!act[l]) continue;
-        const glj = gh[l * m + j], den = 1 - glj * gh[j * m + l];
-        for (let k = 0; k < m; k++) {
-          if (!act[k] || k === l) continue;
-          gn[l * m + k] = den > 1e-12 ? (gh[l * m + k] + glj * gh[j * m + k]) / den : 0;
-        }
-      }
-      g[h] = gn; w[h][j] = 0;
+      dropFloat(m, gh, d[h], act, j); w[h][j] = 0;
     }
   }
 }
 /* Fast floating-point version of the shortcut procedure; out[i] = 1 if H_i is rejected */
-function shortcutFloat(m, w0, g0, p, alpha, out) {
-  let w = w0.slice(), g = g0.slice();
+function shortcutFloat(m, w0, g0, p, alpha, out, d0) {
+  const w = w0.slice(), g = g0.slice(), d = (d0 || leftFloat(m, g0)).slice();
   const act = new Uint8Array(m).fill(1);
   out.fill(0);
   for (;;) {
@@ -3697,17 +3814,9 @@ function shortcutFloat(m, w0, g0, p, alpha, out) {
     for (let i = 0; i < m; i++) if (act[i] && w[i] > 0 && p[i] <= w[i] * alpha * (1 + 1e-12)) { j = i; break; }
     if (j < 0) return;
     act[j] = 0; out[j] = 1;
-    const wj = w[j], gn = new Float64Array(m * m);
+    const wj = w[j];
     for (let l = 0; l < m; l++) if (act[l]) w[l] += wj * g[j * m + l];
-    for (let l = 0; l < m; l++) {
-      if (!act[l]) continue;
-      const glj = g[l * m + j], den = 1 - glj * g[j * m + l];
-      for (let k = 0; k < m; k++) {
-        if (!act[k] || k === l) continue;
-        gn[l * m + k] = den > 1e-12 ? (g[l * m + k] + glj * g[j * m + k]) / den : 0;
-      }
-    }
-    g = gn; w[j] = 0;
+    dropFloat(m, g, d, act, j); w[j] = 0;
   }
 }
 /* Runs n simulations and adds to tallies; success: {idx: [...], rule: 'any'|'all'} or null. If success.gain is a
@@ -4735,11 +4844,14 @@ function sapText(G, opts = {}) {
   }
   /* Symbolic weights */
   const vnames = Object.keys(G.vars || {});
-  const hasEps = vnames.includes('ε');
-  if (hasEps) prop += ` Edges labelled ε are the infinitesimal weights of Bretz et al. (2009, section 3.3): ${closed ? 'weight' : 'level'} passes along them only when no other route is open. For computation ε = ${fmtW(G.vars['ε'])}, as in the gMCP package; a small share of ${closed ? 'weight' : 'level'} then always passes along these edges, so decisions can differ from the infinitesimal procedure only when a p-value lies very close to a critical value.`;
-  const others = vnames.filter(v => v !== 'ε');
+  /* ε stands for the infinitesimal weights only on an arrow, and only when it is small; otherwise it is a parameter like
+     any other (1.8.3) */
+  const hasEps = vnames.includes('ε') && Q.cmp(G.vars['ε'], EPS_LARGEST) <= 0 && (ent ? G.ent.comps.map((_, k) => entViewGraph(G, k)) : [G]).some(X => X.edges.some(e => e.expr && exprVars(e.expr).includes('ε')));
+  const epsAsGMCP = hasEps && Q.eq(G.vars['ε'], Q.make(1n, 1000n));
+  if (hasEps) prop += ` Edges labelled ε are the infinitesimal weights of Bretz et al. (2009, section 3.3): ${closed ? 'weight' : 'level'} passes along them only when no other route is open. For computation ε = ${fmtW(G.vars['ε'])}${epsAsGMCP ? ', as in the gMCP package' : ''}. A small share of ${closed ? 'weight' : 'level'} then always passes along these edges, so decisions can differ from those of the infinitesimal procedure when a p-value is very close to a critical value, or smaller than the small level passed along these edges.`;
+  const others = vnames.filter(v => v !== 'ε' || !hasEps);
   if (others.length) prop += ` The graph uses the parameter${others.length > 1 ? 's' : ''} ${joinWords(others.map(v => `${v} = ${fmtW(G.vars[v])}`))}; the tables give the resulting numeric weights.`;
-  if (hasEps) cite('gmcp');
+  if (epsAsGMCP) cite('gmcp');
   add('Propagation', prop);
 
   /* 4b. Choice of the graph, when it came from multigrain: the gain function only when sharing is on */
@@ -4850,21 +4962,14 @@ function tableToHTML(t) {
 const TEST_TYPES = { bonferroni: 'Bonferroni', simes: 'Weighted Simes', 'simes-groups': 'Simes within groups', 'simes-mixture': 'Simes within groups, Bonferroni between', parametric: 'Parametric (correlated statistics)' };
 function popcount(x) { let c = 0; while (x) { x &= x - 1; c++; } return c; }
 
-/* One rejection step on float arrays (same algorithm as rejectNode) */
-function updateFloat(m, w, g, j) {
-  const w2 = w.slice(), g2 = new Float64Array(m * m);
+/* One rejection step on float arrays (same algorithm as rejectNode); act: the hypotheses still in after H_j has gone */
+function updateFloat(m, w, g, d, act, j) {
+  const w2 = w.slice(), g2 = g.slice(), d2 = d.slice();
   const wj = w[j];
   for (let l = 0; l < m; l++) if (l !== j) w2[l] = w[l] + wj * g[j * m + l];
   w2[j] = 0;
-  for (let l = 0; l < m; l++) {
-    if (l === j) continue;
-    const glj = g[l * m + j], den = 1 - glj * g[j * m + l];
-    for (let k = 0; k < m; k++) {
-      if (k === l || k === j) continue;
-      g2[l * m + k] = den > 1e-12 ? (g[l * m + k] + glj * g[j * m + k]) / den : 0;
-    }
-  }
-  return { w: w2, g: g2 };
+  dropFloat(m, g2, d2, act, j);
+  return { w: w2, g: g2, d: d2 };
 }
 /* Weights of every intersection hypothesis: W[mask * m + i] (generateWeights). m <= 12. */
 function closureWeights(fg) {
@@ -4872,21 +4977,22 @@ function closureWeights(fg) {
     /* Algorithm 2 of Maurer and Bretz (2013, p. 1745): v_i(J) = sum_h c_h w_hi(J), each component's closure
        weights from the ordinary generateWeights step */
     const m = fg.m, W = new Float64Array((1 << m) * m);
-    fg.comps.forEach((cs, h) => { const Wh = closureWeights({ m, w: cs.w, g: cs.g }); for (let i = 0; i < W.length; i++) W[i] += fg.c[h] * Wh[i]; });
+    fg.comps.forEach((cs, h) => { const Wh = closureWeights({ m, w: cs.w, g: cs.g, d: cs.d }); for (let i = 0; i < W.length; i++) W[i] += fg.c[h] * Wh[i]; });
     return W;
   }
   const m = fg.m, full = (1 << m) - 1;
   const W = new Float64Array((1 << m) * m);
-  const gs = new Map();
-  W.set(fg.w, full * m); gs.set(full, fg.g);
+  const gs = new Map(), act = new Uint8Array(m);
+  W.set(fg.w, full * m); gs.set(full, { g: fg.g, d: fg.d || leftFloat(m, fg.g) });
   const masks = []; for (let k = 1; k <= full; k++) masks.push(k);
   masks.sort((a, b) => popcount(b) - popcount(a));
   for (const mask of masks) {
     if (mask === full) continue;
     let k = 0; while (mask & (1 << k) || !(full & (1 << k))) k++;
-    const parent = mask | (1 << k);
-    const r = updateFloat(m, W.subarray(parent * m, parent * m + m), gs.get(parent), k);
-    W.set(r.w, mask * m); gs.set(mask, r.g);
+    const parent = mask | (1 << k), from = gs.get(parent);
+    for (let i = 0; i < m; i++) act[i] = (mask >> i) & 1;
+    const r = updateFloat(m, W.subarray(parent * m, parent * m + m), from.g, from.d, act, k);
+    W.set(r.w, mask * m); gs.set(mask, r);
   }
   return W;
 }
@@ -6798,6 +6904,36 @@ function runLiteratureSelfTests() {
     if (!(b.reached && b.n === 1 && b.prev === null)) return `large effects: n ${b.n}, prev ${JSON.stringify(b.prev)}`;
     const refused = sp => { try { sampleSizeJob(Object.assign({}, base, sp)); return false; } catch (err) { return /effect|share|target/.test(err.message); } };
     return (refused({ d: [-0.1, 0.5], target: 0.8 }) && refused({ d: [0.5, 0.5], f: [0.5, 0], target: 0.8 }) && refused({ d: [0.5, 0.5], target: 0 }) && refused({ d: [0.5, 0.5], target: 1 })) || 'a bad input was not refused';
+  });
+  /* 1.8.3: the size of ε. Families tested in sequence with Holm inside each, written as an ordinary graph with ε arrows:
+     inside a family of m each arrow is (1 − ε)/(m − 1), and ε is shared equally over the next family. */
+  check('Families of 3, 3, 2 and 2 hypotheses in sequence, Holm inside each, as an ordinary graph with ε arrows (the structure of Grayling et al., 2027, Fig. 1E, p. 4), α 0.025, p = (0.001, 0.002, 0.003; 0.2, 0.004, 0.005; 0.000002, 0.03; 0.04, 0.05). H4 keeps the second family open. With ε = 1/1000, H7 still has level 0.00001665 and is rejected; with ε = 1/1000000000 it is not, and the Test tab says so. With p = 0.02498 for H4 (above its level 0.024967 with ε = 1/1000, below 0.025) H4 is the one that changes', () => {
+    const fam = [[0, 1, 2], [3, 4, 5], [6, 7], [8, 9]], edges = [];
+    fam.forEach((A, k) => {
+      const N = fam[k + 1];
+      for (const a of A) {
+        for (const b of A) if (a !== b) edges.push({ from: String(a), to: String(b), weight: N ? '0' : `1/${A.length - 1}`, expr: N ? `(1-ε)/${A.length - 1}` : undefined });
+        if (N) for (const b of N) edges.push({ from: String(a), to: String(b), weight: '0', expr: `ε/${N.length}` });
+      }
+    });
+    const G = deserializeGraph({ format: 'multiplicity-graph', alpha: 0.025, nodes: Array.from({ length: 10 }, (_, i) => ({ id: String(i), label: 'H' + (i + 1), weight: i < 3 ? '1/3' : '0', x: 0, y: 0 })), edges }, true).G;
+    const p = [0.001, 0.002, 0.003, 0.2, 0.004, 0.005, 0.000002, 0.03, 0.04, 0.05], pOf = id => p[+id];
+    const labels = ids => ids.slice().sort((a, b) => a - b).map(id => 'H' + (+id + 1)).join(' ');
+    const now = runProcedure(stateFromGraph(G), pOf, 0.025).order, H = smallEpsGraph(G);
+    if (labels(now) !== 'H1 H2 H3 H5 H6 H7') return `ε = 1/1000 rejects ${labels(now)}`;
+    if (!H || labels(runProcedure(stateFromGraph(H), pOf, 0.025).order) !== 'H1 H2 H3 H5 H6') return 'ε = 1/1000000000 does not reject H1 H2 H3 H5 H6';
+    let st = stateFromGraph(G); for (const id of ['0', '1', '2', '4', '5']) st = rejectNode(st, id);
+    const l7 = Q.toNum(st.w.get('6')) * 0.025, l4 = Q.toNum(st.w.get('3')) * 0.025;
+    if (Math.abs(l7 - 0.00001665) > 1e-9 || Math.abs(l4 - 0.0249667) > 1e-8) return `levels of H7 and H4 ${l7}, ${l4}`;
+    if (Q.exact(G.vars['ε']) !== '1/1000') return 'the graph itself changed';
+    const d = epsDecides(G, pOf, now);
+    if (!d || d.lost.join() !== 'H7' || d.gained.length) return `depends on ε: ${JSON.stringify(d)}`;
+    p[3] = 0.02498;
+    if (!(l4 < p[3] && p[3] < 0.025)) return `level of H4 ${l4}`;
+    const e = epsDecides(G, pOf, runProcedure(stateFromGraph(G), pOf, 0.025).order);
+    if (!e || e.gained.join() !== 'H4' || e.lost.length) return `with p = 0.02498 for H4: ${JSON.stringify(e)}`;
+    p[3] = 0.2; p[6] = 0.01;
+    return epsDecides(G, pOf, runProcedure(stateFromGraph(G), pOf, 0.025).order) === null || 'a line although nothing depends on ε';
   });
   return res;
 }
