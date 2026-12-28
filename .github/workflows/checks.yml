@@ -4,8 +4,8 @@
 # Three jobs run side by side:
 #   Engine:  index.html rebuilds from src/ byte for byte, the self-tests, the engine stress suite.
 #   Browser: the browser suite in Chromium, with the Playwright version named in tests/package.json.
-#   R:       the engine stress suite again, now with R, graphicalMCP and multigrain from CRAN, so its three R checks
-#            run for real; then the cross-check scripts in R/ that need no Java.
+#   R:       the engine stress suite again, now with R, graphicalMCP and multigrain from CRAN, so its R checks run for
+#            real; then the cross-check scripts in R/ that need no Java.
 #
 # Safety: the workflow can only read the repository, and it uses no secrets. Each action is pinned to a full
 # commit, with its version in a comment. Pull requests from forks get a read-only token and no secrets from GitHub.
@@ -115,7 +115,7 @@ jobs:
   r:
     name: R
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    timeout-minutes: 60
     steps:
       - name: Wait for the rest of an upload (changes to main only)
         if: github.event_name == 'push'
@@ -147,19 +147,20 @@ jobs:
           install-pandoc: false
           install-quarto: false
 
-      # Without this step a failed install would let the three R checks in the stress suite pass with their note.
+      # Without this step a failed install would let the R checks in the stress suite pass with their note.
       - name: Stop if a package is missing
         run: |
           Rscript -e 'for (p in c("graphicalMCP", "multigrain", "mvtnorm", "jsonlite")) { if (!requireNamespace(p, quietly = TRUE)) stop(p, " is not installed"); cat(p, as.character(packageVersion(p)), "\n") }'
 
-      - name: Engine stress suite, with its three R checks
+      - name: Engine stress suite, with its R checks
         run: node tests/stress.js src/core.js
 
       - name: R cross-checks (graphicalMCP and mvtnorm)
         run: |
           failed=0
           for f in validate-graphicalMCP.R validate-tests-graphicalMCP.R validate-templates-1.1.7.R \
-                   validate-hommel-bretz-2008.R validate-methods-check-2026-10-27.R validate-parametric-1.4.0.R; do
+                   validate-hommel-bretz-2008.R validate-methods-check-2026-10-27.R validate-parametric-1.4.0.R \
+                   validate-literature-1.4.35.R; do
             echo "::group::$f"
             if ! Rscript "R/$f"; then
               echo "::error file=R/$f::$f stopped with an error"
