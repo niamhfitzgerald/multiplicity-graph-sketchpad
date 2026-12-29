@@ -34,7 +34,7 @@ Created by Niamh Fitzgerald.
 | `src/core.js` | Engine: exact rational arithmetic, graph update, closed tests, parsers, exporters, self-tests. No DOM access. |
 | `src/ui.js` | Canvas, panels, events. |
 | `src/build.py` | Joins the three sources into `src/multiplicity-graph-sketchpad.html`. Copy that file to `index.html` after building. |
-| `tests/runtests.js` | Runs the 203 built-in self-tests in Node. |
+| `tests/runtests.js` | Runs the 204 built-in self-tests in Node. |
 | `tests/stress.js` | Engine stress test: random graphs, all test types, independent reference implementations, empirical familywise error. A few minutes. |
 | `tests/browser-stress.js` | Playwright test that drives every control of the built page. |
 | `tests/goatcounter-count.v5.js` | GoatCounter's own count.v5.js (ISC licence), unchanged. The browser test serves it in place of the real one, so the visitor count is checked offline. |
@@ -59,14 +59,14 @@ npm test                         # self-tests, engine stress test, browser test
 
 `browser-stress.js` uses the Playwright-managed Chromium; set `SKETCHPAD_CHROME` to use another Chromium build.
 
-Eight checks in `stress.js` call R. Two of them check the Optimise tab against multigrain. With multigrain installed they use the package. Otherwise set `MULTIGRAIN_R` to the `R/` folder of a clone of https://github.com/cran/multigrain (they also need the cli, rlang, vctrs, purrr, glue and jsonlite packages). One reads the exported R code in R. The other five run the app's graphicalMCP code, or the same test, in R and need graphicalMCP. Without R or the package it needs, each of the eight passes with a note. The two multigrain scripts can also be run on their own:
+Nine checks in `stress.js` call R. Two of them check the Optimise tab against multigrain. With multigrain installed they use the package. Otherwise set `MULTIGRAIN_R` to the `R/` folder of a clone of https://github.com/cran/multigrain (they also need the cli, rlang, vctrs, purrr, glue and jsonlite packages). One reads the exported R code in R. The other six run the app's graphicalMCP code, or the same test, in R and need graphicalMCP. Without R or the package it needs, each of the nine passes with a note. The two multigrain scripts can also be run on their own:
 
 ```sh
 Rscript tests/multigrain-constraints-check.R cases.json      # cases.json: [{"hyp": [...], "trans": [[...]]}, ...], null = free
 Rscript tests/multigrain-dry-run.R optimise-graph.R          # a script written by the Optimise tab
 ```
 
-GitHub runs these checks on every pull request and every change to `main`. There these eight checks run for real, with graphicalMCP and multigrain from CRAN, and so do the scripts in `R/` that need no Java. The results show on the pull request and in the Actions tab.
+GitHub runs these checks on every pull request and every change to `main`. There these nine checks run for real, with graphicalMCP and multigrain from CRAN, and so do the scripts in `R/` that need no Java. The results show on the pull request and in the Actions tab.
 
 To send a change as a pull request, see `CONTRIBUTING.md`.
 
@@ -76,7 +76,7 @@ To release a new version: change `APP_VERSION` and `APP_DATE` in `src/core.js`, 
 
 ## Validation
 
-The built-in self-test (More menu, or the "Self-test" button in the footer) runs 203 checks. These include worked examples from Bretz et al. (2009, 2011), Bretz, Maurer and Hommel (2011), Wiens and Dmitrienko (2005), Hommel, Bretz and Maurer (2007), Hommel and Bretz (2008), Genz and Bretz (2009), and the gMCP and graphicalMCP vignettes. They also include more than 30 further papers checked in October 2026 (listed in `docs/CHANGELOG.md`). Results have been cross-checked against the graphicalMCP R package for Bonferroni, Simes and parametric tests (scripts in `R/`). The engine stress test checks "Simes within groups, Bonferroni between" against graphicalMCP's `graph_test_closure()` with `test_groups`, and against an independent implementation. The stress tests check the engine against independent implementations and the empirical familywise error rate under the global null.
+The built-in self-test (More menu, or the "Self-test" button in the footer) runs 204 checks. These include worked examples from Bretz et al. (2009, 2011), Bretz, Maurer and Hommel (2011), Wiens and Dmitrienko (2005), Hommel, Bretz and Maurer (2007), Hommel and Bretz (2008), Genz and Bretz (2009), and the gMCP and graphicalMCP vignettes. They also include more than 30 further papers checked in October 2026 (listed in `docs/CHANGELOG.md`). Results have been cross-checked against the graphicalMCP R package for Bonferroni, Simes and parametric tests (scripts in `R/`). The engine stress test checks "Simes within groups, Bonferroni between" against graphicalMCP's `graph_test_closure()` with `test_groups`, and against an independent implementation. The stress tests check the engine against independent implementations and the empirical familywise error rate under the global null.
 
 ## Limitations
 
@@ -92,7 +92,7 @@ Visits to the live page are counted without cookies by [GoatCounter](https://www
 
 ## Citation
 
-Fitzgerald N (2026). Multiplicity Graph Sketchpad, version 1.8.3. Newcastle University and GSK. https://github.com/niamhfitzgerald/multiplicity-graph-sketchpad. doi:10.5281/zenodo.25021294
+Fitzgerald N (2026). Multiplicity Graph Sketchpad, version 1.8.4. Newcastle University and GSK. https://github.com/niamhfitzgerald/multiplicity-graph-sketchpad. doi:10.5281/zenodo.25021294
 
 The DOI stands for every version and leads to the newest. Each version from 1.4.37 on is archived on [Zenodo](https://doi.org/10.5281/zenodo.25021294) with its own DOI, and the archive holds a copy of `index.html` that runs offline. See also `CITATION.cff`, or "Cite this repository" on GitHub.
 
@@ -103,7 +103,7 @@ BibTeX:
   author = {Fitzgerald, Niamh},
   title  = {{Multiplicity Graph Sketchpad}},
   year   = {2026},
-  note   = {Version 1.8.3. Newcastle University and GSK},
+  note   = {Version 1.8.4. Newcastle University and GSK},
   url    = {https://github.com/niamhfitzgerald/multiplicity-graph-sketchpad},
   doi    = {10.5281/zenodo.25021294}
 }
