@@ -330,8 +330,20 @@ table.mx .lock:disabled { opacity: .55; cursor: default; }
 .sum.error { color: var(--err); font-weight: 700; }
 .sum.warn { color: var(--warn); }
 .sum.ok { color: var(--ok); }
+/* A part of a panel that is drawn again on its own: its contents are laid out as if it were not there */
+.as-is { display: contents; }
 .status-cell { white-space: nowrap; font-weight: 700; }
 .status-cell.rej { color: var(--ok); }
+/* The Test tab's table on a phone, during a test (1.8.4). Up to 1.8.3 it was wider than the panel, and the end of a status
+   such as "Not rejected" was cut off. The status column now asks for the room that its longest text needs on one line (--w
+   letters, ui.js). Where the other columns do not leave that much, the status goes on two or three lines. */
+@media (max-width: 640px) {
+  table.t.t-status th, table.t.t-status td { padding: 5px 3px; }
+  table.t.t-status th:first-child { padding-left: 0; }
+  table.t.t-status th:last-child, table.t.t-status td:last-child { padding-right: 0; }
+  table.t.t-status th:last-child { width: calc(var(--w) * .53em + 3px); }
+  .t-status .status-cell { font-size: 13px; white-space: normal; }
+}
 .log { margin: 0; padding-left: 1.4em; display: grid; gap: 6px; font-size: 14px; }
 .log li.stop { list-style: none; margin-left: -1.4em; color: var(--muted); }
 .blocked { border: 1.5px solid var(--err); background: var(--err-soft); color: var(--err); border-radius: 8px; padding: 10px 12px; font-size: 14px; }

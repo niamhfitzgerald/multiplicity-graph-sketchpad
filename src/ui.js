@@ -1718,6 +1718,25 @@ function epsPowerLine(R) {
   const pc = x => (100 * Math.min(1, Math.max(0, x))).toFixed(1) + '%';
   return `<p class="warn-line" data-warn="eps-power"><span class="ic" aria-hidden="true">!</span><span><b>Warning:</b> The size of ε changes these powers. ${esc(w.l)} has ${pc(w.now)} now and about ${pc(w.now - w.d)} with a smaller ε. If ε stands for almost nothing, as for families tested in sequence, ${epsSet(use.to)}.</span></p>`;
 }
+/* The graph with ε at each of the smaller values: Bonferroni test only. With more than 12 hypotheses the Power tab compares
+   with the larger value alone: at 1e-30, products of many ε can fall below the smallest number there is. The Sample size
+   section tries both (all), since it checks a value before it names it. */
+function epsSmallGraphs(all) {
+  if (!isBonf()) return [];
+  return EPS_SMALLER.slice(0, all || G.nodes.length <= 12 ? 2 : 1).map(to => ({ to, H: smallEpsGraph(G, to) })).filter(x => x.H).map(x => ({ to: x.to, fg: floatGraph(x.H) }));
+}
+/* The same for the Sample size section (1.8.4): the number of patients with a smaller ε, from sampleSizeEpsJob(). R.of is
+   the run that gave R: a search for other settings, going on now, is not the one that R waits for. */
+function epsSampleSizeLine(R) {
+  const e = R.eps, on = SS.run === R.of;
+  if (!e || R.epsSig !== epsSig() || (on && e.open === 'check')) return '';
+  const num = n => n.toLocaleString('en-GB'), now = `It is ${num(R.r.n)} ${R.inp.ratio === 1 ? 'per group' : 'on control'} now`, stands = 'If ε stands for almost nothing, as for families tested in sequence,';
+  let t;
+  if (e.open) t = `The size of ε can change this number. ${now}. ` + (on ? 'The number with a smaller ε is being worked out.' : e.open === 'check' ? 'The check with a smaller ε was stopped. Search again to run it.' : 'The search with a smaller ε was stopped. Search again to see that number.');
+  else if (e.to) t = `The size of ε changes this number. ${now}, and ${num(e.n)} with a smaller ε. ${stands} ${epsSet(e.to)} and search again.`;
+  else t = `The size of ε changes this number. ${now}. ${stands} ${e.n === null ? `the target is not reached with up to ${num(SS_NMAX)}` : `it is ${num(e.n)}`}.`;
+  return `<p class="warn-line" data-warn="eps-ss"><span class="ic" aria-hidden="true">!</span><span><b>Warning:</b> ${t}</span></p>`;
+}
 function testTypeSection() {
   const t = G.test, type = t.type;
   const groups = [...new Set(G.nodes.map(n => n.group).filter(Boolean))];
@@ -2013,6 +2032,7 @@ function renderTestPanel() {
         <p class="small muted">${touchWords(manual ? (pl ? 'Click any question on the drawing, or press "If it succeeds" below, to see where its share goes. p-values are ignored here.' : 'Click any hypothesis on the canvas, or Reject below, to see where its alpha goes. p-values are ignored.') : pl ? 'Questions outlined in green can be claimed now. Claim them in any order by clicking them, or let Run test choose.' : 'Hypotheses outlined in green can be rejected now. Reject them in any order by clicking them, or let Run test choose.')}</p>`;
     }
     const rejectable = inTest && !manual && !errs && !T.closed && isBonf() ? new Set(rejectableIds(T.st, pOf, G.alpha)) : new Set();
+    let long = inTest && manual && pl ? 16 : 0; /* the longest status, in letters; 16 for the button "If it succeeds" */
     const rows = G.nodes.map(n => {
       let w = n.w, status = '';
       if (inTest) {
@@ -2026,6 +2046,7 @@ function renderTestPanel() {
           else if (rejectable.has(n.id)) status = pl ? `<button class="btn small primary" data-action="reject" data-id="${n.id}" ${busy ? 'disabled' : ''} aria-label="Claim ${esc(n.label)}">Claim</button>` : `<button class="btn small primary" data-action="reject" data-id="${n.id}" ${busy ? 'disabled' : ''} aria-label="Reject ${esc(n.label)}">Reject</button>`;
           else status = T.done ? (pl ? '<span class="status-cell">✕ Not claimed</span>' : '<span class="status-cell">✕ Not rejected</span>') : '<span class="muted">Not yet</span>';
         }
+        if (status.includes('status-cell')) long = Math.max(long, status.replace(/<[^>]*>/g, '').length);
       }
       const p = parseP(n.p);
       const bad = Number.isNaN(p);
@@ -2033,8 +2054,12 @@ function renderTestPanel() {
       /* plain language: no weight column, the share as a percentage */
       return `<tr><th scope="row">${esc(n.label)}</th><td><input id="tp-${n.id}" data-p="${n.id}" value="${esc(n.p || '')}" class="${bad ? 'bad' : ''}" inputmode="decimal" autocomplete="off" aria-label="p-value for ${esc(n.label)}" placeholder="p"></td>${pl ? '' : `<td>${esc(fmt(w))}</td>`}<td>${pl ? pctWords(lvl) : fmtNum(lvl)}</td>${inTest ? `<td>${status}</td>` : ''}</tr>`;
     }).join('');
-    if (G.nodes.length) h += pl ? `<table class="t"><thead><tr><th scope="col">Question</th><th scope="col">p-value</th><th scope="col">${inTest ? 'Share now' : 'Share at the start'}</th>${inTest ? '<th scope="col">Result</th>' : ''}</tr></thead><tbody>${rows}</tbody></table>`
-      : `<table class="t"><thead><tr><th scope="col">Hyp.</th><th scope="col">p-value</th><th scope="col">${inTest ? 'Weight now' : 'Weight'}</th><th scope="col">${inTest ? 'Level now' : 'Level'}</th>${inTest ? '<th scope="col">Status</th>' : ''}</tr></thead><tbody>${rows}</tbody></table>`;
+    /* 1.8.4: during a test the table has a status column, so on a phone it needs less space between its columns (t-status in
+       head.html). --w is the length of the longest status, such as "✕ Not rejected": the column is that wide where there
+       is room. */
+    const tCls = inTest ? 't t-status' : 't', last = long ? ` style="--w:${long}"` : '';
+    if (G.nodes.length) h += pl ? `<table class="${tCls}"><thead><tr><th scope="col">Question</th><th scope="col">p-value</th><th scope="col">${inTest ? 'Share now' : 'Share at the start'}</th>${inTest ? `<th scope="col"${last}>Result</th>` : ''}</tr></thead><tbody>${rows}</tbody></table>`
+      : `<table class="${tCls}"><thead><tr><th scope="col">Hyp.</th><th scope="col">p-value</th><th scope="col">${inTest ? 'Weight now' : 'Weight'}</th><th scope="col">${inTest ? 'Level now' : 'Level'}</th>${inTest ? `<th scope="col"${last}>Status</th>` : ''}</tr></thead><tbody>${rows}</tbody></table>`;
     const badP = G.nodes.filter(n => Number.isNaN(parseP(n.p)));
     if (badP.length) h += `<p class="err-text">✕ ${badP.map(n => esc(n.label)).join(', ')}: a p-value must be a number between 0 and 1.</p>`;
     const missing = G.nodes.filter(n => parseP(n.p) == null);
@@ -2230,7 +2255,7 @@ function renderPowerPanel() {
         <div class="row-actions"><button class="btn small" data-action="sim-clear">Clear comparison</button></div>`, `${SIM.runs.length} kept`);
     }
     /* 1.6.0: the sample size section, closed by default */
-    h += det('det-ss', 'Sample size', ssSectionHTML(), SS.run ? 'searching' : SS.result && SS.result.r.reached ? `${SS.result.r.n.toLocaleString('en-GB')} per group${SS.result.inp.ratio !== 1 ? ' (control)' : ''}` : '');
+    h += det('det-ss', 'Sample size', ssSectionHTML(), ssNote());
     h += det('det-simr', `Check it in R with ${isEntangled(G) ? 'gMCP' : 'graphicalMCP'}`, `<pre class="code" id="simRCode">${esc(powerRCode())}</pre><div class="row-actions"><button class="btn small" data-action="sim-copy-r">Copy</button></div><p class="small muted">Check the argument names with <code>?graph_calculate_power</code> for your installed version.</p>`);
     el.innerHTML = h;
   });
@@ -2297,14 +2322,13 @@ function runSim() {
     } catch (err) { SIM.error = err.message; renderPowerPanel(); return; }
   } else testNote = 'Bonferroni' + (G.test.upscale ? ' (upscale is ignored in the step-by-step Bonferroni test)' : '');
   /* 1.8.3: with ε in the graph, the first EPS_TRIALS trials are tested again with ε at each of the two smaller values. The
-     first test of each trial is the one runShortcut() did before, so the powers themselves do not change. With more than 12
-     hypotheses only the larger of the two: at 1e-30, products of many ε can fall below the smallest number there is. */
+     first test of each trial is the one runShortcut() did before, so the powers themselves do not change. */
   let eps = null;
-  const small = isBonf() ? EPS_SMALLER.slice(0, m <= 12 ? 2 : 1).map(to => [to, smallEpsGraph(G, to)]).filter(x => x[1]) : [];
+  const small = epsSmallGraphs();
   if (small.length) {
     const o2 = new Uint8Array(m), rule = sIdx.length ? SIM.success.rule : '';
     const won = o => (rule === 'all' ? sIdx.every(i => o[i]) : sIdx.some(i => o[i])) ? 1 : 0;
-    eps = { n: 0, success: !!rule, sig: epsSig(), at: small.map(([to, H]) => ({ to, fg: floatGraph(H), d: Array(m).fill(0), s: 0 })) };
+    eps = { n: 0, success: !!rule, sig: epsSig(), at: small.map(g => ({ to: g.to, fg: g.fg, d: Array(m).fill(0), s: 0 })) };
     tester = (p, out) => {
       runShortcut(fg, p, G.alpha, out);
       if (eps.n >= EPS_TRIALS) return;
@@ -2318,7 +2342,8 @@ function runSim() {
   }
   const total = SIM.n, sig = powerSig();
   const corrText = (SIM.useMatrix ? 'set pair by pair' : `${Number(SIM.rho)} for every pair`) + corrCapText(capped);
-  const successText = success ? `${success.rule} of ${sIdx.map(i => G.nodes[i].label).join(', ')}` : '';
+  /* only with hypotheses ticked under Define success: with a gain function alone there is no such rule (1.8.4) */
+  const successText = sIdx.length ? `${success.rule} of ${sIdx.map(i => G.nodes[i].label).join(', ')}` : '';
   const labels = G.nodes.map(n => n.label), pwTxt = pw.map(x => fmtNum(x, 4));
   SIM.running = { done: 0, total };
   renderPowerPanel();
@@ -2386,32 +2411,49 @@ function runSampleSize() {
   const ids = G.nodes.map(n => n.id), sIdx = SIM.success.ids.map(id => ids.indexOf(id)).filter(i => i >= 0);
   const success = sIdx.length ? { idx: sIdx, rule: SIM.success.rule } : null;
   let job;
-  try { job = sampleSizeJob({ fg, alpha, L: cc.L, tester: tt.tester, d: inp.d, f: inp.f, success, target: inp.target, nSim: SIM.n }); }
+  try { job = sampleSizeEpsJob({ fg, alpha, L: cc.L, tester: tt.tester, d: inp.d, f: inp.f, success, target: inp.target, nSim: SIM.n }, epsSmallGraphs(true), isBonf() ? epsLimitGraph(G) : null); }
   catch (err) { return fail(err.message); }
   const run = {
-    job, sig: ssSig(), ids, labels: G.nodes.map(n => n.label), inp, alpha, nSim: SIM.n, testNote: tt.testNote, success,
+    job, sig: ssSig(), epsSig: epsSig(), ids, labels: G.nodes.map(n => n.label), inp, alpha, nSim: SIM.n, testNote: tt.testNote, success,
     corr: SIM.useMatrix ? null : Number(SIM.rho), corrRows: G.nodes.map(x => G.nodes.map(y => (x.id === y.id ? 1 : Number(corrOf(x.id, y.id))))),
     successText: success ? `${success.rule} of ${sIdx.map(i => G.nodes[i].label).join(', ')}` : 'at least one rejected',
     corrText: (SIM.useMatrix ? 'set pair by pair' : `${Number(SIM.rho)} for every pair`) + corrCapText(cc.capped)
   };
   SS.run = run;
   renderPowerPanel();
+  let drawn = ''; /* the phase that the page shows, once the number is there */
   const step = () => {
     if (SS.run !== run) return; /* stopped */
     const t0 = performance.now();
     let fin = false;
     while (!(fin = job.step(200)) && performance.now() - t0 < 40) { /* about 40 ms of work, then let the page answer */ }
-    if (fin) {
-      SS.run = null;
-      SS.result = Object.assign({}, run, { job: null, r: job.result });
-      renderPowerPanel();
-      return;
+    /* 1.8.4: the number is there as soon as the first search ends. What follows from the size of ε is worked out behind
+       it, but not once an input has changed: the number is out of date then, and the second one would be too. */
+    if (fin || (drawn && run.sig !== ssSig())) SS.run = null;
+    if (job.result && (!SS.run || drawn !== job.phase)) {
+      SS.result = Object.assign({}, run, { job: null, of: run, r: job.result, eps: job.eps });
+      if (drawn) ssRefresh(); else renderPowerPanel();
+      drawn = job.phase;
     }
-    const pr = $('ssProgress'); if (pr) pr.textContent = `Searching: ${Math.round(100 * job.progress())}% done`;
+    if (!SS.run) return;
+    const pr = $('ssProgress'); if (pr) pr.textContent = ssProgressText(job);
     setTimeout(step, 0);
   };
   setTimeout(step, 0);
 }
+/* The number is on the page already, and only what follows from the size of ε has changed: the warning, the buttons, the
+   progress text and the note beside the section's title. Drawing the whole panel again would lose what is being typed into
+   a box. When the result is out of date, all of it is drawn again, with the notice; there is no box in it. */
+function ssRefresh() {
+  const R = SS.result, cur = R.sig === ssSig(), at = $(cur ? 'ssEps' : 'ssResult'), row = $('ssButtons'), pr = $('ssProgress'), note = document.querySelector('#det-ss > summary .sum-note');
+  if (!at || !row || !pr || !note) { renderPowerPanel(); return; }
+  at.innerHTML = cur ? epsSampleSizeLine(R) : ssResultHTML();
+  row.innerHTML = ssButtonsHTML(); pr.textContent = SS.run ? ssProgressText(SS.run.job) : ''; note.textContent = ssNote();
+}
+/* The note beside the section's title */
+const ssNote = () => (SS.run ? 'searching' : SS.result && SS.result.r.reached ? `${SS.result.r.n.toLocaleString('en-GB')} per group${SS.result.inp.ratio !== 1 ? ' (control)' : ''}` : '');
+const ssButtonsHTML = () => `<button class="btn primary" data-action="ss-run" ${SS.run || hasErrors() ? 'disabled' : ''}>${SS.run ? 'Searching…' : 'Find the sample size'}</button>${SS.run ? '<button class="btn" data-action="ss-stop">Stop</button>' : ''}`;
+const ssProgressText = job => (job.phase === 'check' ? 'Checking the size of ε' : `${job.phase === 'again' ? 'Searching with a smaller ε' : 'Searching'}: ${Math.round(100 * job.progress())}% done`);
 /* A small picture of power against n from lo to hi (exact for those trials at each n), with the target and n marked */
 function ssCurveSVG(R) {
   const r = R.r, W = 360, H = 150, L = 46, Rt = 12, T = 10, B = 34;
@@ -2448,10 +2490,15 @@ function ssSectionHTML() {
     <table class="t"><thead><tr><th scope="col">Hyp.</th><th scope="col">Effect</th><th scope="col">Patients (%)</th></tr></thead><tbody>${rows}</tbody></table>
     <div class="form"><label for="ss-ratio">Allocation ratio, treatment to control <span class="hint">1 for equal groups; 2 for two on treatment for each on control</span><input class="txt" id="ss-ratio" value="${esc(SS.ratio)}" inputmode="decimal" style="max-width:8em"></label>
     <label for="ss-target">Target power to succeed (%)<input class="txt" id="ss-target" value="${esc(SS.target)}" inputmode="decimal" style="max-width:8em"></label></div>
-    <div class="row-actions" style="align-items:center"><button class="btn primary" data-action="ss-run" ${SS.run || hasErrors() ? 'disabled' : ''}>${SS.run ? 'Searching…' : 'Find the sample size'}</button>${SS.run ? '<button class="btn" data-action="ss-stop">Stop</button>' : ''}</div>
-    <div id="ssProgress" class="progress" aria-live="polite">${SS.run ? `Searching: ${Math.round(100 * SS.run.job.progress())}% done` : ''}</div>`;
+    <div class="row-actions" id="ssButtons" style="align-items:center">${ssButtonsHTML()}</div>
+    <div id="ssProgress" class="progress" aria-live="polite">${SS.run ? ssProgressText(SS.run.job) : ''}</div>`;
   if (SS.error) h += `<p class="err-text" role="alert">✕ ${esc(SS.error)}</p>`;
+  return h + `<div id="ssResult" class="as-is">${ssResultHTML()}</div>`;
+}
+/* The section's result, below its boxes and buttons */
+function ssResultHTML() {
   const R = SS.result;
+  let h = '';
   if (R) {
     const r = R.r, pc = x => (100 * x).toFixed(1) + '%', se = x => (100 * x).toFixed(1);
     if (R.sig !== ssSig()) h += '<div class="stale">! The graph, &alpha;, test, correlations, success rule or sample size settings have changed since this search. Search again to update.</div>';
@@ -2464,6 +2511,7 @@ function ssSectionHTML() {
         <dt>Power to succeed</dt><dd><b>${ssPct(r.power, r.target)}</b> <span class="muted">&plusmn; ${se(r.se)} (1 SE)</span></dd>
         ${r.prev ? `<dt>With ${r.prev.n.toLocaleString('en-GB')}</dt><dd>${ssPct(r.prev.power, r.target)} <span class="muted">&plusmn; ${se(r.prev.se)} (1 SE)</span></dd>` : ''}
         <dt>Allowing for simulation error</dt><dd>${nL === nU && !r.rangeOpen[0] && !r.rangeOpen[1] ? nL.toLocaleString('en-GB') : `${r.rangeOpen[0] ? 'up to ' : ''}${nL.toLocaleString('en-GB')} to ${nU.toLocaleString('en-GB')}${r.rangeOpen[1] ? ' or more' : ''}`}</dd></dl>
+        <div id="ssEps" class="as-is">${R.sig === ssSig() ? epsSampleSizeLine(R) : ''}</div>
         <table class="t"><thead><tr><th scope="col">Hyp.</th><th scope="col" class="num">Effect</th><th scope="col" class="num">Patients</th><th scope="col" class="num">Power alone at ${r.n.toLocaleString('en-GB')}</th></tr></thead><tbody>${R.labels.map((l, i) => `<tr><th scope="row">${esc(l)}</th><td class="num">${fmtNum(R.inp.d[i])}</td><td class="num">${fmtNum(R.inp.share[i])}%</td><td class="num">${pc(r.alone[i])}</td></tr>`).join('')}</tbody></table>
         ${ssCurveSVG(R)}
         <p class="small muted">Success: ${esc(R.successText)}. Test: ${esc(R.testNote)}. Correlation: ${esc(R.corrText)}. Seed 2009, the same trials at every n. The range is where power plus or minus 1.96 standard errors reaches the target.${R.inp.ratio !== 1 ? ' The treatment group is rounded up.' : ''}</p>

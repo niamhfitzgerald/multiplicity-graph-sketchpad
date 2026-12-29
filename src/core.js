@@ -1,7 +1,7 @@
 'use strict';
 /* Version shown in About, the footer and the exports. Bump on every published change. */
-const APP_VERSION = '1.8.3';
-const APP_DATE = '2026-12-28';
+const APP_VERSION = '1.8.4';
+const APP_DATE = '2026-12-29';
 /* Public home of the source; shown in About when set. Repository name: multiplicity-graph-sketchpad. */
 const REPO_URL = 'https://github.com/niamhfitzgerald/multiplicity-graph-sketchpad';
 /* The author's LinkedIn profile; the header byline and About link to it. */
@@ -296,11 +296,12 @@ const EPS_SMALLER = ['1/1000000000', '1e-30'], EPS_LARGEST = Q.make(1n, 100n), E
 function epsNames(G, to = EPS_SMALLER[1]) { return Object.keys(G.vars || {}).filter(v => /^(ε|eps|epsilon)(_?\d+)?$/.test(v) && Q.cmp(G.vars[v], Q.parse(to)) > 0 && Q.cmp(G.vars[v], EPS_LARGEST) <= 0); }
 /* G with those variables at the value to, as a copy. null when it has none, or when the copy is not a valid graph: with
    1-ε on one arrow and the number 0.001 on another, a smaller ε makes the row add up to more than 1. */
-function smallEpsGraph(G, to = EPS_SMALLER[0]) {
-  const names = epsNames(G, to);
+function smallEpsGraph(G, to = EPS_SMALLER[0]) { return epsCopy(G, epsNames(G, to), () => Q.parse(to)); }
+/* The copy itself: valueOf gives the new value of each variable in names */
+function epsCopy(G, names, valueOf) {
   if (!names.length) return null;
   let H = deserializeGraph(serializeGraph(G), true).G;
-  for (const v of names) H.vars[v] = Q.parse(to);
+  for (const v of names) H.vars[v] = valueOf(v);
   evaluateGraph(H);
   if (isEntangled(H)) H = entSync(H);
   return validateGraph(H, Q.fmt).some(x => x.level === 'error') ? null : H;
@@ -3780,9 +3781,10 @@ function dropFloat(m, g, d, act, j) {
 }
 /* d for arrays that come without it: from the row sums, so only as exact as they are */
 function leftFloat(m, g) { return Float64Array.from({ length: m }, (_, l) => { let s = 0; for (let k = 0; k < m; k++) s += g[l * m + k]; return 1 - s; }); }
-/* Shortcut on float arrays for either kind of graph; out[i] = 1 if H_i is rejected */
+/* Shortcut on float arrays for either kind of graph, or for ε infinitely small (epsLimitGraph); out[i] = 1 if H_i is rejected */
 function runShortcut(fg, p, alpha, out) {
-  if (fg.comps) shortcutFloatEntangled(fg.m, fg.comps, fg.c, p, alpha, out); else shortcutFloat(fg.m, fg.w, fg.g, p, alpha, out, fg.d);
+  if (fg.limit) shortcutLimit(fg, p, alpha, out);
+  else if (fg.comps) shortcutFloatEntangled(fg.m, fg.comps, fg.c, p, alpha, out); else shortcutFloat(fg.m, fg.w, fg.g, p, alpha, out, fg.d);
 }
 /* Algorithm 1 of Maurer and Bretz (2013, p. 1743) on float arrays: test at sum_h c_h w_hi alpha, then update every
    component separately after each rejection */
@@ -3817,6 +3819,93 @@ function shortcutFloat(m, w0, g0, p, alpha, out, d0) {
     const wj = w[j];
     for (let l = 0; l < m; l++) if (act[l]) w[l] += wj * g[j * m + l];
     dropFloat(m, g, d, act, j); w[j] = 0;
+  }
+}
+/* ---------- ε infinitely small (1.8.4) ----------
+   ε stands for an infinitely small weight (Bretz et al., 2009, section 3.3): level passes along an ε edge only when no other
+   route is open. Any number typed for ε is too large for a p-value that is small enough, and p-values fall fast as the
+   number of patients grows. So the Sample size section compares with the procedure for every ε that is small enough.
+   Each weight is kept as its first term, c times ε to the power k, in two arrays: 1 - ε is 1, and ε/3 is a third of ε. The
+   update of the graph, added up as in dropFloat(), only adds, multiplies and divides numbers of 0 or more. Nothing cancels,
+   so the first terms are enough: in a sum the lower power wins, and at equal powers the numbers add; in a product the
+   powers add. A hypothesis whose weight has a power above 0 holds only what ε edges passed on early. It cannot be rejected,
+   however small its p-value is. A weight of 0 has the power Infinity. */
+/* G in this form, for runShortcut(). Several ε variables (ε, ε1, ...) become small in proportion, so the shares they give stay
+   in the ratio that the user typed. null when G has no small ε, or when it is not valid with a smaller one, as in
+   smallEpsGraph(). The first term of a weight is read off its exact values with ε at 1e-20 and at 1e-40. */
+function epsLimitGraph(G) {
+  const names = epsNames(G, '0'), m = G.nodes.length, pow = e => Q.make(10n ** BigInt(e), 1n);
+  if (!names.length) return null;
+  const top = names.map(v => G.vars[v]).reduce((a, b) => (Q.cmp(a, b) < 0 ? b : a));
+  const at = e => epsCopy(G, names, v => Q.div(G.vars[v], Q.mul(top, pow(e)))), A = at(20), B = at(40);
+  if (!A || !B) return null;
+  const put = (x, name, i, a, b) => {
+    if (Q.isZero(a) || Q.isZero(b)) return;
+    const k = Math.round(Math.log10(Q.toNum(Q.div(a, b))) / 20);
+    x[name][i] = Q.toNum(Q.mul(a, pow(20 * k))); x[name + 'k'][i] = k;
+  };
+  const exact = H => {
+    const idx = new Map(H.nodes.map((n, i) => [n.id, i])), g = Array(m * m).fill(Q.ZERO), d = Array(m).fill(Q.ONE);
+    for (const e of H.edges) g[idx.get(e.from) * m + idx.get(e.to)] = e.g; /* the same arrow twice: the last one counts */
+    g.forEach((q, k) => { if (!Q.isZero(q)) { const i = Math.floor(k / m); d[i] = Q.sub(d[i], q); } });
+    return { w: H.nodes.map(n => n.w), g, d };
+  };
+  const views = H => (isEntangled(H) ? H.ent.comps.map((_, k) => entViewGraph(H, k)) : [H]), VB = views(B);
+  const comps = views(A).map((X, h) => {
+    const x = {}, a = exact(X), b = exact(VB[h]);
+    for (const n of ['w', 'g', 'd']) { x[n] = new Float64Array(a[n].length); x[n + 'k'] = new Float64Array(a[n].length).fill(Infinity); a[n].forEach((q, i) => put(x, n, i, q, b[n][i])); }
+    return x;
+  });
+  const cs = { c: new Float64Array(comps.length), ck: new Float64Array(comps.length).fill(Infinity) };
+  comps.forEach((_, h) => (isEntangled(G) ? put(cs, 'c', h, A.ent.c[h], B.ent.c[h]) : put(cs, 'c', h, Q.ONE, Q.ONE)));
+  return { m, limit: true, comps, c: cs.c, ck: cs.ck };
+}
+/* dropFloat() on first terms: x is a component, { g, gk, d, dk } */
+function dropLimit(m, x, act, j) {
+  const { g, gk, d, dk } = x, jm = j * m;
+  for (let l = 0; l < m; l++) {
+    if (!act[l]) continue;
+    const lm = l * m, a = g[lm + j], ak = gk[lm + j];
+    if (a > 0) {
+      let r = d[l], rk = dk[l];
+      if (d[j] > 0) { const k = ak + dk[j]; if (k < rk) { r = a * d[j]; rk = k; } else if (k === rk) r += a * d[j]; }
+      let den = r, denk = rk;
+      for (let k = 0; k < m; k++) {
+        if (!act[k] || k === l) continue;
+        const at = lm + k, b = g[jm + k];
+        if (b > 0) { const q = ak + gk[jm + k]; if (q < gk[at]) { g[at] = a * b; gk[at] = q; } else if (q === gk[at]) g[at] += a * b; }
+        if (g[at] > 0) { if (gk[at] < denk) { den = g[at]; denk = gk[at]; } else if (gk[at] === denk) den += g[at]; }
+      }
+      if (den > 0) {
+        for (let k = 0; k < m; k++) if (act[k] && k !== l && g[lm + k] > 0) { g[lm + k] /= den; gk[lm + k] -= denk; }
+        d[l] = r / den; dk[l] = r > 0 ? rk - denk : Infinity;
+      } else { for (let k = 0; k < m; k++) { g[lm + k] = 0; gk[lm + k] = Infinity; } d[l] = 1; dk[l] = 0; }
+    }
+    g[lm + j] = 0; gk[lm + j] = Infinity; g[lm + l] = 0; gk[lm + l] = Infinity;
+  }
+  for (let k = 0; k < m; k++) { g[jm + k] = 0; gk[jm + k] = Infinity; }
+}
+/* The shortcut on first terms, for either kind of graph */
+function shortcutLimit(fg, p, alpha, out) {
+  const { m, c, ck } = fg, act = new Uint8Array(m).fill(1);
+  const comps = fg.comps.map(x => ({ w: x.w.slice(), wk: x.wk.slice(), g: x.g.slice(), gk: x.gk.slice(), d: x.d.slice(), dk: x.dk.slice() }));
+  out.fill(0);
+  for (;;) {
+    let j = -1;
+    for (let i = 0; i < m && j < 0; i++) {
+      if (!act[i]) continue;
+      let s = 0; /* what is left of its weight when ε goes to 0 */
+      for (let h = 0; h < comps.length; h++) if (ck[h] + comps[h].wk[i] === 0) s += c[h] * comps[h].w[i];
+      if (s > 0 && p[i] <= s * alpha * (1 + 1e-12)) j = i;
+    }
+    if (j < 0) return;
+    act[j] = 0; out[j] = 1;
+    for (const x of comps) {
+      const { w, wk, g, gk } = x, jm = j * m;
+      if (w[j] > 0) for (let l = 0; l < m; l++) if (act[l] && g[jm + l] > 0) { const k = wk[j] + gk[jm + l]; if (k < wk[l]) { w[l] = w[j] * g[jm + l]; wk[l] = k; } else if (k === wk[l]) w[l] += w[j] * g[jm + l]; }
+      w[j] = 0; wk[j] = Infinity;
+      dropLimit(m, x, act, j);
+    }
   }
 }
 /* Runs n simulations and adds to tallies; success: {idx: [...], rule: 'any'|'all'} or null. If success.gain is a
@@ -6907,16 +6996,19 @@ function runLiteratureSelfTests() {
   });
   /* 1.8.3: the size of ε. Families tested in sequence with Holm inside each, written as an ordinary graph with ε arrows:
      inside a family of m each arrow is (1 − ε)/(m − 1), and ε is shared equally over the next family. */
-  check('Families of 3, 3, 2 and 2 hypotheses in sequence, Holm inside each, as an ordinary graph with ε arrows (the structure of Grayling et al., 2027, Fig. 1E, p. 4), α 0.025, p = (0.001, 0.002, 0.003; 0.2, 0.004, 0.005; 0.000002, 0.03; 0.04, 0.05). H4 keeps the second family open. With ε = 1/1000, H7 still has level 0.00001665 and is rejected; with ε = 1/1000000000 it is not, and the Test tab says so. With p = 0.02498 for H4 (above its level 0.024967 with ε = 1/1000, below 0.025) H4 is the one that changes', () => {
-    const fam = [[0, 1, 2], [3, 4, 5], [6, 7], [8, 9]], edges = [];
-    fam.forEach((A, k) => {
-      const N = fam[k + 1];
+  const inSequence = sizes => {
+    let k = 0; const fam = sizes.map(m => Array.from({ length: m }, () => k++)), edges = [];
+    fam.forEach((A, f) => {
+      const N = fam[f + 1];
       for (const a of A) {
         for (const b of A) if (a !== b) edges.push({ from: String(a), to: String(b), weight: N ? '0' : `1/${A.length - 1}`, expr: N ? `(1-ε)/${A.length - 1}` : undefined });
         if (N) for (const b of N) edges.push({ from: String(a), to: String(b), weight: '0', expr: `ε/${N.length}` });
       }
     });
-    const G = deserializeGraph({ format: 'multiplicity-graph', alpha: 0.025, nodes: Array.from({ length: 10 }, (_, i) => ({ id: String(i), label: 'H' + (i + 1), weight: i < 3 ? '1/3' : '0', x: 0, y: 0 })), edges }, true).G;
+    return deserializeGraph({ format: 'multiplicity-graph', alpha: 0.025, nodes: Array.from({ length: k }, (_, i) => ({ id: String(i), label: 'H' + (i + 1), weight: i < sizes[0] ? `1/${sizes[0]}` : '0', x: 0, y: 0 })), edges }, true).G;
+  };
+  check('Families of 3, 3, 2 and 2 hypotheses in sequence, Holm inside each, as an ordinary graph with ε arrows (the structure of Grayling et al., 2027, Fig. 1E, p. 4), α 0.025, p = (0.001, 0.002, 0.003; 0.2, 0.004, 0.005; 0.000002, 0.03; 0.04, 0.05). H4 keeps the second family open. With ε = 1/1000, H7 still has level 0.00001665 and is rejected; with ε = 1/1000000000 it is not, and the Test tab says so. With p = 0.02498 for H4 (above its level 0.024967 with ε = 1/1000, below 0.025) H4 is the one that changes', () => {
+    const G = inSequence([3, 3, 2, 2]);
     const p = [0.001, 0.002, 0.003, 0.2, 0.004, 0.005, 0.000002, 0.03, 0.04, 0.05], pOf = id => p[+id];
     const labels = ids => ids.slice().sort((a, b) => a - b).map(id => 'H' + (+id + 1)).join(' ');
     const now = runProcedure(stateFromGraph(G), pOf, 0.025).order, H = smallEpsGraph(G);
@@ -6934,6 +7026,22 @@ function runLiteratureSelfTests() {
     if (!e || e.gained.join() !== 'H4' || e.lost.length) return `with p = 0.02498 for H4: ${JSON.stringify(e)}`;
     p[3] = 0.2; p[6] = 0.01;
     return epsDecides(G, pOf, runProcedure(stateFromGraph(G), pOf, 0.025).order) === null || 'a line although nothing depends on ε';
+  });
+  /* 1.8.4: the sample size depends on the size of ε in the same way */
+  check('Sample size and the size of ε (1.8.4), families of hypotheses in sequence with Holm inside each, 80% power, α 0.025, 10,000 trials. Families of 6, 2 and 2, effect 0.3 (0.2 for H4), correlation 0.5, H7 or H8: 340 per group with ε = 1/1000, but with ε = 1/1000000000 the power there is 69.8%, and 414 are needed. Families of 2 and 2, effects 0.4, 0.11, 0.38 and 0.31, correlation 0.3, H3 and H4: 495, and ε has to be 1e-30 to give the 1,307 of testing strictly in sequence. With no effect for H2 in families of 2 and 1, H3 has no such number. On improved parallel gatekeeping the size of ε makes no difference', () => {
+    const run = (G, d, rho, success, nSim) => {
+      const m = G.nodes.length, j = sampleSizeEpsJob({ fg: floatGraph(G), alpha: 0.025, L: cholesky(ssCS(m, rho), m, true), tester: null, d, f: d.map(() => 0.5), success, target: 0.8, nSim }, EPS_SMALLER.map(to => ({ to, fg: floatGraph(smallEpsGraph(G, to)) })), epsLimitGraph(G));
+      while (!j.step(1e9)) { /* next pass */ }
+      return j;
+    };
+    /* another browser's Math.log and Math.cos may move a trial or two */
+    const about = (x, n) => Math.abs(x - n) <= Math.max(1, 0.002 * n), P = load(templateJSON('improvedParallel'));
+    const a = run(inSequence([6, 2, 2]), Array.from({ length: 10 }, (_, i) => (i === 3 ? 0.2 : 0.3)), 0.5, { idx: [6, 7], rule: 'any' }, 10000);
+    if (!about(a.result.n, 340) || !a.eps || a.eps.to !== '1/1000000000' || !about(a.eps.n, 414)) return `6, 2 and 2: ${a.result.n}, ${JSON.stringify(a.eps)}`;
+    const b = run(inSequence([2, 2]), [0.4, 0.11, 0.38, 0.31], 0.3, { idx: [2, 3], rule: 'all' }, 10000);
+    if (!about(b.result.n, 495) || !b.eps || b.eps.to !== '1e-30' || !about(b.eps.n, 1307)) return `2 and 2: ${b.result.n}, ${JSON.stringify(b.eps)}`;
+    const c = run(inSequence([2, 1]), [0.3, 0, 0.3], 0.5, { idx: [2], rule: 'any' }, 2000), d = run(P, P.nodes.map(() => 0.3), 0.5, null, 2000);
+    return (c.result.reached && c.eps && c.eps.to === null && c.eps.n === null && d.result.reached && d.eps === null) || `no effect for H2: ${JSON.stringify(c.eps)}; improved parallel gatekeeping: ${JSON.stringify(d.eps)}`;
   });
   return res;
 }
@@ -7713,6 +7821,49 @@ function sampleSizeRun(spec) { const j = sampleSizeJob(spec); while (!j.step(1e9
 function sampleSizePowerAt(r, n) {
   if (n < r.lo || n > r.hi) return null;
   return r.cum[n - r.lo] / r.nSim;
+}
+/* The search with the size of ε in mind (1.8.4), for the Bonferroni test. For families tested in sequence, ε = 1/1000 can
+   give too few patients. small: the graph with ε at each smaller value, as [{ to, fg }], the larger value first. least:
+   the graph with ε infinitely small (epsLimitGraph), or null when there is no ε to look at; then this is sampleSizeJob().
+   1. The search itself. result is set as soon as it ends, and is what sampleSizeJob() gives.
+   2. The check: the first EPS_TRIALS trials are tested again at that n with least. When the power to succeed moves by less
+      than 0.5 points (the limit of the Power tab's warning), there is nothing to say, and eps is null.
+   3. The search with each value in small in turn, until the check passes at the n it finds. eps is then { to, n }: the
+      trials are the same, so a user who sets ε to that value and searches again finds that n, with no warning. As n grows
+      the p-values fall, so a value that is small enough at one n may not be at another (review of 1.8.4).
+   4. When no value in small will do, the search with least: eps is { to: null, n }, with n null when the target is not
+      reached by nMax. That happens when an earlier family is unlikely ever to be complete, as with an effect of 0.
+   phase is 'search', 'check' (step 2) or 'again' (steps 3 and 4). While steps 2 to 4 go on, eps is { open: phase }, and
+   progress() starts from 0 at each search. eps is null at the end when the number stays the same. */
+function sampleSizeEpsJob(spec, small, least) {
+  const m = spec.fg.m, K = Math.min(spec.nSim, EPS_TRIALS), lim = 0.005 * K, set = !!(spec.success && spec.success.idx && spec.success.idx.length);
+  const queue = least ? [...(small || []), { to: null, fg: least }] : [];
+  let now = { fg: spec.fg }, job = sampleSizeJob(spec), check = null;
+  const out = { result: null, eps: null, phase: 'search', progress: () => job.progress() };
+  const next = () => { now = queue.shift(); job = sampleSizeJob(Object.assign({}, spec, { fg: now.fg })); check = null; return false; };
+  const end = eps => { out.eps = eps && eps.n === out.result.n ? null : eps; return true; };
+  out.step = budget => {
+    if (!check) {
+      if (!job.step(budget)) return false;
+      const r = job.result, first = !out.result;
+      if (first) { out.result = r; if (!r.reached || !queue.length) return true; out.phase = 'check'; out.eps = { open: 'check' }; }
+      if (now.to === null) return end({ to: null, n: r.reached ? r.n : null });
+      if (!r.reached) return next();
+      /* a Power tab pass at n for each graph: the same generator, seed and means as the search */
+      check = [now.fg, least].map(fg => ({ fg, norm: normalGen(mulberry32(spec.seed == null ? 2009 : spec.seed)), tally: { n: 0, rej: Array(m).fill(0), any: 0, all: 0, total: 0, custom: 0 } }));
+      return false;
+    }
+    for (const g of check) simulateChunk(g.fg, job.result.mean, spec.L, spec.alpha, Math.min(100, K - g.tally.n), g.norm, g.tally, spec.success);
+    if (check[0].tally.n < K) return false;
+    const won = check.map(g => (set ? g.tally.custom : g.tally.any)), same = Math.abs(won[0] - won[1]) < lim;
+    /* With more than 12 hypotheses the quick arithmetic can lose products of many ε at 1e-30. Some hypothesis is then
+       rejected less often, so that value is not one to type (review of 1.8.4). */
+    const lost = !!now.to && check[1].tally.rej.some((x, i) => x - check[0].tally.rej[i] >= lim);
+    if (same && !lost) return end(now.to ? { to: now.to, n: job.result.n } : null);
+    out.phase = 'again'; out.eps = { open: 'again' };
+    return next();
+  };
+  return out;
 }
 
 /* ---------- multigrain script writer ----------
