@@ -7987,6 +7987,223 @@ async function step(name, fn) {
     if (errs.length) out += `page errors ${JSON.stringify([...new Set(errs)].slice(0, 2))}. `;
     if (out) return out;
   });
+  /* 1.8.4: the size of ε in the Sample size section. Families of 6, 2 and 2 hypotheses tested in sequence with Holm inside
+     each (the third strategy in Grayling et al., 2027, Fig. 1, p. 4), effect 0.3 for each hypothesis and 0.2 for H4 */
+  const ssEpsPage = async p => {
+    const flat = t => t.replace(/\s+/g, ' ').replace(/^! /, '').trim(), x = { flat };
+    x.line = async () => (await p.locator('[data-warn="eps-ss"]').allInnerTexts()).map(flat).join(' | ');
+    x.tab = k => p.evaluate(v => setTab(v), k);
+    x.open = async id => { const d = p.locator('#' + id); if (!(await d.evaluate(e => e.open))) { await d.locator('summary').first().click(); await p.waitForTimeout(60); } };
+    x.box = async (sel, v) => { await p.fill(sel, v); await p.press(sel, 'Tab'); await p.waitForTimeout(60); };
+    x.find = async () => { await p.click('#tab-power [data-action="ss-run"]'); await p.waitForFunction(() => !SS.run && (SS.result || SS.error), null, { timeout: 60000 }); await p.waitForTimeout(60); };
+    x.eps = async v => { await x.tab('graph'); await x.open('det-vars'); await p.fill('[data-var="ε"]', v); await p.press('[data-var="ε"]', 'Enter'); await p.waitForTimeout(120); await x.tab('power'); };
+    /* the families with the given sizes, their effects typed into the boxes, and success = any (or all) of the hypotheses at late */
+    x.load = async (sizes, d, sims, late, rho = '0.5', rule = 'any') => {
+      await p.evaluate(([sizes, sims, rho]) => {
+        let k = 0; const fam = sizes.map(m => Array.from({ length: m }, () => k++)), edges = [], nodes = [];
+        fam.forEach((A, f) => { A.forEach((i, j) => nodes.push({ id: String(i), label: 'H' + (i + 1), weight: f ? '0' : `1/${A.length}`, x: 160 * j, y: 200 * f })); const N = fam[f + 1]; for (const i of A) { for (const j of A) if (j !== i) edges.push(Object.assign({ from: String(i), to: String(j) }, N ? { weight: '0', expr: `(1-ε)/${A.length - 1}` } : { weight: `1/${A.length - 1}` })); if (N) for (const j of N) edges.push({ from: String(i), to: String(j), weight: '0', expr: `ε/${N.length}` }); } });
+        loadGraph({ format: 'multiplicity-graph', alpha: 0.025, nodes, edges }); SIM.n = sims; SIM.rho = rho; SS.ratio = '1'; SS.target = '80';
+      }, [sizes, sims, rho]);
+      await x.tab('power'); await x.open('det-ss'); await p.waitForTimeout(80);
+      for (let i = 0; i < d.length; i++) await x.box('#ssd-' + await p.evaluate(k => G.nodes[k].id, i), d[i]);
+      await p.evaluate(([late, rule]) => { SIM.success = { rule, ids: late.map(i => G.nodes[i].id) }; renderPowerPanel(); }, [late, rule]);
+    };
+    x.n = () => p.evaluate(() => SS.result && SS.result.r.n);
+    return x;
+  };
+  const SIX = ['0.3', '0.3', '0.3', '0.2', '0.3', '0.3', '0.3', '0.3', '0.3', '0.3'];
+  await step('The size of ε in the Sample size section (1.8.4): for families of 6, 2 and 2 in sequence, with 80% power to reject H7 or H8, it finds 340 per group and warns that a smaller ε gives 414; with ε set to 1/1000000000 it finds 414 and gives no warning; the warning sits between the facts and the table and fits a narrow screen; it says "on control" for unequal groups and "switch to Design mode" in Test mode; it goes when the result is out of date, for a closed test, after "Replace variables with their values" and when nothing depends on ε; the R code and the SAP text give the first number as before. Where effects differ it names the value that is small enough: 495, then 1,307 with 1e-30, also when 1/1000000000 is typed (957), and 458, then 883 with 1e-30 for 16 hypotheses. Where neither value is, it gives the number for "almost nothing" alone: 346, then 1,206 for 14 hypotheses, or a target that is never reached', async () => {
+    const { c, p } = await page144({ reducedMotion: 'reduce' }); let out = '';
+    const x = await ssEpsPage(p), near = (a, n) => Math.abs(a - n) <= Math.max(1, 0.002 * n); /* another browser's Math.log and Math.cos may move a trial or two */
+    const want = async (what, text) => { const got = await x.line(); if (got !== text) out += `${what}: "${got}", not "${text}". `; };
+    /* the final warning: where = "per group" or "on control", set = the words before "set ε" */
+    const num = v => +v.replace(/,/g, ''), both = async (what, a, b, where = 'per group', set = '', to = '1/1000000000') => {
+      const t = await x.line(), m = t.match(/^Warning: The size of ε changes this number\. It is ([\d,]+) (per group|on control) now, and ([\d,]+) with a smaller ε\. If ε stands for almost nothing, as for families tested in sequence, (switch to Design mode and )?set ε to (\S+) under Variables in the Graph tab and search again\.$/), n = await x.n();
+      if (!m || num(m[1]) !== n || !near(num(m[1]), a) || !near(num(m[3]), b) || m[2] !== where || (m[4] || '') !== set || m[5] !== to) out += `${what}: ${n} and "${t}". `;
+    };
+    /* no typed value is small enough: the number for "almost nothing", or null for a target that is not reached */
+    const alone = async (what, a, b) => {
+      const t = await x.line(), m = t.match(/^Warning: The size of ε changes this number\. It is ([\d,]+) per group now\. If ε stands for almost nothing, as for families tested in sequence, (?:it is ([\d,]+)|the target is not reached with up to 1,000,000)\.$/), n = await x.n();
+      if (!m || num(m[1]) !== n || !near(n, a) || (b === null ? m[2] !== undefined : !m[2] || !near(num(m[2]), b))) out += `${what}: ${n} and "${t}". `;
+    };
+    try {
+      await x.load([6, 2, 2], SIX, 10000, [6, 7]); await want('Before a search', ''); await x.find(); await both('ε = 1/1000', 340, 414);
+      const place = await p.evaluate(() => { const w = document.querySelector('[data-warn="eps-ss"]').parentElement; return [w.previousElementSibling.tagName, w.nextElementSibling.tagName, w.closest('details').id].join(); });
+      if (place !== 'DL,TABLE,det-ss') out += `the warning is at ${place}. `;
+      /* the R code and the SAP text are about the graph as it is */
+      const same = await p.evaluate(() => { const R = SS.result, S = Object.assign({}, R, { eps: null }), a = [ssRCode(R), JSON.stringify(ssForSap())]; SS.result = S; const b = [ssRCode(S), JSON.stringify(ssForSap())]; SS.result = R; return [a[0] === b[0], a[1] === b[1], JSON.parse(a[1]).n, JSON.stringify(sapText(G)).includes("smaller ε")]; });
+      if (!same[0] || !same[1] || !near(same[2], 340) || same[3]) out += `R code and SAP text: ${JSON.stringify(same)}. `;
+      await p.setViewportSize({ width: 360, height: 700 }); await p.waitForTimeout(150);
+      const fits = await p.evaluate(() => { const w = document.querySelector('[data-warn="eps-ss"]'), a = w.getBoundingClientRect(), t = $('tab-power').getBoundingClientRect(); return a.width > 200 && a.left >= t.left - 0.5 && a.right <= t.right + 0.5 && document.documentElement.scrollWidth <= innerWidth + 1; });
+      if (!fits) out += 'the warning does not fit at 360 px. ';
+      await p.setViewportSize({ width: 1400, height: 900 }); await p.waitForTimeout(100);
+      /* Test mode, where the box for ε is off */
+      await p.click('#modeTest'); await p.waitForTimeout(150); await x.tab('power'); await both('Test mode', 340, 414, 'per group', 'switch to Design mode and '); await p.click('#modeDesign'); await p.waitForTimeout(150); await x.tab('power'); await both('Design mode again', 340, 414);
+      /* out of date, and back */
+      await x.box('#ss-target', '85'); await want('The target changed', ''); await x.box('#ss-target', '80'); await both('The target as it was', 340, 414);
+      await x.box('#ss-ratio', '2'); await want('The ratio changed', ''); await x.find(); await both('Two on treatment for each on control', 255, 311, 'on control'); await x.box('#ss-ratio', '1');
+      /* what the warning says to do */
+      await x.eps('1/1000000000'); await want('ε changed, not searched again', ''); await x.find(); await want('ε = 1/1000000000', ''); if (!near(await x.n(), 414)) out += `ε = 1/1000000000 gives ${await x.n()}. `;
+      await x.eps('1/1000'); await x.find(); await both('ε = 1/1000 again', 340, 414);
+      /* Replace variables with their values: the numbers are the same, and there is no ε left to set */
+      await x.tab('graph'); await x.open('det-vars'); await p.click('[data-action="vars-fix"]'); await p.waitForTimeout(150); await x.tab('power'); await want('After Replace', '');
+      await x.find(); await want('A search after Replace', ''); if (!near(await x.n(), 340)) out += `after Replace ${await x.n()}. `;
+      /* a closed test: no comparison */
+      await x.load([2, 2], ['0.3', '0', '0.3', '0.3'], 2000, [2, 3]); await x.find(); if (!/^Warning: The size of ε changes this number\./.test(await x.line())) out += `families of 2 and 2: "${await x.line()}". `;
+      await p.evaluate(() => { G.test.type = 'simes'; renderAll(); }); await want('The test changed', ''); await p.evaluate(() => { const own = sampleSizeEpsJob; window.sampleSizeEpsJob = (...a) => { window.least = a[2]; return own(...a); }; }); await x.find(); await want('Closed test with Simes', ''); if (await p.evaluate(() => SS.result.eps !== null || epsSmallGraphs().length || window.least !== null)) out += 'a closed test was compared. ';
+      /* effects that differ (review of 1.8.4): the value named is small enough at the number it gives, and a search with it
+         gives that number and no warning */
+      await x.load([2, 2], ['0.4', '0.11', '0.38', '0.31'], 10000, [2, 3], '0.3', 'all'); await x.find(); await both('Effects that differ', 495, 1307, 'per group', '', '1e-30');
+      await x.eps('1/1000000000'); await x.find(); await both('Effects that differ, ε = 1/1000000000', 957, 1307, 'per group', '', '1e-30');
+      await x.eps('1e-30'); await x.find(); await want('Effects that differ, ε = 1e-30', ''); if (!near(await x.n(), 1307)) out += `ε = 1e-30 gives ${await x.n()}. `;
+      /* 16 hypotheses: 1e-30 is tried here too. The Power tab compares with 1/1000000000 alone above 12 */
+      await x.load([6, 5, 5], '0.17 0.18 0.28 0.28 0.28 0.31 0.25 0.15 0.29 0.4 0.18 0.19 0.24 0.37 0.38 0.37'.split(' '), 10000, [14, 15], '0.3'); await x.find(); await both('16 hypotheses', 458, 883, 'per group', '', '1e-30');
+      /* 14 hypotheses: neither 1/1000000000 (687 per group) nor 1e-30 is small enough */
+      await x.load([5, 5, 4], '0.34 0.27 0.39 0.16 0.18 0.44 0.13 0.14 0.33 0.22 0.39 0.3 0.45 0.41'.split(' '), 10000, [12, 13], '0'); await x.find(); await alone('14 hypotheses', 346, 1206);
+      await x.eps('1/1000000000'); await x.find(); await alone('14 hypotheses, ε = 1/1000000000', 687, 1206);
+      /* H3 has a tiny effect, and H1, before it, has none: only the share that ε passes on early can reach H3 */
+      await x.load([2, 1], ['0', '0.3', '0.01'], 2000, [2]); await x.find(); if ((await x.n()) < 1e5) out += `a tiny effect: ${await x.n()}. `; await alone('No effect before', await x.n(), null);
+      /* templates: with ε but no other number, and with no ε */
+      for (const k of ['improvedParallel', 'holm']) {
+        await p.selectOption('#templateSelect', k); await p.waitForTimeout(200); await p.evaluate(() => { G.nodes.forEach(n => { SS.d[n.id] = '0.3'; }); SIM.success = { rule: 'any', ids: [] }; SIM.n = 2000; setTab('power'); renderPowerPanel(); });
+        await x.find(); await want(`Template ${k}`, ''); if (await p.evaluate(() => !SS.result.r.reached || SS.result.eps !== null)) out += `Template ${k}: ${await p.evaluate(() => JSON.stringify([SS.error, SS.result && SS.result.eps]))}. `;
+      }
+    } finally { await c.close(); }
+    if (out) return out;
+  });
+  await step('The second search in the Sample size section (1.8.4), 100,000 trials: the number is on the page while the search with a smaller ε goes on, and the warning says so; a value being typed into a box then stays, with the focus, when that search ends, and is stored on Tab; a change of an input, or of the number of simulations, ends that search and brings the notice that the result is out of date; Stop keeps the number, and the warning says that the check or the search was stopped, also while a search for another target runs; a graph with no ε has one search only', async () => {
+    const { c, p } = await page144({ reducedMotion: 'reduce' }); let out = '';
+    const x = await ssEpsPage(p), again = () => p.waitForFunction(() => SS.run && SS.run.job.phase === 'again' && SS.result && document.querySelector('[data-warn="eps-ss"]'), null, { timeout: 60000 });
+    /* the page as it stands, in one go: the search is still running */
+    const now = () => p.evaluate(() => ({ run: !!SS.run, n: SS.result && SS.result.r.n, facts: (document.querySelector('#det-ss dl.facts dd') || {}).textContent, line: ((document.querySelector('[data-warn="eps-ss"]') || {}).innerText || '').replace(/\s+/g, ' ').replace(/^! /, '').trim(), prog: $('ssProgress').textContent, title: document.querySelector('#det-ss > summary .sum-note').textContent, btn: [...document.querySelectorAll('#det-ss [data-action="ss-run"], #det-ss [data-action="ss-stop"]')].map(b => b.textContent + (b.disabled ? ' (off)' : '')).join() }));
+    try {
+      await x.load([6, 2, 2], SIX, 100000, [6, 7]); await p.click('#tab-power [data-action="ss-run"]');
+      const first = await p.evaluate(() => $('ssProgress').textContent); if (!/^Searching: \d+% done$/.test(first)) out += `the first search says "${first}". `;
+      await again(); let s = await now();
+      if (!s.run || s.facts !== `${s.n} per group` || s.line !== `Warning: The size of ε can change this number. It is ${s.n} per group now. The number with a smaller ε is being worked out.` || !/^Searching with a smaller ε: \d+% done$/.test(s.prog) || s.btn !== 'Searching… (off),Stop' || s.title !== 'searching') out += `while the second search runs: ${JSON.stringify(s)}. `;
+      /* type into a box, and wait for the end with the box open */
+      const box = '#ssd-' + await p.evaluate(() => G.nodes[3].id); await p.focus(box); await p.keyboard.press('ControlOrMeta+a'); await p.keyboard.type('0.2');
+      const typing = await p.evaluate(() => !!SS.run); await p.keyboard.type('75');
+      await p.waitForFunction(() => !SS.run, null, { timeout: 60000 }); await p.waitForTimeout(60); s = await now();
+      const kept = await p.evaluate(b => [document.activeElement === document.querySelector(b), document.querySelector(b).value], box);
+      if (!typing) out += 'the second search ended before the typing: no test. ';
+      if (!kept[0] || kept[1] !== '0.275') out += `what was typed: ${JSON.stringify(kept)}. `;
+      if (!new RegExp(`^Warning: The size of ε changes this number\\. It is ${s.n} per group now, and 41[345] with a smaller ε\\.`).test(s.line) || s.prog !== '' || s.btn !== 'Find the sample size' || s.title !== `${s.n} per group`) out += `after both searches: ${JSON.stringify(s)}. `;
+      await p.keyboard.press('Tab'); await p.waitForTimeout(100);
+      if (await p.evaluate(() => SS.d[G.nodes[3].id]) !== '0.275' || await x.line() !== '' || !(await p.locator('#det-ss .stale').count())) out += 'the typed value is not stored, or the result is not out of date. ';
+      /* the panel drawn afresh is the same as the one whose parts were changed one by one */
+      await x.box(box, '0.2'); if (await x.line() !== s.line) out += `drawn afresh: "${await x.line()}", not "${s.line}". `;
+      await p.click('#tab-power [data-action="ss-run"]'); await again(); await p.waitForFunction(() => !SS.run, null, { timeout: 60000 });
+      const same = await p.evaluate(() => { const a = $('tab-power').innerHTML; renderPowerPanel(); const z = $('tab-power').innerHTML; if (a === z) return ''; let i = 0; while (a[i] === z[i]) i++; return `"${a.slice(i - 40, i + 60)}", drawn afresh "${z.slice(i - 40, i + 60)}"`; });
+      if (same) out += `after the second search the panel is ${same}. `;
+      /* another input changed during the second search: that search ends, the result is out of date, and typing goes on */
+      const STOPPED = n => `Warning: The size of ε can change this number. It is ${n} per group now. The search with a smaller ε was stopped. Search again to see that number.`, stale = () => p.evaluate(() => document.querySelectorAll('#det-ss .stale').length), find = () => p.click('#tab-power [data-action="ss-run"]');
+      for (const [what, change, back] of [['the target', () => x.box('#ss-target', '81'), () => x.box('#ss-target', '80')], ['Simulations', () => p.selectOption('#sim-n', '10000'), () => p.selectOption('#sim-n', '100000')]]) {
+        await find(); await again(); const during = await p.evaluate(() => !!SS.run); await change(); await p.waitForFunction(() => !SS.run, null, { timeout: 1500 }).catch(() => { out += `${what} changed: the second search goes on. `; });
+        await p.focus(box); await p.keyboard.press('ControlOrMeta+a'); await p.keyboard.type('0.4'); await p.waitForTimeout(150); s = await now();
+        const still = await p.evaluate(b => [document.activeElement === document.querySelector(b), document.querySelector(b).value, SS.d[G.nodes[3].id]], box);
+        if (!during || JSON.stringify(still) !== '[true,"0.4","0.2"]' || await stale() !== 1 || s.line !== '' || s.prog !== '' || s.btn !== 'Find the sample size' || s.title !== `${s.n} per group`) out += `${what} changed: ${JSON.stringify([during, still, await stale(), s])}. `;
+        await x.box(box, '0.2'); await back(); await p.evaluate(() => renderPowerPanel()); s = await now(); if (await stale() !== 0 || s.line !== STOPPED(s.n)) out += `${what} as it was: ${JSON.stringify([await stale(), s.line])}. `;
+      }
+      /* Stop in the second search */
+      await find(); await again(); await p.waitForTimeout(60); await p.click('#tab-power [data-action="ss-stop"]'); await p.waitForTimeout(150); s = await now();
+      if (s.run || !s.n || s.facts !== `${s.n} per group` || s.line !== STOPPED(s.n) || s.prog !== '' || s.btn !== 'Find the sample size' || s.title !== `${s.n} per group`) out += `after Stop: ${JSON.stringify(s)}. `;
+      /* Stop in the first search: the last result stays, as before */
+      const was = JSON.stringify(s); await find(); await p.waitForTimeout(60); const early = await p.evaluate(() => SS.run && SS.run.job.phase); await p.click('#tab-power [data-action="ss-stop"]'); await p.waitForTimeout(100);
+      if (early === 'search' && JSON.stringify(await now()) !== was) out += `Stop in the first search: ${JSON.stringify(await now())}. `;
+      /* a search for another target runs, and then the target is as it was: the stopped search is not the one going on */
+      await x.box('#ss-target', '85'); await find(); await x.box('#ss-target', '80'); s = await now(); if (!s.run || s.line !== STOPPED(s.n)) out += `while a search for 85% runs: ${JSON.stringify(s)}. `; await p.click('#tab-power [data-action="ss-stop"]'); await p.waitForTimeout(100);
+      /* Stop in the check between the two searches: the number stays, and the warning says that the check was stopped */
+      const mid = await p.evaluate(async () => { runSampleSize(); const seen = []; for (;;) { const k = SS.run && SS.run.job.phase; if (k !== seen[seen.length - 1]) seen.push(k); if (!SS.run || (k === 'check' && SS.result.of === SS.run)) break; await new Promise(r => setTimeout(r, 0)); } const say = () => [$('ssProgress').textContent, (document.querySelector('[data-warn="eps-ss"]') || { textContent: '' }).textContent.replace(/\s+/g, ' ')], a = say(); const b = document.querySelector('[data-action="ss-stop"]'); if (b) b.click(); return { seen, a, z: say(), n: SS.result.r.n, run: !!SS.run }; });
+      if (mid.seen.join() !== 'search,check' || mid.a.join('|') !== 'Checking the size of ε|' || mid.run || !mid.z[1].endsWith(`It is ${mid.n} per group now. The check with a smaller ε was stopped. Search again to run it.`)) out += `Stop in the check: ${JSON.stringify(mid)}. `;
+      /* no ε: one search */
+      await p.selectOption('#templateSelect', 'holm'); await p.waitForTimeout(200);
+      const phases = await p.evaluate(async () => { G.nodes.forEach(n => { SS.d[n.id] = '0.3'; }); SIM.success = { rule: 'any', ids: [] }; setTab('power'); renderPowerPanel(); const seen = new Set(); runSampleSize(); while (SS.run) { seen.add(SS.run.job.phase); if (seen.size > 1) break; await new Promise(r => setTimeout(r, 0)); } return [...seen].join(); });
+      if (phases !== 'search' || await x.line() !== '') out += `Holm: ${phases}, "${await x.line()}". `;
+    } finally { await c.close(); }
+    if (out) return out;
+  });
+  await step('The Power tab with a gain function and no success rule (1.8.4): with "r1 * (0.6 + 0.4*r3)" written in the Optimise tab and no hypothesis ticked under Define success, the results give the expected gain (0.698) and no line on success, and a kept run has "–" under Success; up to 1.8.3 there was a line "Success (undefined of ) 0.0%", and 0.0% in the kept run. With H1 and H3 ticked the line is "Success (any of H1, H3)" with 75.0%, and the other numbers stay the same', async () => {
+    const { c, p } = await page144({ reducedMotion: 'reduce' }); let out = '';
+    const flat = t => t.replace(/\s+/g, ' ').trim();
+    /* the line of results, as term: value pairs, and then the Success cell of the run just kept */
+    const run = async () => {
+      await p.click('#tab-power [data-action="sim-run"]'); await p.waitForFunction(() => SIM.result && !SIM.running, null, { timeout: 60000 }); await p.waitForTimeout(80);
+      const facts = await p.evaluate(() => [...document.querySelectorAll('#tab-power > dl.facts > dt')].map(t => [t.textContent, t.nextElementSibling.textContent]));
+      const words = flat(await p.locator('#tab-power').textContent());
+      await p.click('#tab-power [data-action="sim-keep"]'); await p.waitForTimeout(80);
+      const kept = await p.evaluate(() => [...document.querySelectorAll('#det-runs tbody tr')].pop().lastElementChild.textContent);
+      return { facts, terms: facts.map(f => f[0]).join(', '), get: t => flat((facts.find(f => f[0] === t) || ['', 'none'])[1]), undef: /undefined|NaN/.test(words), kept };
+    };
+    try {
+      await p.click('#tabbtn-optimise'); await p.locator('#tab-optimise button', { hasText: 'Write your own' }).click(); await p.waitForTimeout(100);
+      const box = p.locator('#tab-optimise textarea').first(); await box.fill('r1 * (0.6 + 0.4*r3)'); await box.press('Tab'); await p.waitForTimeout(100); await p.click('#tabbtn-power'); await p.waitForTimeout(100);
+      const a = await run(), base = 'At least one rejected, All rejected, Expected number rejected';
+      if (a.terms !== base + ', Expected gain' || a.undef || a.kept !== '–') out += `a gain function alone: ${a.terms}; undefined ${a.undef}; kept "${a.kept}". `;
+      const gain = a.get('Expected gain'), g = gain.match(/^(0\.\d{3}) ± 0\.004 gain function from the Optimise tab$/); if (!g || Math.abs(g[1] - 0.698) > 0.0015) out += `the expected gain: "${gain}". `;
+      await p.locator('#det-success summary').click(); for (const i of [0, 2]) { await p.locator('#det-success [data-succ]').nth(i).check(); await p.waitForTimeout(80); }
+      const s = await run(), v = s.get('Success (any of H1, H3)');
+      if (s.terms !== base + ', Success (any of H1, H3), Expected gain' || !/^\d+\.\d%$/.test(v) || Math.abs(parseFloat(v) - 75) > 0.11 || s.kept !== v || s.undef) out += `with H1 and H3 ticked: ${s.terms}; "${v}"; kept "${s.kept}". `;
+      for (const t of base.split(', ').concat('Expected gain')) if (s.get(t) !== a.get(t)) out += `${t}: "${a.get(t)}" without a rule, "${s.get(t)}" with one. `;
+      for (const i of [0, 2]) { await p.locator('#det-success [data-succ]').nth(i).uncheck(); await p.waitForTimeout(80); }
+      const u = await run(); if (JSON.stringify(u.facts) !== JSON.stringify(a.facts) || u.kept !== '–') out += `unticked again: ${u.terms}; kept "${u.kept}". `;
+      await p.click('#tabbtn-optimise'); await box.fill(''); await box.press('Tab'); await p.waitForTimeout(100); await p.click('#tabbtn-power'); await p.waitForTimeout(100);
+      const n = await run(); if (n.terms !== base || n.undef || n.kept !== '–') out += `no gain function: ${n.terms}; kept "${n.kept}". `;
+    } finally { await c.close(); }
+    if (out) return out;
+  });
+  await step('The Status column on a phone (1.8.4): after Run test, on the example graph and every template, the Test tab\'s table fits its panel at 390 px (an iPhone 13) with each status on one line, and at 375 and 360 px, where a status may take two or three, in both languages; so does What if with one rejection. At 390 px it also fits with long names and with ten hypotheses H1 to H10 whose levels are long. Up to 1.8.3 the end of "Not rejected" was cut off. Before the first rejection the p-value boxes are no narrower than in 1.8.3, so that 0.00123 shows in full. The tab\'s other tables, and every table on a screen wider than 640 px, keep their space and text size', async () => {
+    let out = '';
+    for (const plainOn of [false, true]) {
+      const { c, p } = await page144({ viewport: { width: 390, height: 664 }, hasTouch: true, reducedMotion: 'reduce' });
+      await p.evaluate(() => { window.pTable = () => [...document.querySelectorAll('#tab-test table.t')].find(x => x.querySelector('[data-p]')); });
+      /* how far a status goes past the edge of the panel, where it is cut off, and on how many lines it is, at each width */
+      const look = async (what, lines = { 390: 1, 375: 2, 360: 3 }) => {
+        for (const w of Object.keys(lines)) {
+          await p.setViewportSize({ width: +w, height: 664 }); await p.waitForTimeout(25);
+          const r = await p.evaluate(() => { const t = $('tab-test'), edge = t.getBoundingClientRect().left + t.clientLeft + t.clientWidth, s = [...pTable().querySelectorAll('.status-cell, [data-action="reject"]')]; return { past: Math.max(0, ...s.map(x => Math.round(x.getBoundingClientRect().right - edge))), lines: Math.max(0, ...s.map(x => x.getClientRects().length)), n: s.length }; });
+          if (r.past > 0 || !r.n || r.lines > lines[w]) out += `${plainOn ? 'plain language, ' : ''}${what} at ${w} px: ${JSON.stringify(r)}. `;
+        }
+        await p.setViewportSize({ width: 390, height: 664 });
+      };
+      const press = a => p.evaluate(a => document.querySelector(`#tab-test [data-action="${a}"]`).click(), a), design = async () => { await p.evaluate(() => { const b = document.querySelector('#tab-test [data-action="exit-test"]'); if (b) b.click(); }); await p.waitForTimeout(30); };
+      const runTest = P => p.evaluate(async P => { setTab('test'); G.nodes.forEach((n, i) => { n.p = String(P[i % P.length]); }); renderAll(); document.querySelector('#tab-test [data-action="run"]').click(); for (let i = 0; i < 1000 && !(T && T.done && !T.running && !animating && !ctRunning); i++) await new Promise(f => setTimeout(f, 10)); await new Promise(f => setTimeout(f, 20)); return !!(T && T.done); }, P || [0.004, 0.009, 0.011, 0.03, 0.02, 0.012, 0.001, 0.04, 0.002]);
+      const oneRejected = async () => { await press('mode-whatif'); await p.waitForTimeout(60); await press('reject'); await p.waitForFunction(() => !animating && T.order.length === 1, null, { timeout: 8000 }); await p.waitForTimeout(40); };
+      try {
+        if (plainOn) { await p.evaluate(() => { const t = $('plainToggle'); t.checked = true; t.dispatchEvent(new Event('change', { bubbles: true })); }); await p.waitForTimeout(150); }
+        const example = await p.evaluate(() => serializeGraph(G));
+        /* the p-value boxes before the first rejection (widths in 1.8.3: 70 and 104 px at 375 px) */
+        await p.evaluate(() => { setTab('test'); G.nodes[0].p = '0.00123'; renderAll(); }); await p.setViewportSize({ width: 375, height: 664 }); await press('enter-test'); await p.waitForTimeout(80);
+        const box = await p.evaluate(() => { const b = pTable().querySelector('[data-p]'); return [b.value, Math.round(b.getBoundingClientRect().width), b.scrollWidth <= b.clientWidth]; });
+        if (box[0] !== '0.00123' || box[1] < (plainOn ? 104 : 70) || !box[2]) out += `${plainOn ? 'plain language, ' : ''}the p-value box at 375 px: ${JSON.stringify(box)}. `;
+        await design(); await p.setViewportSize({ width: 390, height: 664 });
+        if (!(await runTest())) out += 'the example graph: no result. '; await look('the example graph');
+        if (!plainOn) {
+          /* the tab's other tables are as they were, and so is this one from 641 px */
+          const css = await p.evaluate(() => { document.querySelectorAll('#tab-test details').forEach(d => { d.open = true; }); const one = x => { const g = getComputedStyle(x); return [g.paddingLeft, g.paddingRight, g.fontSize, g.whiteSpace].join(' '); }; return { cell: one(pTable().rows[1].lastElementChild), status: one(pTable().querySelector('.status-cell')), other: [...new Set([...document.querySelectorAll('#det-adj table.t td, #det-ci table.t:not(:first-of-type) td')].map(one))].join(' / '), otherStatus: [...new Set([...document.querySelectorAll('#det-adj .status-cell, #det-ci .status-cell')].map(one))].join(' / ') }; });
+          await p.setViewportSize({ width: 641, height: 664 }); await p.waitForTimeout(60);
+          const wide = await p.evaluate(() => { const one = x => { const g = getComputedStyle(x); return [g.paddingLeft, g.paddingRight, g.fontSize, g.whiteSpace].join(' '); }; return { cell: one(pTable().rows[1].lastElementChild), status: one(pTable().querySelector('.status-cell')) }; });
+          const want = { cell: '3px 0px 14px normal', status: '0px 0px 13px normal', other: '6px 6px 14px normal', otherStatus: '0px 0px 14px nowrap' };
+          for (const k of Object.keys(want)) if (css[k] !== want[k]) out += `${k} at 390 px: ${css[k]}. `;
+          if (wide.cell !== '6px 6px 14px normal' || wide.status !== '0px 0px 14px nowrap') out += `at 641 px: ${JSON.stringify(wide)}. `;
+          await p.setViewportSize({ width: 390, height: 664 }); await p.evaluate(() => document.querySelectorAll('#tab-test details').forEach(d => { d.open = false; }));
+        }
+        await press('mode-whatif'); await p.waitForTimeout(80); await look('What if');
+        await design(); await oneRejected(); await look('What if, one rejected', { 390: 2, 375: 2, 360: 2 }); await design();
+        /* long names, and ten hypotheses with long levels */
+        await p.evaluate(() => { ['Exacerbations', 'Hospitalisation', 'Lung function', 'Symptoms'].forEach((l, i) => { G.nodes[i].label = l; }); renderAll(); }); await runTest(); await look('long names', { 390: 3 }); await design();
+        await p.evaluate(() => { const fam = [[0, 1, 2], [3, 4, 5], [6, 7], [8, 9]], edges = []; fam.forEach((A, k) => { const N = fam[k + 1]; for (const i of A) { for (const j of A) if (j !== i) edges.push(Object.assign({ from: String(i), to: String(j) }, N ? { weight: '0', expr: `(1-ε)/${A.length - 1}` } : { weight: `1/${A.length - 1}` })); if (N) for (const j of N) edges.push({ from: String(i), to: String(j), weight: '0', expr: `ε/${N.length}` }); } }); loadGraph({ format: 'multiplicity-graph', alpha: 0.025, nodes: Array.from({ length: 10 }, (_, i) => ({ id: String(i), label: 'H' + (i + 1), weight: i < 3 ? '1/3' : '0', x: 200 * (i % 3), y: 200 * Math.floor(i / 3) })), edges }); });
+        await runTest(['0.001', '0.002', '0.003', '0.2', '0.004', '0.005', '0.000002', '0.03', '0.04', '0.05']); await look('ten hypotheses', { 390: 3, 375: 3 }); await design(); await p.evaluate(o => loadGraph(o), example);
+        const keys = await p.evaluate(() => [...document.querySelectorAll('#templateSelect option')].filter(o => o.value && !o.disabled && !o.hidden).map(o => o.value)); let seen = 0;
+        for (const k of keys) {
+          await p.evaluate(() => setTab('graph')); await p.selectOption('#templateSelect', k); await p.waitForTimeout(50); const make = p.locator('.tpl-w button', { hasText: 'Create' }); if (await make.count()) { await make.first().click(); await p.waitForTimeout(50); }
+          if (await runTest()) { seen++; await look(`template ${k}`, { 390: k === 'xiBrockmannFig1' ? 2 : 1, 360: 3 }); } await design();
+        }
+        if (seen < (plainOn ? 20 : 28) || seen !== keys.length) out += `${seen} of ${keys.length} templates tested. `;
+      } finally { await c.close(); }
+    }
+    if (out) return out.slice(0, 1500);
+  });
   for (const r of results) console.log((r.ok ? 'PASS ' : 'FAIL ') + r.name + ` (${r.ms} ms)` + (r.ok ? '' : '\n      ' + r.detail));
   console.log(`\n${results.length - fails}/${results.length} browser checks passed`);
   console.log('page errors:', errors.length ? errors : 'none');

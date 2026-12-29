@@ -4,7 +4,7 @@ if (!process.argv[2]) process.argv[2] = require('path').join(__dirname, '..', 's
 const src = fs.readFileSync(process.argv[2], 'utf8');
 const ctx = { console, performance, TextEncoder, TextDecoder, btoa, atob, setTimeout, clearTimeout };
 vm.createContext(ctx);
-vm.runInContext(src + '\nthis.__X = { Q, gKey, NODE_R, DESC_WRAP: typeof DESC_WRAP === "undefined" ? undefined : DESC_WRAP, IMPORT_W: typeof IMPORT_W === "undefined" ? undefined : IMPORT_W, IMPORT_G: typeof IMPORT_G === "undefined" ? undefined : IMPORT_G, IMPORT_NAMES: typeof IMPORT_NAMES === "undefined" ? undefined : IMPORT_NAMES, SYMBOL_WIDE: typeof SYMBOL_WIDE === "undefined" ? undefined : SYMBOL_WIDE, TEMPLATES, TEMPLATE_GEN, TEST_TYPES, pnormUpper, PRIMES, GREEK, SKETCHPAD_JSON_R, ENTANGLED_TEMPLATES, rStr: typeof rStr === "undefined" ? undefined : rStr, EMOJI_ANY: typeof EMOJI_ANY === "undefined" ? undefined : EMOJI_ANY, DESC_SIZE: typeof DESC_SIZE === "undefined" ? undefined : DESC_SIZE };', ctx);
+vm.runInContext(src + '\nthis.__X = { Q, gKey, NODE_R, DESC_WRAP: typeof DESC_WRAP === "undefined" ? undefined : DESC_WRAP, IMPORT_W: typeof IMPORT_W === "undefined" ? undefined : IMPORT_W, EPS_SMALLER: typeof EPS_SMALLER === "undefined" ? undefined : EPS_SMALLER, IMPORT_G: typeof IMPORT_G === "undefined" ? undefined : IMPORT_G, IMPORT_NAMES: typeof IMPORT_NAMES === "undefined" ? undefined : IMPORT_NAMES, SYMBOL_WIDE: typeof SYMBOL_WIDE === "undefined" ? undefined : SYMBOL_WIDE, TEMPLATES, TEMPLATE_GEN, TEST_TYPES, pnormUpper, PRIMES, GREEK, SKETCHPAD_JSON_R, ENTANGLED_TEMPLATES, rStr: typeof rStr === "undefined" ? undefined : rStr, EMOJI_ANY: typeof EMOJI_ANY === "undefined" ? undefined : EMOJI_ANY, DESC_SIZE: typeof DESC_SIZE === "undefined" ? undefined : DESC_SIZE };', ctx);
 const C = Object.assign({}, ctx, ctx.__X);
 const { Q } = C;
 
@@ -3683,6 +3683,216 @@ check('The size of ε (1.8.3 review): the SAP text gives the value of ε, says "
     const t = C.sapText(G).paragraphs.join('\n'); if (!t.includes(want) || /Edges labelled ε|as in the gMCP package/.test(t)) return `"${want}" missing, or the sentence on ε arrows is there`;
   }
   return true;
+});
+
+/* ---------- 1.8.4: the size of ε in the sample size search ---------- */
+/* Holm at the full α inside each family, and the next family only when every hypothesis so far is rejected: what families in
+   sequence mean when ε stands for almost nothing (Grayling et al., 2027, p. 3). No graph, and no ε. */
+function strictSequence(sizes, p, alpha, out) {
+  out.fill(0); let from = 0;
+  for (const k of sizes) {
+    for (let left = k; left; left--) {
+      let b = -1; for (let i = from; i < from + k; i++) if (!out[i] && (b < 0 || p[i] < p[b])) b = i;
+      if (p[b] > alpha / left) return;
+      out[b] = 1;
+    }
+    from += k;
+  }
+}
+const strictCount = (sizes, spec, d, rho, n, trials) => ssDirect({ fg: spec.fg, L: ssEpsL(d.length, rho), tester: (p, out) => strictSequence(sizes, p, spec.alpha, out) }, d, spec.f, n, trials, spec.success, spec.alpha);
+const ssEpsL = (m, rho) => C.cholesky(ssCS(m, rho), m, true);
+/* a search as the Sample size section runs it: { result, eps }, with the graph at each smaller value of ε */
+const epsSmall = G => C.EPS_SMALLER.map(to => ({ to, H: C.smallEpsGraph(G, to) })).filter(x => x.H).map(x => ({ to: x.to, fg: C.floatGraph(x.H), H: x.H }));
+const ssEpsSpec = (G, d, rho, success, target, nSim) => ({ fg: C.floatGraph(G), alpha: G.alpha, L: ssEpsL(G.nodes.length, rho), tester: null, d, f: d.map(() => 0.5), success, target, nSim });
+function ssEpsRun(spec, small, least) { const j = C.sampleSizeEpsJob(spec, small, least); while (!j.step(1e9)) { /* next pass */ } return { result: j.result, eps: j.eps }; }
+/* G with each small ε variable at 10^-e, in the ratio that was typed, as exact fractions */
+function atEps(G, e) {
+  const H = C.deserializeGraph(C.serializeGraph(G), true).G, small = Object.keys(H.vars).filter(v => /^ε\d*$/.test(v) && Q.toNum(H.vars[v]) > 0 && Q.toNum(H.vars[v]) <= 0.01); if (!small.length) return null;
+  const top = small.reduce((a, v) => (Q.cmp(H.vars[v], a) > 0 ? H.vars[v] : a), Q.ZERO);
+  for (const v of small) H.vars[v] = Q.div(Q.div(H.vars[v], top), Q.make(10n ** BigInt(e), 1n));
+  C.evaluateGraph(H); const X = H.ent ? C.entSync(H) : H;
+  return C.validateGraph(X, String).some(x => x.level === 'error') ? null : X;
+}
+/* families in a row, each passing a share a/b that the user chose on early; ε only in the last one, back to the first */
+const ownShares = (sizes, a, b) => { let k = 0; const F = sizes.map(n => Array.from({ length: n }, () => k++)), edges = []; F.forEach((A, f) => { const N = F[f + 1]; for (const i of A) { for (const j of A) if (i !== j) edges.push({ from: String(i), to: String(j), weight: N ? `${b - a}/${b * (A.length - 1)}` : '0', expr: N ? undefined : `(1-ε)/${A.length - 1}` }); for (const j of N || F[0]) edges.push({ from: String(i), to: String(j), weight: N ? `${a}/${b * N.length}` : '0', expr: N ? undefined : `ε/${F[0].length}` }); } }); return toG({ format: 'multiplicity-graph', alpha: 0.025, nodes: Array.from({ length: k }, (_, i) => ({ id: String(i), label: 'H' + (i + 1), weight: i < sizes[0] ? `1/${sizes[0]}` : '0' })), edges }); };
+check('ε infinitely small (1.8.4), the quick test that the sample size warning compares with: on 3,000 random sets of families in sequence (up to 16 hypotheses) it rejects what Holm inside each family and strict testing in sequence reject. It rejects what the exact fractions reject with ε = 1e-400 on 900 random graphs, half of them with a second ε variable ten times as large and some with ε in the initial weights, 150 entangled graphs (a third with ε in the component weights), every template with ε, improved fallback II with 3 to 40 hypotheses in both orders, and long rows of families that pass a share of the user\'s own (1/1000 to 1/4) on early, where products of those shares are smaller than 1e-15. The p-values go down to 1e-60, where even ε = 1e-30 passes level early. An ordinary graph gets no such copy, nor one with ε = 1/2 or 0', () => {
+  const r = C.mulberry32(18400001), ri2 = (a, b) => a + Math.floor(r() * (b - a + 1));
+  const pv = k => (k < 0.35 ? r() * 0.03 : k < 0.55 ? 0.03 + r() * 0.4 : 10 ** (-2 - 58 * r()));
+  let early = 0, some = 0;
+  for (let t = 0; t < 3000; t++) {
+    const sizes = Array.from({ length: ri2(2, 5) }, () => ri2(1, 4)); if (sizes[0] === 1) sizes[0] = 2;
+    const m = sizes.reduce((a, b) => a + b, 0); if (m > 16) continue;
+    const G = familiesInSequence(sizes, ['1/1000', '1/1000000000', '1/200'][t % 3]), fg = C.epsLimitGraph(G), p = Float64Array.from({ length: m }, () => pv(r())), a = new Uint8Array(m), b = new Uint8Array(m);
+    if (!fg) return `families of ${sizes}: no copy`;
+    C.runShortcut(fg, p, 0.025, a); strictSequence(sizes, p, 0.025, b);
+    if (a.join() !== b.join()) return `families of ${sizes}, p ${[...p].map(x => x.toExponential(2))}: ${a.join('')}, in strict sequence ${b.join('')}`;
+    if (b.some(Boolean)) some++;
+    if (m <= 12) { const e = new Uint8Array(m); C.runShortcut(C.floatGraph(C.smallEpsGraph(G, '1e-30')), p, 0.025, e); if (e.join() !== b.join()) early++; }
+  }
+  if (some < 1000 || early < 100) return `too few cases: ${some} with a rejection, ${early} where 1e-30 is too large`;
+  const all = [];
+  for (let t = 0; t < 900; t++) {
+    const o = epsGraphJSON(r, ri2(3, 8), t % 4 < 2 ? '1/1000' : '1/200');
+    /* a second variable, ε2, for some of the hypotheses */
+    if (t % 2) { const two = o.nodes.map(() => r() < 0.5); for (const e of o.edges) if (e.expr && two[+e.from]) e.expr = e.expr.replace('ε', 'ε2'); o.vars['ε2'] = t % 4 < 2 ? '1/100' : '1/2000'; }
+    if (t % 5 === 0) { const [a, b] = [0, 1].map(() => ri2(0, o.nodes.length - 1)); if (a !== b) o.nodes.forEach((n, i) => { n.weight = '0'; if (i === a) n.wexpr = '1-ε'; if (i === b) n.wexpr = 'ε'; }); }
+    all.push([`random graph ${t}`, toG(o)]);
+  }
+  for (let t = 0; t < 150; t++) { const G = epsEntangled(r, ri2(3, 5), '1/1000'); if (t % 3 === 0) { G.ent.cexpr = ['1-ε', 'ε']; C.evaluateGraph(G); } all.push([`random entangled graph ${t}`, G]); }
+  /* the same arrow twice in a file: the last one counts */
+  for (let t = 0; t < 6; t++) all.push([`the same arrow twice, ${t}`, toG({ format: 'multiplicity-graph', alpha: 0.025, nodes: ['1', '0', '0'].map((w, i) => ({ id: String(i), label: 'H' + (i + 1), weight: w })), edges: [['0', '1', '1/4'], ['0', '1', 'ε'], ['0', '2', '1/2'], ['1', '2', '1'], ['2', '1', '1']].map(([from, to, x]) => (/ε/.test(x) ? { from, to, weight: '0', expr: x } : { from, to, weight: x })) })]);
+  for (const k of Object.keys(C.TEMPLATES)) all.push([k, toG(C.templateJSON(k))]);
+  for (const k of Object.keys(C.ENTANGLED_TEMPLATES)) all.push(['entangled ' + k, toG(C.entangledTemplateJSON(k))]);
+  for (const m of [3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 16, 20, 30, 40]) all.push([`improved fallback II for ${m}`, fallbackII(m, '1/1000')], [`improved fallback II for ${m} reversed`, fallbackII(m, '1/1000', true)]);
+  for (const [sizes, a, b] of [[[2, 2, 2, 2, 2, 2], 1, 1000], [Array(7).fill(2), 1, 100], [Array(8).fill(3), 1, 10], [Array(10).fill(3), 1, 4], [Array(12).fill(3), 1, 10]]) all.push([`families of ${sizes}, each passing ${a}/${b} on`, ownShares(sizes, a, b)]);
+  let graphs = 0, none = 0, late = 0;
+  for (const [name, G] of all) {
+    const fg = C.epsLimitGraph(G), H = atEps(G, 400), m = G.nodes.length, row = /passing/.test(name);
+    if (!fg !== !H) return `${name}: a copy for one and not the other`;
+    if (!fg) { none++; continue; }
+    graphs++;
+    /* in a long chain that passes level back, the last sets have one hypothesis that needs the whole level at the end; in a
+       long row of families, one hypothesis in each family but the last is not significant */
+    const sets = row ? 12 : m > 30 ? 3 : m > 12 ? 9 : 8;
+    for (let t = 0; t < sets; t++) {
+      const last = m > 12 && !row && (m > 30 || t > 2) ? Math.round((t % 6) * (m - 1) / 5) : -1;
+      const p = Float64Array.from({ length: m }, (_, i) => (row ? (G.nodes[i].w.n === 0n && i > m - 4 ? 10 ** (-6 - 40 * r()) : r() < 0.3 ? 0.4 : 10 ** (-8 - 30 * r())) : last < 0 ? pv(r()) : i === last ? 0.02 : 1e-6 * r())), a = new Uint8Array(m);
+      C.runShortcut(fg, p, 0.025, a);
+      const x = new Set(C.runProcedure(C.stateFromGraph(H), id => p[G.nodes.findIndex(n => n.id === id)], 0.025).order), b = G.nodes.map(n => +x.has(n.id));
+      if (a.join() !== b.join()) return `${name}, p ${[...p].map(v => v.toExponential(2))}: ${a.join('')}, exact ${b.join('')}`;
+      if (row && b[m - 1] + b[m - 2] && b.includes(0)) late++;
+    }
+  }
+  if (graphs < 900 || none < 20 || late < 10) return `${graphs} graphs with a copy, ${none} without, ${late} sets where a share of the user's own is passed on early`;
+  const at = v => C.epsLimitGraph(familiesInSequence([2, 2], v));
+  return (at('1/2') === null && at('0') === null && at('1e-30') !== null && at('1/100') !== null) || 'a copy where there is no small ε, or none for 1e-30';
+});
+check(`Sample size and the size of ε (1.8.4), families of 6, 2 and 2 hypotheses in sequence, Holm inside each, effect 0.3 (0.2 for H4), correlation 0.5, one-sided α 0.025, 80% power to reject H7 or H8, 10,000 trials: 340 per group with ε = 1/1000, and 414 with ε = 1/1000000000. graphicalMCP's graph_calculate_power() agrees within 4.5 standard errors on the four powers (each number with each ε, 100,000 trials), and puts 340 more than 9 points below the target with the smaller ε${gmcpInstalled ? '' : ' (R part skipped: no Rscript or graphicalMCP)'}`, () => {
+  const G = familiesInSequence([6, 2, 2]), d = G.nodes.map((_, i) => (i === 3 ? 0.2 : 0.3)), late = { idx: [6, 7], rule: 'any' }, small = epsSmall(G);
+  const spec = ssEpsSpec(G, d, 0.5, late, 0.8, 10000), r = ssEpsRun(spec, small, C.epsLimitGraph(G));
+  if (r.result.n !== 340 || !r.eps || r.eps.to !== '1/1000000000' || r.eps.n !== 414) return `n ${r.result.n}, ${JSON.stringify(r.eps)}`;
+  const app = [340, 414].flatMap(n => [G, small[0].H].map(X => ssDirect({ fg: C.floatGraph(X), L: spec.L, tester: null }, d, spec.f, n, 100000, late, 0.025) / 1e5));
+  if (!(app[0] >= 0.795 && app[1] < 0.71 && app[3] >= 0.795)) return `powers ${app.join(', ')}`;
+  if (!gmcpInstalled) return true;
+  const path = require('path'), dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mgs-sseps-')), f = path.join(dir, 'power.R');
+  fs.writeFileSync(f, `suppressMessages(library(graphicalMCP))
+make <- function(eps) {
+  size <- c(6, 2, 2); fam <- rep(1:3, size); m <- 10; g <- matrix(0, m, m)
+  for (a in 1:m) {
+    k <- size[fam[a]]; following <- which(fam == fam[a] + 1); same <- setdiff(which(fam == fam[a]), a)
+    if (length(following)) { g[a, same] <- (1 - eps) / (k - 1); g[a, following] <- eps / length(following) } else g[a, same] <- 1 / (k - 1)
+  }
+  graph_create(ifelse(fam == 1, 1/6, 0), g)
+}
+d <- c(0.3, 0.3, 0.3, 0.2, rep(0.3, 6)); R <- matrix(0.5, 10, 10); diag(R) <- 1
+for (n in c(340, 414)) for (eps in c(1/1000, 1e-9)) {
+  set.seed(2009)
+  r <- suppressWarnings(graph_calculate_power(make(eps), alpha = 0.025, power_marginal = pmin(pnorm(d * sqrt(n / 2) - qnorm(0.975)), 1 - 1e-12), sim_n = 1e5, sim_corr = R, sim_success = list(late = function(x) x[7] || x[8])))
+  cat("POWER", n, sprintf("%.6f", r$power$power_success), "\\n")
+}
+`);
+  let out;
+  try { out = cp.execSync(`Rscript "${f}"`, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 600000 }); }
+  catch (e) { return 'R failed: ' + (e.stderr || e.stdout || String(e)).slice(-400); }
+  const inR = out.split('\n').filter(l => l.startsWith('POWER ')).map(l => +l.trim().split(/\s+/)[2]);
+  if (inR.length !== 4) return out.slice(-300);
+  for (let i = 0; i < 4; i++) if (Math.abs(app[i] - inR[i]) > 4.5 * Math.sqrt(2 * inR[i] * (1 - inR[i]) / 1e5)) return `figure ${i + 1}: app ${app[i]}, graphicalMCP ${inR[i]}`;
+  return 0.8 - inR[1] > 0.09 || `340 with the smaller ε: ${inR[1]} in R`;
+});
+check('Sample size and the size of ε (1.8.4), families in sequence whose effects differ, where 1/1000000000 is not small enough (review of 1.8.4): the number given for "almost nothing" is that of strict testing in sequence, worked out on the same 10,000 trials with no graph and no ε. Families of 2 and 2: 495, then 1,307 with ε = 1e-30, not the 957 of 1/1000000000. Of 5, 5 and 4: 346, then 1,206, for which no value is named, since 1e-30 is not small enough either. Of 6, 5 and 5: 458, then 883 with 1e-30. With no effect for H2 in families of 2 and 1 there is no such number. Eight families of 3 that pass a tenth of their level on by the user\'s own choice give 496 and no second number, and so do two ε variables whose ratio matters (179). A value that costs another hypothesis power is not named (18 hypotheses, one of them in a long chain: 532, then 1,314). On 24 random designs of 4 to 16 hypotheses with effects from 0.1 to 0.5, the power in strict sequence at the last number given is at most 0.5 points below the target, or that number is the smallest that reaches it', () => {
+  const kinds = { none: 0, typed: 0, least: 0, never: 0 };
+  const go = (name, sizes, d, rho, idx, rule, want) => {
+    const G = familiesInSequence(sizes), success = { idx, rule }, spec = ssEpsSpec(G, d, rho, success, 0.8, 10000), r = ssEpsRun(spec, epsSmall(G), C.epsLimitGraph(G)), e = r.eps;
+    if (want && (r.result.n !== want[0] || (e && e.to) !== want[1] || (e && e.n) !== want[2])) return `${name}: ${r.result.n}, ${JSON.stringify(e)}, not ${JSON.stringify(want)}`;
+    if (!r.result.reached) return '';
+    const won = n => strictCount(sizes, spec, d, rho, n, 10000);
+    if (e && e.n === null) { kinds.never++; return won(1000000) < 8000 ? '' : `${name}: "not reached", but strictly in sequence 1,000,000 reaches the target`; }
+    const n = e ? e.n : r.result.n, at = won(n); kinds[!e ? 'none' : e.to ? 'typed' : 'least']++;
+    if (e && e.to === null) return at >= 8000 && won(n - 1) < 8000 ? '' : `${name}: ${n} is not the smallest number in strict sequence (${at} and ${won(n - 1)} successes)`;
+    return at > 7950 ? '' : `${name}: at ${n} per group only ${at} successes in strict sequence, ${JSON.stringify(e)}`;
+  };
+  let out = go('2 and 2', [2, 2], [0.4, 0.11, 0.38, 0.31], 0.3, [2, 3], 'all', [495, '1e-30', 1307])
+    || go('5, 5 and 4', [5, 5, 4], [0.34, 0.27, 0.39, 0.16, 0.18, 0.44, 0.13, 0.14, 0.33, 0.22, 0.39, 0.3, 0.45, 0.41], 0, [12, 13], 'any', [346, null, 1206])
+    || go('6, 5 and 5', [6, 5, 5], [0.17, 0.18, 0.28, 0.28, 0.28, 0.31, 0.25, 0.15, 0.29, 0.4, 0.18, 0.19, 0.24, 0.37, 0.38, 0.37], 0.3, [14, 15], 'any', [458, '1e-30', 883])
+    || go('2 and 1, no effect for H2', [2, 1], [0.3, 0, 0.3], 0.5, [2], 'any', [575, null, null]);
+  if (out) return out;
+  /* no second number: shares of the user's own, however small their products are, and two ε variables in the ratio 1 to 10 */
+  const two = toG({ format: 'multiplicity-graph', alpha: 0.025, nodes: [0, 1, 2, 3].map(i => ({ id: String(i), label: 'H' + (i + 1), weight: i ? '0' : '1' })), edges: [['0', '3', '1-ε-ε2'], ['0', '1', 'ε'], ['0', '2', 'ε2'], ['3', '0']].map(([from, to, expr]) => ({ from, to, weight: expr ? '0' : '1', expr })), vars: { 'ε': '1/1000', 'ε2': '1/100' } });
+  for (const [name, G, d, rho, idx, n] of [['a tenth passed on', ownShares(Array(8).fill(3), 1, 10), [0.33, 0.13, 0.44, 0.16, 0.32, 0.42, 0.49, 0.22, 0.12, 0.3, 0.29, 0.34, 0.2, 0.23, 0.42, 0.43, 0.29, 0.36, 0.43, 0.4, 0.28, 0.4, 0.34, 0.5], 0.5, [22, 23], 496], ['two ε variables', two, [0.6, 0.3, 0.3, 0.6], 0.5, [2], 179]]) {
+    const x = ssEpsRun(ssEpsSpec(G, d, rho, { idx, rule: 'any' }, 0.8, 10000), epsSmall(G), C.epsLimitGraph(G)); if (x.result.n !== n || x.eps) return `${name}: ${x.result.n}, ${JSON.stringify(x.eps)}`;
+  }
+  /* 1e-30 is right for H3 and H4 here (1,314), but H5 is in a chain of 14 that passes level back, where the quick arithmetic
+     loses products of so many ε at 1e-30. So it is not named */
+  const back = i => String(17 - i), odd = familiesInSequence([2, 2]), chain = [[back(0), back(1), '1']]; for (let i = 1; i < 14; i++) { chain.push([back(i), back(0), i === 13 ? '1' : '1-ε']); if (i < 13) chain.push([back(i), back(i + 1), 'ε']); }
+  const both = toG({ format: 'multiplicity-graph', alpha: 0.025, nodes: Array.from({ length: 18 }, (_, i) => ({ id: String(i), label: 'H' + (i + 1), weight: i < 2 ? '1/4' : i < 4 ? '0' : '1/28' })), edges: [...C.serializeGraph(odd).edges.map(e => Object.assign({}, e, { from: String(odd.nodes.findIndex(n => n.id === e.from)), to: String(odd.nodes.findIndex(n => n.id === e.to)) })), ...chain.map(([from, to, x]) => (/ε/.test(x) ? { from, to, weight: '0', expr: x } : { from, to, weight: x }))] });
+  const y = ssEpsRun(ssEpsSpec(both, [0.4, 0.12, 0.38, 0.31, 0.12, ...Array(13).fill(0.3)], 0.3, { idx: [2, 3], rule: 'all' }, 0.8, 10000), epsSmall(both), C.epsLimitGraph(both));
+  if (y.result.n !== 532 || JSON.stringify(y.eps) !== '{"to":null,"n":1314}') return `18 hypotheses, H5 in a long chain: ${y.result.n}, ${JSON.stringify(y.eps)}`;
+  const r = C.mulberry32(18400060), ri2 = (a, b) => a + Math.floor(r() * (b - a + 1));
+  for (let k = 0; k < 24 && !out; k++) {
+    const sizes = Array.from({ length: ri2(2, 3) }, () => (k % 3 ? ri2(2, 4) : ri2(4, 6))), m = sizes.reduce((a, b) => a + b, 0); if (m > 16) continue;
+    out = go(`design ${k}, families of ${sizes}`, sizes, Array.from({ length: m }, () => Math.round(100 * (0.1 + 0.4 * r())) / 100), [0, 0.3, 0.5, 0.8][ri2(0, 3)], [m - 2, m - 1], k % 2 ? 'any' : 'all');
+  }
+  return out || (kinds.typed >= 8 && kinds.least >= 2) || `too few of a kind: ${JSON.stringify(kinds)}`;
+});
+check('Sample size and the size of ε (1.8.4), 100 random graphs with ε (families in sequence, rows that pass 1 − ε back and forth, entangled graphs of two such graphs; 3 to 8 hypotheses) with random effects (some 0, some tiny, some very large), correlations, success rules and targets, 1,000 trials: the first result is that of sampleSizeJob() to the last figure, and is there before the check on ε starts; the second number is what the same steps find when they are worked out here one by one, from Power tab passes and searches on copies of the graph; it can be smaller than the first (eight in a chain, each passing 1 − ε on); run in steps of 1 to 700 tests the job gives the same, with its progress between 0 and 1', () => {
+  const r = C.mulberry32(18400184), ri2 = (a, b) => a + Math.floor(r() * (b - a + 1)), seen = { none: 0, first: 0, second: 0, least: 0, same: 0, never: 0, unreached: 0 };
+  for (let k = 0; k < 100; k++) {
+    let G;
+    /* a first family of one hypothesis passes all its weight on, so it needs no ε: start with two or three */
+    if (k % 3 === 0) G = familiesInSequence([ri2(2, 3), ...Array.from({ length: ri2(1, 2) }, () => ri2(1, 3))], k % 2 ? '1/1000' : undefined);
+    /* a random graph can come out with no ε on its arrows: draw again */
+    else do { G = k % 3 === 1 ? toG(epsGraphJSON(r, ri2(3, 8), k % 2 ? '1/1000' : '1/200')) : epsEntangled(r, ri2(3, 5), '1/1000'); } while (!C.smallEpsGraph(G));
+    const m = G.nodes.length, small = epsSmall(G), least = C.epsLimitGraph(G); if (small.length !== 2 || !least) return `graph ${k}: ${small.length} smaller values`;
+    /* one very large effect gives a handful of patients, and the number can then stay the same; tiny effects can need
+       more than the largest number tried */
+    const size = ri2(0, 4), one = 1.5 + r() * 2, d = G.nodes.map(() => (size === 3 ? one : r() < 0.12 ? 0 : (size === 4 ? 0.03 : 1) * (0.1 + r() * 0.4))), rule = r() < 0.5 ? 'any' : 'all', from = Math.max(0, m - ri2(1, 3));
+    const success = r() < 0.1 ? null : { idx: G.nodes.map((_, i) => i).filter(i => i >= from), rule };
+    const spec = ssEpsSpec(G, d, ri2(0, 8) / 10, success, [0.5, 0.8, 0.9][ri2(0, 2)], 1000), plain = C.sampleSizeRun(spec);
+    const j = C.sampleSizeEpsJob(spec, small, least), phases = []; let guard = 0;
+    for (;;) {
+      if (phases[phases.length - 1] !== j.phase) phases.push(j.phase);
+      const fin = j.step(ri2(1, 700)), p = j.progress(); if (!(p >= 0 && p <= 1)) return `graph ${k}: progress ${p}`;
+      if (fin) break;
+      if (!!j.result !== (j.phase !== 'search') || (j.phase !== 'search' && (!j.eps || j.eps.open !== j.phase))) return `graph ${k}: in phase ${j.phase}, result ${!!j.result}, ${JSON.stringify(j.eps)}`;
+      if (++guard > 1e6) return 'the job does not finish';
+    }
+    if (JSON.stringify(j.result) !== JSON.stringify(plain)) return `graph ${k}: the first result is not that of sampleSizeJob()`;
+    if (!plain.reached) { seen.unreached++; if (j.eps || phases.join() !== 'search') return `graph ${k}: not reached, ${JSON.stringify(j.eps)}, ${phases}`; continue; }
+    /* the same steps, one by one */
+    const won = (fg, n) => ssDirect({ fg, L: spec.L, tester: null }, d, spec.f, n, 1000, success, G.alpha), agree = (fg, n) => Math.abs(won(fg, n) - won(least, n)) < 5;
+    let want = null, kind = 'none';
+    if (!agree(spec.fg, plain.n)) {
+      for (const g of small) { const x = C.sampleSizeRun(Object.assign({}, spec, { fg: g.fg })); if (x.reached && agree(g.fg, x.n)) { want = { to: g.to, n: x.n }; kind = g.to === '1e-30' ? 'second' : 'first'; break; } }
+      if (!want) { const x = C.sampleSizeRun(Object.assign({}, spec, { fg: least })); want = { to: null, n: x.reached ? x.n : null }; kind = x.reached ? 'least' : 'never'; }
+      if (want.n === plain.n) { want = null; kind = 'same'; }
+      if (phases.join() !== 'search,check,again') return `graph ${k}: phases ${phases}`;
+    } else if (phases.join() !== 'search,check') return `graph ${k}: phases ${phases}`;
+    if (JSON.stringify(j.eps) !== JSON.stringify(want)) return `graph ${k}: ${JSON.stringify(j.eps)}, not ${JSON.stringify(want)}`;
+    seen[kind]++;
+    if (want) for (const none of [null, undefined]) { const y = ssEpsRun(spec, small, none); if (y.eps || JSON.stringify(y.result) !== JSON.stringify(plain)) return `graph ${k}: with nothing to compare, ${JSON.stringify(y.eps)}`; }
+  }
+  if (!(seen.none >= 50 && seen.first >= 3 && seen.second >= 2 && seen.least >= 1 && seen.same >= 1 && seen.never >= 2)) return `too few of a kind: ${JSON.stringify(seen)}`;
+  /* eight in a chain, each passing only 1 − ε on, so H8 loses some level: here a smaller ε gives fewer patients */
+  const chain = toG({ format: 'multiplicity-graph', alpha: 0.025, nodes: Array.from({ length: 8 }, (_, i) => ({ id: String(i), label: 'H' + (i + 1), weight: i ? '0' : '1' })), edges: Array.from({ length: 7 }, (_, i) => ({ from: String(i), to: String(i + 1), weight: '0', expr: '1-ε' })), vars: { 'ε': '1/100' } });
+  const fewer = ssEpsRun(ssEpsSpec(chain, chain.nodes.map((_, i) => (i < 7 ? 1 : 0.3)), 0.5, { idx: [7], rule: 'any' }, 0.8, 10000), epsSmall(chain), C.epsLimitGraph(chain));
+  if (!(fewer.eps && fewer.eps.to === '1/1000000000' && fewer.eps.n < fewer.result.n && fewer.eps.n > 0.95 * fewer.result.n)) return `a chain with 1 − ε: ${JSON.stringify([fewer.result.n, fewer.eps])}`;
+  /* the same trials throughout: every search and every check starts its generator from the seed of the search */
+  const seeds = [], own = ctx.mulberry32; ctx.mulberry32 = x => { seeds.push(x); return own(x); };
+  try { ssEpsRun(Object.assign(ssEpsSpec(chain, chain.nodes.map((_, i) => (i < 7 ? 1 : 0.3)), 0.5, { idx: [7], rule: 'any' }, 0.8, 1000), { seed: 4711 }), epsSmall(chain), C.epsLimitGraph(chain)); } finally { ctx.mulberry32 = own; }
+  return (seeds.length >= 4 && seeds.every(x => x === 4711)) || `seeds ${seeds}`;
+});
+check('Sample size and the size of ε (1.8.4): with effect 0.3 for every hypothesis, correlation 0.5 and an 80% target, no template with ε at 1/1000 has a second number (4,000 trials; success as at least one, all, and each hypothesis alone): every template, every entangled template, and "at least k of m" for 2 of 3 and 3 of 4', () => {
+  const list = [...Object.keys(C.TEMPLATES).map(k => [k, toG(C.templateJSON(k))]), ...Object.keys(C.ENTANGLED_TEMPLATES).map(k => ['entangled ' + k, toG(C.entangledTemplateJSON(k))]), ...[[3, 2], [4, 3]].map(([m, k]) => [`at least ${k} of ${m}`, toG(C.entangledKOfM(m, k, 0.025))])];
+  let tried = 0;
+  for (const [name, G] of list) {
+    const small = epsSmall(G), least = C.epsLimitGraph(G); if (!least) continue;
+    tried++;
+    for (const success of [null, { idx: G.nodes.map((_, i) => i), rule: 'all' }, ...G.nodes.map((_, i) => ({ idx: [i], rule: 'any' }))]) {
+      const r = ssEpsRun(ssEpsSpec(G, G.nodes.map(() => 0.3), 0.5, success, 0.8, 4000), small, least);
+      if (r.eps) return `${name}, ${success ? success.rule + ' of ' + success.idx.map(i => i + 1) : 'at least one'}: ${r.result.n} and ${JSON.stringify(r.eps)}`;
+    }
+  }
+  return tried >= 7 || `only ${tried} templates with ε`;
 });
 
 /* ---------- report ---------- */
