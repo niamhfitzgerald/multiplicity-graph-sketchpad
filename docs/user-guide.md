@@ -1,6 +1,6 @@
 # Multiplicity Graph Sketchpad User Guide
 
-Niamh Fitzgerald · version 1.8.3
+Niamh Fitzgerald · version 1.8.4
 
 The Sketchpad draws, tests and explains graphical multiple testing procedures (Bretz et al., 2009) in the browser. Nothing you enter leaves your computer. Visits to the live page are counted without cookies (GoatCounter). This guide covers how to use the Sketchpad.
 
@@ -41,8 +41,11 @@ Type a letter in any weight, such as `ε`, `1-ε` or `(1-γ)/2` (eps, gamma, del
 
 **Families tested in sequence:** set ε to 1/1000000000 under Variables, in Design mode. With the default, 1/1000, an ε edge passes on a small share early, and this can decide a result.
 
-- A warning says so when it does, with the value to set. It shows under the result of the Bonferroni test in the Test tab, and under the powers in the Power tab (Plain language off).
-- The Sample size section gives no such warning, so set ε before you search.
+- In most cases a warning says so, with the value to set. It shows in three places (Plain language off):
+  - Test tab: under the result of the Bonferroni test.
+  - Power tab: under the powers.
+  - Sample size section: under the number of patients. It also gives the number with a smaller ε.
+- The Compare and Optimise tabs give no such warning, so set ε before you use them.
 - If a p-value is 0, or below 1e-30, type 1e-20 in its place. A smaller one is still rejected early, with no warning.
 
 ### More Templates, Join and Extract
@@ -138,6 +141,12 @@ At the foot of the Power tab, just above the R code, is a closed section, **Samp
 7. Press **Find the sample size**. A line shows how far the search has gone. Press **Stop** to end it.
 
 The result gives the number of patients per group (with a ratio other than 1, the number on control and the number on each treatment arm, rounded up), the power to succeed there and with one patient fewer, and a range that allows for simulation error. A table gives each hypothesis's power on its own, and a small chart shows power against the number of patients.
+
+**If the graph uses ε:** with the Bonferroni test, a warning may show under the result. See "Variables and ε Edges" for when it matters.
+
+- It gives the number of patients with a smaller ε, and the value to set. Set that value and search again.
+- Sometimes it names no value, since 1e-30 is not small enough either. The second number is then the one for families tested in sequence. The warning may also say that the target is not reached.
+- The first number shows at once, and the second takes a little longer. Press **Stop** to keep the first number only.
 
 - **Use in the Power tab** puts each hypothesis's power on its own at that number into the Power tab's boxes. Run simulation then shows each hypothesis's power there, on the same simulated trials.
 - **Check it in R** gives R code that works out the power at that number and with one patient fewer. With the Bonferroni test it also gives gMCP's own search, which needs Java.

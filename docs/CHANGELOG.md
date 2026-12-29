@@ -1,5 +1,23 @@
 # Changelog
 
+## 1.8.4 (2026-12-29)
+
+A warning when the size of ε changes the number of patients, and two small fixes (plan of 28 December 2026). For the same graph and settings no test result, weight, level, power or sample size has changed.
+
+- Sample size section: a warning after the search when the number depends on the size of ε. It gives the number found, the number with a smaller ε, and the value to set.
+  - ε is 1/1000 unless it is changed. For families of hypotheses tested in sequence, the small share it passes on early can make the number of patients too small. Up to 1.8.3 the section gave no warning.
+  - Example: families of 6, 2 and 2 hypotheses in sequence, Holm inside each. The effect is 0.3 for each hypothesis and 0.2 for H4, the correlation is 0.5, and the target is 80% power to reject H7 or H8. The search finds 340 per group with ε = 1/1000 and 414 with ε = 1/1000000000. With 340 per group the power is 80.1% and 69.8%. graphicalMCP agrees.
+  - At the number found, the first 10,000 trials are tested again with ε infinitely small (Bretz et al., 2009, section 3.3): a hypothesis that holds only a share that ε passed on early cannot be rejected, however small its p-value is. The app keeps each weight as a number times a power of ε for this, so nothing is rounded to 0. Several ε variables become small in proportion.
+  - If the power to succeed moves by 0.5 percentage points or more, the limit of the warning in the Power tab, the app searches again with ε = 1/1000000000. If that is still too large at the number it finds, it searches with 1e-30. P-values fall fast as the number of patients grows, so a value that is small enough at one number may not be at another.
+  - If 1e-30 is too large as well, the warning names no value. It gives the number for an infinitely small ε, or says that the target is not reached, as when an earlier hypothesis has no effect.
+  - The first number is on the page while the app searches again, and Stop keeps it. If the second number is the same, there is no warning.
+  - It is for the Bonferroni test, and for a value of ε up to 1/100. The R code and the SAP text describe the graph with the ε that was typed, as before.
+- Power tab: with a gain function from the Optimise tab and no hypothesis ticked under "Define success", the results had the line "Success (undefined of ) 0.0%", and a run kept for comparison had 0.0% under Success. The line is gone, and the kept run has a dash. Only this label was wrong, not the powers or the expected gain. It had been there since 1.3.0.
+- Test tab on a phone: during a test the table was wider than its panel, and the end of "Not rejected" was cut off. On a screen up to 640 px wide there is now less space between the columns, and the status text is slightly smaller. Where one line is too short for the status, it goes on two or three. With long names or many hypotheses its end can still be cut off on a phone, by much less than before. Nothing changes on a wider screen.
+- User guide: the lines on ε name the Sample size section, and say that the Compare and Optimise tabs give no such warning. README: nine checks in the engine suite call R.
+- An independent review of the candidate, in three rounds, found that the second number could itself be too small when the effects differ, and that small shares of the user's own could be taken for ε. It also found that the section's title went on saying "searching", that the warning could go without the notice that the result is out of date, and that the p-value boxes were squeezed on a small phone. All are fixed.
+- Tests: engine checks 106 to 110 (the test for an infinitely small ε, against strict testing in sequence and against exact fractions with ε = 1e-400; the example above, with its four powers against graphicalMCP; families whose effects differ, against strict testing in sequence with no graph and no ε; the steps of the search on 100 random graphs; no warning for a template with effects of 0.3 and correlation 0.5); browser checks 160 and 161 (the warning, where it shows and where it does not, and the page while the app searches again), 162 (the success line) and 163 (the table on a phone). One new self-test: the example above, and three more. Self-tests: 204.
+
 ## 1.8.3 (2026-12-28)
 
 A warning when the size of ε decides a result, safe arithmetic for a small ε, and graphicalMCP 0.3.1 (plan of 28 December 2026). For the same graph no test result, weight, level or power has changed, apart from the graphs named under "Quick arithmetic".
