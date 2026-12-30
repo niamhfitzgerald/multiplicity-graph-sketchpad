@@ -3895,6 +3895,113 @@ check('Sample size and the size of ε (1.8.4): with effect 0.3 for every hypothe
   return tried >= 7 || `only ${tried} templates with ε`;
 });
 
+/* ---------- 1.8.5: the size of ε in the Power tab for more than 12 hypotheses ---------- */
+check(`The size of ε in the Power tab for more than 12 hypotheses (1.8.5): families of 6, 5 and 5 hypotheses in sequence, Holm inside each, effects from 0.15 to 0.4, 883 patients per group, correlation 0.3, one-sided α 0.025, 100,000 trials. H15 has 99.8% power with ε = 1/1000 and 89.8% with 1/1000000000, but 79.9% when the families are tested strictly in sequence, which 1e-30 and ε infinitely small both give for every hypothesis, trial for trial. graphicalMCP's graph_calculate_power() agrees on H13 and H15 with the first two, and base R's p.adjust() with the last, with no graph and no ε, within 4.5 standard errors${gmcpInstalled ? '' : ' (R part skipped: no Rscript or graphicalMCP)'}`, () => {
+  const sizes = [6, 5, 5], G = familiesInSequence(sizes), d = [0.17, 0.18, 0.28, 0.28, 0.28, 0.31, 0.25, 0.15, 0.29, 0.4, 0.18, 0.19, 0.24, 0.37, 0.38, 0.37], N = 100000;
+  const count = (fg, tester) => { const t = { n: 0, rej: Array(16).fill(0), any: 0, all: 0, total: 0, custom: 0 }; C.simulateChunk(fg, d.map(x => x * Math.sqrt(883 / 2)), ssEpsL(16, 0.3), 0.025, N, C.normalGen(C.mulberry32(2009)), t, null, tester); return t.rej; };
+  const now = count(C.floatGraph(G)), [nine, thirty] = epsSmall(G).map(x => count(x.fg)), least = count(C.epsLimitGraph(G)), strict = count(C.floatGraph(G), (p, out) => strictSequence(sizes, p, 0.025, out));
+  if (thirty.join() !== strict.join() || least.join() !== strict.join()) return `1e-30 ${thirty}, infinitely small ${least}, strictly in sequence ${strict}`;
+  const pc = x => (x / N * 100).toFixed(1); if ([now, nine, strict].map(x => pc(x[14])).join() !== '99.8,89.8,79.9') return `H15: ${[now, nine, strict].map(x => pc(x[14]))}`;
+  if (!gmcpInstalled) return true;
+  const path = require('path'), dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mgs-power16-')), f = path.join(dir, 'power.R');
+  fs.writeFileSync(f, `suppressMessages(library(graphicalMCP))
+size <- c(6, 5, 5); fam <- rep(1:3, size); m <- 16; N <- 1e5; rho <- 0.3
+make <- function(eps) {
+  g <- matrix(0, m, m)
+  for (a in 1:m) {
+    k <- size[fam[a]]; following <- which(fam == fam[a] + 1); same <- setdiff(which(fam == fam[a]), a)
+    if (length(following)) { g[a, same] <- (1 - eps) / (k - 1); g[a, following] <- eps / length(following) } else g[a, same] <- 1 / (k - 1)
+  }
+  graph_create(ifelse(fam == 1, 1/6, 0), g)
+}
+mean <- c(${d.join(', ')}) * sqrt(883 / 2); R <- matrix(rho, m, m); diag(R) <- 1
+for (eps in c(1/1000, 1e-9)) {
+  set.seed(2009)
+  r <- suppressWarnings(graph_calculate_power(make(eps), alpha = 0.025, power_marginal = pmin(pnorm(mean - qnorm(0.975)), 1 - 1e-12), sim_n = N, sim_corr = R, sim_success = list(h13 = function(x) x[13], h15 = function(x) x[15])))
+  cat("POWER", sprintf("%.6f", r$power$power_success), "\\n")
+}
+# strictly in sequence: Holm in each family, and the next family only when every hypothesis so far is rejected
+set.seed(1); p <- pnorm(sqrt(rho) * rnorm(N) + sqrt(1 - rho) * matrix(rnorm(N * m), N, m) + rep(mean, each = N), lower.tail = FALSE)
+open <- rep(TRUE, N); rejected <- matrix(FALSE, N, m)
+for (f in 1:3) { k <- which(fam == f); a <- t(apply(p[, k], 1, p.adjust, method = "holm")) <= 0.025; rejected[, k] <- a & open; open <- open & rowSums(a) == length(k) }
+cat("POWER", sprintf("%.6f", colMeans(rejected[, c(13, 15)])), "\\n")
+`);
+  let out;
+  try { out = cp.execSync(`Rscript "${f}"`, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 600000 }); }
+  catch (e) { return 'R failed: ' + (e.stderr || e.stdout || String(e)).slice(-400); }
+  const inR = out.split('\n').filter(l => l.startsWith('POWER ')).map(l => l.trim().split(/\s+/).slice(1).map(Number)); if (inR.length !== 3 || inR.some(x => x.length !== 2)) return out.slice(-300);
+  for (const [k, x] of [now, nine, strict].entries()) for (const [j, i] of [12, 14].entries()) if (Math.abs(x[i] / N - inR[k][j]) > 4.5 * Math.sqrt(2 * inR[k][j] * (1 - inR[k][j]) / N)) return `H${i + 1}, ${['1/1000', '1/1000000000', 'strictly in sequence'][k]}: app ${x[i] / N}, R ${inR[k][j]}`;
+  return true;
+});
+
+/* ---------- 1.8.5: two ε variables with different values ---------- */
+/* epsGraphJSON() with up to three ε variables, each with one of the values. Every small arrow of a hypothesis gets a variable
+   of its own, so the shares that it passes on early are in a ratio that the user chose. */
+function epsRatioJSON(r, m, values) {
+  const o = epsGraphJSON(r, m, '1/1000'), names = ['ε', 'ε2', 'ε3'].slice(0, values.length); o.vars = Object.fromEntries(names.map((v, i) => [v, values[i]]));
+  for (let i = 0; i < m; i++) {
+    const small = o.edges.filter(e => e.from === String(i) && /^ε/.test(e.expr || '')), big = o.edges.filter(e => e.from === String(i) && /^\(1-ε/.test(e.expr || '')), at = Math.floor(3 * r());
+    small.forEach((e, k) => { e.expr = names[(k + at) % names.length]; }); if (small.length) for (const e of big) e.expr = `(1-${small.map(x => x.expr).join('-')})/${big.length}`;
+  }
+  return o;
+}
+/* a family of n with equal weights and Holm inside, then one hypothesis for each value: its share of what the family passes on */
+function unequalFamilies(n, values) {
+  const names = ['ε', 'ε2', 'ε3'].slice(0, values.length), m = n + values.length, edges = [], add = (a, b, x) => edges.push(/ε/.test(x) ? { from: String(a), to: String(b), weight: '0', expr: x } : { from: String(a), to: String(b), weight: x });
+  for (let i = 0; i < m; i++) for (let j = 0; j < m; j++) if (i !== j) { if (i < n) add(i, j, j < n ? `(1-${names.join('-')})/${n - 1}` : names[j - n]); else if (j >= n) add(i, j, `1/${values.length - 1}`); }
+  return toG({ format: 'multiplicity-graph', alpha: 0.025, nodes: Array.from({ length: m }, (_, i) => ({ id: String(i), label: 'H' + (i + 1), weight: i < n ? `1/${n}` : '0' })), edges, vars: Object.fromEntries(names.map((v, k) => [v, values[k]])) });
+}
+check('Two or three ε variables with different values (1.8.5): in the copy with a smaller ε the largest of them gets 1/1000000000 or 1e-30, and the others keep their ratio to it, exactly, on 600 random graphs; the values as the warnings write them (1/2000000000, 1e-31, 1/2e30), typed into the same file, give the same graph; no copy when none is above the smaller value. The Test tab\'s warning names exactly the hypotheses whose exact adjusted p-values cross α with values in the same ratio near 10^-57, on 6,000 random sets of p-values, and the larger value that is small enough. It names none where only the ratio matters (1.8.4, with the same value for both, named two in such a graph). Families of 2 and 2 whose second family has the shares 1/11 and 10/11: with 1e-30 the power of each hypothesis is that of strict testing in sequence with weighted Holm in the second family, trial for trial', () => {
+  const js = G => JSON.stringify(C.serializeGraph(G)), r = C.mulberry32(19000003), pick = a => a[Math.floor(r() * a.length)], less = (a, b) => Q.cmp(a, b) < 0;
+  const VALUES = ['1/1000', '1/100', '1/500', '1/2000', '0.0017', '3/700', '1/1000000', '1/1000000000', '2e-12', '1e-30', '3e-31'];
+  let kept = 0, none = 0;
+  for (let t = 0; t < 600; t++) {
+    const o = epsRatioJSON(r, 3 + (t % 5), Array.from({ length: 2 + (t % 2) }, () => pick(VALUES))), G = toG(o), names = Object.keys(G.vars), before = js(G);
+    for (const to of C.EPS_SMALLER) {
+      const S = Q.parse(to), H = C.smallEpsGraph(G, to), top = names.map(v => G.vars[v]).reduce((a, b) => (less(a, b) ? b : a), Q.ZERO);
+      if (js(G) !== before) return `graph ${t}: it changed`;
+      if (!less(S, top)) { none++; if (H) return `graph ${t}: a copy at ${to}, with ${JSON.stringify(o.vars)}`; continue; }
+      if (!H) return `graph ${t}: no copy at ${to}, with ${JSON.stringify(o.vars)}`;
+      if (names.some(v => !Q.eq(Q.mul(H.vars[v], top), Q.mul(G.vars[v], S)))) return `graph ${t}: the ratio at ${to}`;
+      const typed = Object.fromEntries(names.map(v => [v, C.epsText(H.vars[v])])); if (Object.values(typed).some(x => x.length > 30)) return `graph ${t}: ${JSON.stringify(typed)}`;
+      if (js(toG(Object.assign({}, o, { vars: typed }))) !== js(H)) return `graph ${t}: ${JSON.stringify(typed)} typed in is not the copy`;
+      if (names.length > 1) kept++;
+    }
+  }
+  if (kept < 400 || none < 40) return `${kept} copies with two variables or more, ${none} without a copy`;
+  const text = (a, b, to) => C.epsAt({ vars: { 'ε1': Q.parse(a), 'ε2': Q.parse(b) } }, to).map(([v, q]) => `${v} ${C.epsText(q)}`).join(', ');
+  for (const [a, b, nine, thirty] of [['1/1000', '1/500', 'ε1 1/2000000000, ε2 1/1000000000', 'ε1 1/2e30, ε2 1e-30'], ['1/1000', '1/100', 'ε1 1/10000000000, ε2 1/1000000000', 'ε1 1e-31, ε2 1e-30'], ['0.003', '1/1000', 'ε1 1/1000000000, ε2 1/3000000000', 'ε1 1e-30, ε2 1/3e30'], ['1/1000', '1/1000', 'ε1 1/1000000000, ε2 1/1000000000', 'ε1 1e-30, ε2 1e-30'], ['0.0013', '0.0007', 'ε1 1/1000000000, ε2 7/13000000000', 'ε1 1e-30, ε2 7/13e30'], ['1/1000', '1/2', 'ε1 1/1000000000', 'ε1 1e-30'], ['1/1000', '1/99', 'ε1 1/1000000000', 'ε1 1e-30'], ['0', '1/1000', 'ε2 1/1000000000', 'ε2 1e-30'], ['1e-30', '1/1000000000', '', 'ε1 1e-51, ε2 1e-30']]) {
+    const got = [text(a, b, C.EPS_SMALLER[0]), text(a, b, C.EPS_SMALLER[1])]; if (got[0] !== nine || got[1] !== thirty) return `${a} and ${b}: ${JSON.stringify(got)}`;
+  }
+  /* the Test tab */
+  const seen = { lost: 0, gained: 0, nine: 0, thirty: 0, ratio: 0 };
+  for (let t = 0; t < 6000; t++) {
+    /* a random graph, or two families in sequence with a variable for each hypothesis of the second */
+    const values = Array.from({ length: 2 + (t % 2) }, () => pick(VALUES.slice(0, 6))), row2 = t % 4 > 1, G = row2 ? unequalFamilies(2 + (t % 8 > 3), values) : toG(epsRatioJSON(r, 3 + (t % 4), values)), names = Object.keys(G.vars), m = G.nodes.length;
+    const p = Array.from({ length: m }, (_, i) => { const u = r(); if (row2) return i < m - values.length ? (u < 0.8 ? r() * 0.004 : 0.05 + r()) : u < 0.6 ? 0.025 * r() : 10 ** (-3 - 14 * r()); return u < 0.4 ? r() * 0.004 : u < 0.52 ? r() * 0.00004 : u < 0.6 ? r() * 1e-10 : u < 0.75 ? 0.025 * (1 - r() * 0.003) / [1, 2, 3][Math.floor(r() * 3)] : r() * 0.3; }), pOf = id => p[G.nodes.findIndex(n => n.id === id)];
+    const rej = X => { const a = C.adjustedPValues(C.stateFromGraph(X), pOf); return G.nodes.filter(n => a.get(n.id) <= G.alpha * (1 + 1e-12)).map(n => n.label); };
+    const now = rej(G), d = C.epsDecides(G, pOf, C.runProcedure(C.stateFromGraph(G), pOf, G.alpha).order); if (!names.length) { if (d) return `set ${t}: ${JSON.stringify(d)} with no ε`; continue; }
+    const least = rej(atEps(G, 57)), nine = rej(atEps(G, 9)), L = now.filter(x => !least.includes(x)).join(), W = least.filter(x => !now.includes(x)).join();
+    if (names.length > 1) { const E = C.deserializeGraph(C.serializeGraph(G), true).G; for (const v of names) E.vars[v] = Q.parse('1e-30'); C.evaluateGraph(E); if (rej(E).join() !== least.join()) seen.ratio++; }
+    if (!L && !W) { if (d) return `set ${t}: ${JSON.stringify(d)}, but nothing changes`; continue; }
+    const to = nine.join() === least.join() ? '1/1000000000' : '1e-30';
+    if (!d || d.lost.join() !== L || d.gained.join() !== W || d.to !== to) return `set ${t}: ${JSON.stringify(d)}, not lost ${L}, gained ${W}, ${to}`;
+    if (L) seen.lost++; if (W) seen.gained++; seen[to === '1e-30' ? 'thirty' : 'nine']++;
+  }
+  if (seen.lost < 50 || seen.gained < 20 || seen.nine < 50 || seen.thirty < 20 || seen.ratio < 50) return `too few: ${JSON.stringify(seen)}`;
+  /* H1 passes ε to H2, ten times as much to H3 and the rest to H4, which passes all of its level back: after H1 and H4 they
+     have 1/11 and 10/11 of α */
+  const row = (from, ...xs) => xs.map(([to, x]) => (/ε/.test(x) ? { from, to, weight: '0', expr: x } : { from, to, weight: x })), nodes = w => w.map((x, i) => ({ id: String(i), label: 'H' + (i + 1), weight: x })), vars = { 'ε': '1/1000', 'ε2': '1/100' };
+  const A = toG({ format: 'multiplicity-graph', alpha: 0.025, nodes: nodes(['1', '0', '0', '0']), edges: [...row('0', ['3', '1-ε-ε2'], ['1', 'ε'], ['2', 'ε2']), ...row('3', ['0', '1'])], vars }), at = id => A.nodes.findIndex(n => n.id === id), pA = id => [0.001, 0.01, 0.02, 0.001][at(id)];
+  const order = C.runProcedure(C.stateFromGraph(A), pA, 0.025).order, none1 = C.epsDecides(A, pA, order); if (order.map(at).sort().join() !== '0,2,3' || none1) return `only the ratio matters: ${order.map(at)}, ${JSON.stringify(none1)}`;
+  const B = unequalFamilies(2, ['1/1000', '1/100']);
+  const strict = (p, out) => { out.fill(0); strictSequence([2], p, 0.025, out); if (!(out[0] && out[1])) return; if (p[2] <= 0.025 / 11) { out[2] = 1; out[3] = p[3] <= 0.025 ? 1 : 0; } else if (p[3] <= 0.025 * 10 / 11) { out[3] = 1; out[2] = p[2] <= 0.025 ? 1 : 0; } };
+  const count = (fg, tester) => { const t = { n: 0, rej: Array(4).fill(0), any: 0, all: 0, total: 0, custom: 0 }; C.simulateChunk(fg, [3.6, 2.6, 2.4, 2.4], ssEpsL(4, 0.3), 0.025, 20000, C.normalGen(C.mulberry32(2009)), t, null, tester); return t.rej; };
+  const want = count(C.floatGraph(B), strict), thirty = count(C.floatGraph(C.smallEpsGraph(B, '1e-30'))), limit = count(C.epsLimitGraph(B)), same = count(C.floatGraph(C.deserializeGraph(Object.assign(C.serializeGraph(B), { vars: { 'ε': '1e-30', 'ε2': '1e-30' } }), true).G));
+  if (thirty.join() !== want.join() || limit.join() !== want.join()) return `powers ${thirty}, almost nothing ${limit}, strictly in sequence ${want}`;
+  return same[2] - want[2] > 600 || `the same value for both gives ${same}, too close to ${want} for a test`;
+});
+
 /* ---------- report ---------- */
 Promise.all(results.map(r => r)).then(async () => {
   // resolve promise-returning checks

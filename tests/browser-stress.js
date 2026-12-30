@@ -7979,10 +7979,10 @@ async function step(name, fn) {
         await runPower(); await want(`Improved fallback II, ε = ${v}`, 'eps-power', ''); pw[v] = await p.evaluate(() => [...SIM.result.tally.rej].join());
       }
       if (new Set(Object.values(pw)).size !== 1 || Math.abs(pw['1/1000'].split(',')[3] - 6930) > 15) out += `Improved fallback II: ${JSON.stringify(pw)}. `;
-      /* 15 hypotheses: at 1e-30 the quick arithmetic would run out of small numbers, so only 1/1000000000 is compared */
+      /* 15 hypotheses: at 1e-30 the quick arithmetic runs out of small numbers and loses 0.6 points. No line comes of that */
       const M = 15, back = i => M - 1 - i, chain = [[back(0), back(1), '1']]; for (let i = 1; i < M; i++) { chain.push([back(i), back(0), i === M - 1 ? '1' : '1-ε']); if (i < M - 1) chain.push([back(i), back(i + 1), 'ε']); }
       await small(Array.from({ length: M }, (_, i) => ['H' + (i + 1), '1/15', '']), chain, '80'); await runPower(); await want('Improved fallback II for 15, last to first', 'eps-power', '');
-      if (await p.evaluate(() => SIM.result.eps.at.map(a => a.to).join()) !== '1/1000000000') out += '15 hypotheses are compared at 1e-30 too. ';
+      if (await p.evaluate(() => { const a = SIM.result.eps.at; return a.map(x => String(x.to)).join() !== '1/1000000000,1e-30,null' || !a[1].d.some(x => x >= 50) || a[2].d.some(x => Math.abs(x) > 2); })) out += `15 hypotheses: ${await p.evaluate(() => JSON.stringify(SIM.result.eps.at.map(a => [a.to, a.d.join()])))}. `; /* 1.8.5 */
     } finally { await c.close(); }
     if (errs.length) out += `page errors ${JSON.stringify([...new Set(errs)].slice(0, 2))}. `;
     if (out) return out;
@@ -8203,6 +8203,213 @@ async function step(name, fn) {
       } finally { await c.close(); }
     }
     if (out) return out.slice(0, 1500);
+  });
+  await step('The notice after a change of Simulations (1.8.5): once a run has finished, another number brings the line "have changed since" at once, in the Power tab, in the Sample size section and in the Optimise tab, and the list keeps the focus. The R code of the sample size goes and its "Use in the Power tab" is off. The first number again takes the line away. Up to 1.8.4 the line waited for the next change somewhere else', async () => {
+    const { c, p } = await page144({ reducedMotion: 'reduce' }); let out = '';
+    const lines = tab => p.evaluate(tab => [...document.querySelectorAll(`#tab-${tab} .stale`)].filter(x => x.getClientRects().length).map(x => (x.textContent.match(/have changed since this (run|search)/) || ['', x.textContent])[1]).join(', '), tab);
+    const choose = async (id, v) => { await p.focus('#' + id); await p.selectOption('#' + id, v); await p.waitForTimeout(80); return p.evaluate(() => document.activeElement.id); };
+    const see = async (what, tab, want, focus, id) => { const l = await lines(tab); if (l !== want) out += `${what}: "${l}" for "${want}". `; if (focus !== id) out += `${what}: the focus is on "${focus}". `; };
+    try {
+      await p.click('#tabbtn-power'); await p.click('#tab-power [data-action="sim-run"]'); await p.waitForFunction(() => SIM.result && !SIM.running, null, { timeout: 60000 }); await p.waitForTimeout(80);
+      if (await lines('power')) out += `a finished run: "${await lines('power')}". `;
+      await see('2,000 in the Power tab', 'power', 'run', await choose('sim-n', '2000'), 'sim-n');
+      await see('10,000 again', 'power', '', await choose('sim-n', '10000'), 'sim-n');
+      /* the Sample size section */
+      await p.click('#det-ss > summary'); for (const [i, d] of ['0.3', '0.25', '0.2', '0.15'].entries()) { const b = p.locator('[data-ssd]').nth(i); await b.fill(d); await b.press('Tab'); await p.waitForTimeout(50); }
+      await p.click('#tab-power [data-action="ss-run"]'); await p.waitForFunction(() => !SS.run && SS.result, null, { timeout: 60000 }); await p.waitForTimeout(80);
+      const parts = () => p.evaluate(() => `${document.getElementById('ssRCode') ? 'R code' : 'no R code'}, ${document.querySelector('[data-action="ss-use"]').disabled ? 'off' : 'on'}`);
+      if (await lines('power') || await parts() !== 'R code, on') out += `a finished search: "${await lines('power')}", ${await parts()}. `;
+      await see('100,000 after a run and a search', 'power', 'run, search', await choose('sim-n', '100000'), 'sim-n'); if (await parts() !== 'no R code, off') out += `the section with 100,000: ${await parts()}. `;
+      await see('10,000 after a search', 'power', '', await choose('sim-n', '10000'), 'sim-n'); if (await parts() !== 'R code, on') out += `the section with 10,000 again: ${await parts()}. `;
+      /* the Optimise tab has the same list */
+      await p.click('#tabbtn-optimise'); await p.locator('#tab-optimise [data-osucc]').first().check(); await p.waitForTimeout(80);
+      await p.click('#tab-optimise [data-action="opt-run"]'); await p.waitForFunction(() => /±/.test(document.getElementById('tab-optimise').innerText) && !OPT.running, null, { timeout: 60000 }); await p.waitForTimeout(80);
+      if (await lines('optimise')) out += `a finished estimate: "${await lines('optimise')}". `;
+      await see('2,000 in the Optimise tab', 'optimise', 'run', await choose('opt-n', '2000'), 'opt-n');
+      await see('10,000 again there', 'optimise', '', await choose('opt-n', '10000'), 'opt-n');
+    } finally { await c.close(); }
+    if (out) return out;
+  });
+  /* 1.8.5: the Power tab compares with ε infinitely small, for any number of hypotheses. Up to 1.8.4 it compared with
+     1/1000000000 alone above 12. The reference tests the families strictly in sequence, Holm inside each, with no graph and no
+     ε, on the page's own trials */
+  await step('The size of ε in the Power tab for any number of hypotheses (1.8.5). Families of 6, 5 and 5 with 883 patients per group: with ε at 1/1000, and with ε at 1/1000000000, where 1.8.4 gave no line, it says that H15 has about 80.0% and names 1e-30, and then there is no line. That is the power when the families are tested strictly in sequence. The same for a success rule, and with 100,000 trials. Where no value is small enough (18 hypotheses, 14 of them in a long chain) it names none and gives the power for almost nothing; so it does at 1e-30, where the quick arithmetic loses power for H5. A change from 0.5 points up shows for five hypotheses too, where 1/1000000000 shows only part of it. It names 1e-30 as well where 1/1000000000 is not enough by 0.9 points, or not enough for the success rule alone. It rounds a power as the table above it does. The powers themselves are those of one pass through the trials', async () => {
+    const { c, p } = await page144({ reducedMotion: 'reduce' }); let out = '';
+    const flat = s => s.replace(/\s+/g, ' ').trim(), line = async () => (await p.locator('[data-warn="eps-power"]').allInnerTexts()).map(t => flat(t).replace(/^! /, '')).join(' | ');
+    /* families in sequence, their sizes first; chain: a further chain of so many hypotheses that passes level back (improved fallback II, last to first) */
+    const load = (sizes, eps, chain = 0) => p.evaluate(([sizes, eps, chain]) => {
+      let k = 0; const half = chain ? 2 : 1, F = sizes.map(m => Array.from({ length: m }, () => k++)), nodes = [], edges = [], add = (a, b, x) => edges.push(/ε/.test(x) ? { from: String(a), to: String(b), weight: '0', expr: x } : { from: String(a), to: String(b), weight: x });
+      F.forEach((A, f) => { const N = F[f + 1]; for (const i of A) { nodes.push(f ? '0' : `1/${half * A.length}`); for (const j of A) if (j !== i) add(i, j, N ? `(1-ε)/${A.length - 1}` : `1/${A.length - 1}`); if (N) for (const j of N) add(i, j, `ε/${N.length}`); } });
+      const back = i => k + chain - 1 - i; for (let i = 0; i < chain; i++) { nodes.push(`1/${2 * chain}`); if (!i) add(back(0), back(1), '1'); else { add(back(i), back(0), i === chain - 1 ? '1' : '1-ε'); if (i < chain - 1) add(back(i), back(i + 1), 'ε'); } }
+      loadGraph({ format: 'multiplicity-graph', alpha: 0.025, nodes: nodes.map((w, i) => ({ id: String(i), label: 'H' + (i + 1), weight: w, x: 150 * (i % 6), y: 160 * Math.floor(i / 6) })), edges, vars: { 'ε': eps } }); setTab('power');
+    }, [sizes, eps, chain]);
+    /* the powers alone with n patients per group and these effects */
+    const powers = (d, n, rho, sims = 10000, late = [], rule = 'any') => p.evaluate(([d, n, rho, sims, late, rule]) => {
+      G.nodes.forEach((x, i) => { SIM.power[x.id] = String(Math.min(99.9999999999, +(100 * pnormUpper(qnorm(1 - G.alpha) - d[i] * Math.sqrt(n / 2))).toPrecision(12))); });
+      SIM.rho = rho; SIM.n = sims; SIM.success = { rule, ids: late.map(i => G.nodes[i].id) }; renderPowerPanel();
+    }, [d, n, rho, sims, late, rule]);
+    const run = async () => { await p.click('#tab-power [data-action="sim-run"]'); await p.waitForFunction(() => (SIM.result && !SIM.running) || SIM.error, null, { timeout: 120000 }); await p.waitForTimeout(60); return line(); };
+    /* the first 10,000 trials tested once more: { now: with the graph, strict: in sequence at α (half of it beside a chain), all: the graph on every trial } */
+    const again = (sizes, half) => p.evaluate(([sizes, half]) => {
+      const { mean, L } = simInputsCheck(), m = G.nodes.length, a = G.alpha / half, late = SIM.success.ids.map(id => G.nodes.findIndex(n => n.id === id)), success = late.length ? { idx: late, rule: SIM.success.rule } : null;
+      const strict = (q, o) => { o.fill(0); let at = 0; for (const s of sizes) { const by = Array.from({ length: s }, (_, i) => at + i).sort((x, y) => q[x] - q[y]); let k = 0; while (k < s && q[by[k]] <= a / (s - k)) o[by[k++]] = 1; if (k < s) return; at += s; } };
+      const pass = (n, test) => { const t = { n: 0, rej: Array(m).fill(0), any: 0, all: 0, total: 0, custom: 0 }; simulateChunk(floatGraph(G), mean, L, G.alpha, n, normalGen(mulberry32(2009)), t, success, test); return [...t.rej, t.custom]; };
+      const T = SIM.result.tally; return { now: pass(10000), strict: pass(10000, strict), all: pass(T.n), shown: [...T.rej, T.custom], n: T.n, names: [...G.nodes.map(n => n.label), `Success (${SIM.success.rule} of ${late.map(i => G.nodes[i].label).join(', ')})`].slice(0, late.length ? m + 1 : m) };
+    }, [sizes, half]);
+    const pc = (x, n = 1) => (100 * x / n).toFixed(1) + '%', CHANGES = 'Warning: The size of ε changes these powers.', STANDS = 'If ε stands for almost nothing, as for families tested in sequence,';
+    /* what the table above the line says for a hypothesis, or for the success rule */
+    const above = name => p.evaluate(name => { const t = [...document.querySelectorAll('#tab-power h3')].find(x => /^Results/.test(x.textContent)).nextElementSibling, r = [...t.rows].find(x => x.cells[0].textContent === name); return (r ? r.cells[1] : [...document.querySelectorAll('#tab-power dl.facts dt')].find(x => x.textContent === name).nextElementSibling).textContent; }, name);
+    /* the line in full: to = the value named, '' for none, null for no line. among: the hypotheses that the reference is for */
+    const want = async (what, to, sizes, { half = 1, among = 99, name } = {}) => {
+      const got = await run(), r = await again(sizes, half); let text = '';
+      if (r.all.join() !== r.shown.join()) out += `${what}: the powers are not those of one pass. `;
+      if (to !== null) {
+        const w = r.names.map((l, i) => i).filter(i => i < among || i >= sizes.reduce((x, y) => x + y, 0) + 14).reduce((x, y) => (Math.abs(r.now[y] - r.strict[y]) > Math.abs(r.now[x] - r.strict[x]) ? y : x)), now = pc(r.shown[w], r.n), then = pc(r.shown[w] - (r.now[w] - r.strict[w]) * r.n / 10000, r.n);
+        if (await above(r.names[w]) !== now) out += `${what}: the table says ${await above(r.names[w])} for ${now}. `;
+        text = to ? `${CHANGES} ${r.names[w]} has ${now} now and about ${then} with a smaller ε. ${STANDS} set ε to ${to} under Variables in the Graph tab.` : `${CHANGES} ${r.names[w]} has ${now} now. ${STANDS} it has about ${then}.`;
+        if (name && !new RegExp(name).test(text)) out += `${what}: the reference is "${text}". `;
+      }
+      if (got !== text) out += `${what}: "${got}", not "${text}". `;
+    };
+    const D16 = [0.17, 0.18, 0.28, 0.28, 0.28, 0.31, 0.25, 0.15, 0.29, 0.4, 0.18, 0.19, 0.24, 0.37, 0.38, 0.37], F = [6, 5, 5];
+    try {
+      await load(F, '1/1000'); await powers(D16, 883, '0.3'); await want('16 hypotheses, ε = 1/1000', '1e-30', F, { name: 'H15 has 99\\.\\d% now and about 80\\.0%' });
+      await load(F, '1/1000000000'); await powers(D16, 883, '0.3'); await want('16 hypotheses, ε = 1/1000000000', '1e-30', F, { name: 'H15 has (89\\.\\d|90\\.0)% now and about 80\\.0%' });
+      await powers(D16, 883, '0.3', 10000, [14, 15]); await want('A success rule', '1e-30', F, { name: 'Success \\(any of H15, H16\\) has 91\\.\\d% now and about 80\\.\\d%' });
+      await powers(D16, 883, '0.3', 100000); await want('100,000 trials', '1e-30', F);
+      await load(F, '1e-30'); await powers(D16, 883, '0.3'); await want('16 hypotheses, ε = 1e-30', null, F);
+      /* five hypotheses: now to infinitely small 0.7 points, of which 1/1000000000 shows about half */
+      await load([3, 2], '1e-7'); await powers([0.36, 0.24, 0.17, 0.27, 0.08], 1150, '0.3'); await want('Five hypotheses, ε = 1e-7', '1e-30', [3, 2], { name: 'H4 has 99\\.\\d% now and about 98\\.\\d%' });
+      const part = await p.evaluate(() => SIM.result.eps.at.map(a => a.d[3])); if (!(part[0] > 0 && part[0] < 50 && part[2] >= 50)) out += `five hypotheses: ${part}. `;
+      /* families of 2 and 2: 1/1000000000 is not enough by 0.9 points. Families of 2 and 3: it is enough for each hypothesis, but not for the success rule */
+      await load([2, 2], '1/1000'); await powers([0.14, 0.28, 0.18, 0.27], 850, '0.3'); await want('Four hypotheses', '1e-30', [2, 2], { name: 'H4 has 96\\.\\d% now and about 82\\.\\d%' });
+      await load([2, 3], '1/1000'); await powers([0.36, 0.16, 0.34, 0.32, 0.32], 400, '0.3', 10000, [2, 3, 4]); await want('Not enough for the success rule', '1e-30', [2, 3], { name: 'Success \\(any of H3, H4, H5\\) has 91\\.\\d% now and about 61\\.\\d%' });
+      const far = await p.evaluate(() => { const [nine, , lim] = SIM.result.eps.at; return [Math.max(...nine.d.map((x, i) => Math.abs(x - lim.d[i]))), Math.abs(nine.s - lim.s)]; }); if (!(far[0] < 50 && far[1] >= 50)) out += `the success rule: ${far}. `;
+      /* 5,095 of 10,000 is 51.0% in the table, and in the line too. Up to 1.8.4 the line said 50.9% */
+      await load([2, 2], '1/1000'); await p.evaluate(() => { G.nodes.forEach((x, i) => { SIM.power[x.id] = ['75', '80', '80', '50'][i]; }); SIM.success = { rule: 'any', ids: [] }; renderPowerPanel(); }); await want('The rounding of the table', '1/1000000000', [2, 2], { name: 'H3 has 51\\.0% now' });
+      /* families of 2 and 2 on half of α, beside a chain of 14 */
+      const D18 = [0.4, 0.12, 0.38, 0.31, 0.12, ...Array(13).fill(0.3)], chain = { half: 2, among: 4 };
+      await load([2, 2], '1/1000', 14); await powers(D18, 1314, '0.3'); await want('18 hypotheses, ε = 1/1000', '', [2, 2], { ...chain, name: 'H3 has (99\\.9|100\\.0)% now\\. If .* it has about 80\\.\\d%' }); const right = await p.evaluate(() => SIM.result.tally.rej[4] / 10000);
+      await powers(D18, 1314, '0.3', 10000, [2, 3], 'all'); await want('18 hypotheses, a success rule', '', [2, 2], chain);
+      await load([2, 2], '1/1000000000', 14); await powers(D18, 1314, '0.3'); await want('18 hypotheses, ε = 1/1000000000', '', [2, 2], chain);
+      await load([2, 2], '1e-30', 14); await powers(D18, 1314, '0.3'); const least = await run(), low = await p.evaluate(() => SIM.result.tally.rej[4] / 10000);
+      if (!(low < right - 0.2) || least !== `${CHANGES} H5 has ${pc(low)} now. ${STANDS} it has about ${pc(right)}.`) out += `18 hypotheses, ε = 1e-30: "${least}", with ${low} for ${right}. `;
+    } finally { await c.close(); }
+    if (out) return out;
+  });
+  /* 1.8.5: two ε variables whose values differ keep their ratio in the comparison, and the line names a value for each. Up to
+     1.8.4 both were set to the same value, which changes the ratio of the shares too */
+  await step('Two ε variables with different values (1.8.5): with ε1 = 1/1000 and ε2 = 1/500 the warnings in the Test tab, the Power tab and the Sample size section name a value for each, 1/2000000000 and 1/1000000000 (1/2e30 and 1e-30 for a p-value of 1e-20). Typed into the boxes under Variables as they stand, those values take the warning away: the hypothesis waits, and the power and the number of patients are the ones the warning gave. With equal values it says "set ε1 and ε2 to 1/1000000000". Where only the ratio of the two matters there is no line; 1.8.4 gave one in the Test tab and one in the Power tab', async () => {
+    const { c, p } = await page144({ reducedMotion: 'reduce' }); let out = '';
+    const x = await ssEpsPage(p), flat = s => s.replace(/\s+/g, ' ').replace(/^! /, '').trim(), line = async k => (await p.locator(`[data-warn="${k}"]`).allInnerTexts()).map(flat).join(' | '), want = async (what, k, text) => { const got = await line(k); if (got !== text) out += `${what}: "${got}", not "${text}". `; };
+    /* a family of two, then H3 and H4 with the shares ε1 and ε2 */
+    const load = (vars, P = []) => p.evaluate(([vars, P]) => {
+      const edges = [], add = (a, b, x) => edges.push(/ε/.test(x) ? { from: String(a), to: String(b), weight: '0', expr: x } : { from: String(a), to: String(b), weight: x });
+      for (const [a, b] of [[0, 1], [1, 0]]) { add(a, b, '1-ε1-ε2'); add(a, 2, 'ε1'); add(a, 3, 'ε2'); add(a + 2, b + 2, '1'); }
+      loadGraph({ format: 'multiplicity-graph', alpha: 0.025, nodes: ['1/2', '1/2', '0', '0'].map((w, i) => ({ id: String(i), label: 'H' + (i + 1), weight: w, x: 200 * (i % 2), y: 200 * (i > 1 ? 1 : 0), p: P[i] || '' })), edges, vars: { 'ε1': vars[0], 'ε2': vars[1] } });
+    }, [vars, P]);
+    const type = async (...v) => { await p.click('#modeDesign'); await x.tab('graph'); await x.open('det-vars'); for (const [i, t] of v.entries()) { const b = `[data-var="ε${i + 1}"]`; await p.fill(b, t); await p.press(b, 'Enter'); await p.waitForTimeout(100); } };
+    const test = async () => { await p.click('#modeTest'); await p.waitForTimeout(120); await x.tab('test'); await p.click('#tab-test [data-action="run"]'); await p.waitForFunction(() => T && T.done && !T.running && !animating, null, { timeout: 60000 }); await p.waitForTimeout(80); return p.evaluate(() => T.order.map(id => G.nodes.find(n => n.id === id).label).sort().join()); };
+    const power = async () => { await x.tab('power'); await p.click('#tab-power [data-action="sim-run"]'); await p.waitForFunction(() => SIM.result && !SIM.running, null, { timeout: 60000 }); await p.waitForTimeout(60); return p.evaluate(() => SIM.result.tally.rej.map(k => k / SIM.result.tally.n)); };
+    const EARLY = set => `Warning: H3 is rejected only through the small share that ε passes on early. With a smaller ε it is not rejected. If H3 should wait for the hypotheses before it, switch to Design mode and set ${set} under Variables in the Graph tab.`;
+    const pc = v => (100 * v).toFixed(1) + '%';
+    try {
+      for (const [vars, small, set] of [[['1/1000', '1/500'], '0.00000001', ['1/2000000000', '1/1000000000']], [['1/1000', '1/500'], '1e-20', ['1/2e30', '1e-30']], [['1/1000', '1/1000'], '0.00000001', ['1/1000000000']]]) {
+        await load(vars, ['0.001', '0.2', small, '0.3']); const text = set.length > 1 ? `ε1 to ${set[0]} and ε2 to ${set[1]}` : `ε1 and ε2 to ${set[0]}`, name = `${vars}, p = ${small}`;
+        const first = await test(); if (first !== 'H1,H3') out += `${name}: ${first} rejected. `; await want(name, 'eps', EARLY(text));
+        await type(set[0], set[1] || set[0]); const then = await test(); if (then !== 'H1') out += `${name}, then ${text}: ${then} rejected. `; await want(`${name}, then ${text}`, 'eps', '');
+        await p.click('#modeDesign'); await p.waitForTimeout(100);
+      }
+      /* the Power tab */
+      const powers = v => p.evaluate(v => { G.nodes.forEach((n, i) => { SIM.power[n.id] = v[i]; }); SIM.n = 10000; SIM.rho = '0.3'; SIM.success = { rule: 'any', ids: [] }; renderAll(); }, v);
+      await load(['1/1000', '1/500']); await powers(['95', '70', '97', '90']); const now = await power(), t = await line('eps-power'), m = t.match(/^Warning: The size of ε changes these powers\. (H[34]) has ([\d.]+%) now and about ([\d.]+%) with a smaller ε\. If ε stands for almost nothing, as for families tested in sequence, set ε1 to 1\/2000000000 and ε2 to 1\/1000000000 under Variables in the Graph tab\.$/);
+      if (!m || m[2] !== pc(now[+m[1][1] - 1])) out += `Power tab: "${t}", with ${now}. `;
+      else { await type('1/2000000000', '1/1000000000'); const then = await power(); await want('Power tab, the values typed in', 'eps-power', ''); if (m[3] !== pc(then[+m[1][1] - 1])) out += `Power tab: ${then} with the values typed in, for "${t}". `; }
+      /* the Sample size section */
+      await load(['1/1000', '1/500']); await p.evaluate(() => { G.nodes.forEach((n, i) => { SS.d[n.id] = ['0.35', '0.2', '0.35', '0.3'][i]; }); SIM.success = { rule: 'any', ids: [G.nodes[2].id, G.nodes[3].id] }; SS.ratio = '1'; SS.target = '80'; renderAll(); }); await x.tab('power'); await x.open('det-ss'); await x.find();
+      const s = await x.line(), k = s.match(/^Warning: The size of ε changes this number\. It is ([\d,]+) per group now, and ([\d,]+) with a smaller ε\. If ε stands for almost nothing, as for families tested in sequence, set ε1 to 1\/2000000000 and ε2 to 1\/1000000000 under Variables in the Graph tab and search again\.$/);
+      if (!k || +k[1] !== await x.n()) out += `Sample size: "${s}", with ${await x.n()}. `;
+      else { await type('1/2000000000', '1/1000000000'); await x.tab('power'); await x.find(); if (await x.line() !== '' || await x.n() !== +k[2]) out += `Sample size: ${await x.n()} and "${await x.line()}" with the values typed in, for "${s}". `; }
+      /* H1 passes ε to H2, ten times as much to H3 and the rest to H4, which passes its level back: only the ratio matters */
+      await p.evaluate(() => { const e = (a, b, x) => (/ε/.test(x) ? { from: a, to: b, weight: '0', expr: x } : { from: a, to: b, weight: x }); loadGraph({ format: 'multiplicity-graph', alpha: 0.025, nodes: ['1', '0', '0', '0'].map((w, i) => ({ id: String(i), label: 'H' + (i + 1), weight: w, x: 200 * (i % 2), y: 200 * (i > 1 ? 1 : 0), p: ['0.001', '0.01', '0.02', '0.001'][i] })), edges: [e('0', '3', '1-ε1-ε2'), e('0', '1', 'ε1'), e('0', '2', 'ε2'), e('3', '0', '1')], vars: { 'ε1': '1/100000', 'ε2': '1/10000' } }); });
+      const only = await test(); if (only !== 'H1,H3,H4') out += `only the ratio matters: ${only} rejected. `; await want('Only the ratio matters, Test tab', 'eps', '');
+      await p.click('#modeDesign'); await p.waitForTimeout(100); await powers(['95', '80', '80', '90']); await power(); await want('Only the ratio matters, Power tab', 'eps-power', '');
+    } finally { await c.close(); }
+    if (out) return out;
+  });
+  /* 1.8.5: a long name or a long level made the Test tab's table wider than the panel on a wide screen too */
+  await step('The Test tab\'s tables fit the panel (1.8.5): at 1,400 px, with long names, long levels or both, every status and every line of text is inside the panel, the tab does not scroll sideways, no word of a name is broken and a status takes two lines at most. Up to 1.8.4 the end of "Not rejected" was cut off by 5 to 95 px. A table that fits has the look it had, on the example graph and every template: closer columns only when it would be cut off, and each name on a line of its own only when that is not enough. No word sits against the edge then, and it still is a table to a screen reader. The table of adjusted p-values does the same. The table of orders goes on to the next line when it has to, also after its section is opened again. The tables follow another window size and the way back from Present, the panel stays where it was scrolled to, and the same names fit on a phone of 360 px, where the page is never shorter while the tables are measured', async () => {
+    let out = ''; const { c, p } = await page144({ viewport: { width: 1400, height: 900 }, reducedMotion: 'reduce' });
+    /* what the panel looks like; natural: would the table be cut off without its new classes? */
+    const see = () => p.evaluate(() => {
+      const el = $('tab-test'), t = el.querySelector('table.t-status'), o = el.querySelector('#det-order table.t'), edge = el.getBoundingClientRect().left + el.clientLeft + el.clientWidth, g = document.createRange();
+      const rects = (n, a, b) => { if (a === undefined) g.selectNodeContents(n); else { g.setStart(n, a); g.setEnd(n, b); } return [...g.getClientRects()].filter(r => r.width > 0.5); }, lines = r => r.map(x => x.top + x.bottom).sort((a, b) => a - b).filter((y, i, a) => !i || y - a[i - 1] > 16).length;
+      const texts = root => { const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT), a = []; let n; while ((n = w.nextNode())) if (n.textContent.trim() && !n.parentElement.closest('.mx-scroll, .sr-only, details:not([open]) > :not(summary)') && n.parentElement.getClientRects().length) a.push(n); return a; };
+      const past = Math.max(0, ...texts(el).flatMap(n => rects(n).map(r => Math.round(10 * (r.right - edge)) / 10))), st = [...t.querySelectorAll('.status-cell, [data-action="reject"]')], broken = [];
+      for (const n of [...el.querySelectorAll('table.t tbody th')].flatMap(texts)) for (const m of n.textContent.matchAll(/[^\s-]+/g)) if (lines(rects(n, m.index, m.index + m[0].length)) > 1) broken.push(m[0]);
+      const looks = ['t-tight', 't-stack', 't-wrap', 't-any'], cls = x => looks.filter(k => x && x.classList.contains(k)).join(' '), was = [cls(t), cls(o)];
+      t.classList.remove(...looks); const natural = t.rows[0].lastElementChild.getBoundingClientRect().right > edge + 0.5; t.classList.add(...was[0].split(' ').filter(Boolean));
+      /* a table that got a new look: how far its last column goes past the end of the text */
+      const beyond = Math.max(0, ...[t, el.querySelector('#det-adj[open] table.t')].filter(x => x && x.classList.contains('t-tight')).map(x => { const b = x.closest('details') || el, l = b.getBoundingClientRect().left + b.clientLeft, end = l + b.clientWidth - (x.getBoundingClientRect().left - l); return Math.max(...[...x.rows].flatMap(r => texts(r.lastElementChild).flatMap(n => rects(n).map(q => Math.round(10 * (q.right - end)) / 10)))); }));
+      return { past, beyond, held: el.style.minHeight, sideways: el.scrollWidth - el.clientWidth, lines: Math.max(0, ...st.map(x => Math.max(1, lines(texts(x).flatMap(n => rects(n)))))), n: st.length, broken: broken.join(), table: was[0], order: was[1], natural };
+    });
+    const look = async (what, table, order, most = 2) => {
+      await p.waitForTimeout(60); const r = await see();
+      if (r.past > 0 || r.beyond > 0.5 || r.held || r.sideways > 0 || !r.n || r.lines > most || r.broken || r.natural !== !!r.table || (table !== undefined && r.table !== table) || (order !== undefined && r.order !== order)) out += `${what}: ${JSON.stringify(r)}. `;
+      return r;
+    };
+    const design = async () => { await p.evaluate(() => { const b = document.querySelector('#tab-test [data-action="exit-test"]'); if (b) b.click(); }); await p.waitForTimeout(30); };
+    const run = P => p.evaluate(async P => { setTab('test'); G.nodes.forEach((n, i) => { n.p = String(P[i % P.length]); }); renderAll(); document.querySelector('#tab-test [data-action="run"]').click(); for (let i = 0; i < 2000 && !(T && T.done && !T.running && !animating && !ctRunning); i++) await new Promise(f => setTimeout(f, 10)); await new Promise(f => setTimeout(f, 20)); }, P);
+    const plain = on => p.evaluate(on => { const t = $('plainToggle'); if (t.checked !== on) { t.checked = on; t.dispatchEvent(new Event('change', { bubbles: true })); } }, on);
+    const example = await p.evaluate(() => serializeGraph(G)), named = l => p.evaluate(([o, l]) => { loadGraph(o); l.forEach((x, i) => { G.nodes[i].label = x; }); renderAll(); }, [example, l]);
+    /* families of 3, 3, 2 and 2 in sequence: long levels */
+    const ten = (l = []) => p.evaluate(l => { const fam = [[0, 1, 2], [3, 4, 5], [6, 7], [8, 9]], edges = []; fam.forEach((A, k) => { const N = fam[k + 1]; for (const i of A) { for (const j of A) if (j !== i) edges.push(Object.assign({ from: String(i), to: String(j) }, N ? { weight: '0', expr: `(1-ε)/${A.length - 1}` } : { weight: `1/${A.length - 1}` })); if (N) for (const j of N) edges.push({ from: String(i), to: String(j), weight: '0', expr: `ε/${N.length}` }); } }); loadGraph({ format: 'multiplicity-graph', alpha: 0.025, nodes: Array.from({ length: 10 }, (_, i) => ({ id: String(i), label: l[i] || 'H' + (i + 1), weight: i < 3 ? '1/3' : '0', x: 200 * (i % 3), y: 200 * Math.floor(i / 3) })), edges }); }, l);
+    const FOUR = ['0.004', '0.009', '0.03', '0.2'], TEN = ['0.001', '0.002', '0.003', '0.2', '0.004', '0.005', '0.000002', '0.03', '0.04', '0.05'], LONG = ['Overall survival', 'Progression-free survival', 'Response', 'Hospitalisation', 'Exacerbations', 'Symptoms', 'Cardiovascular death', 'Quality of life', 'Lung function', 'Safety'];
+    const PFS = ['Progression-free survival', 'Overall survival', 'Response', 'Quality of life'], HOSP = ['Exacerbations', 'Hospitalisation', 'Lung function', 'Symptoms'], ONE = ['OS_ITT_population', 'PFS_BICR_ITT_population', 'ORR', 'QoL'];
+    try {
+      await run(FOUR); await look('the example graph', '', '', 1); await design();
+      await named(PFS); await run(FOUR); await look('long names', 't-tight', undefined, 1); await design();
+      await named(HOSP); await run(FOUR); await look('long words', 't-tight'); await design();
+      await ten(); await run(TEN); await look('long levels', 't-tight', '', 1); await design();
+      /* all ten rejected: the order in one line would be too long */
+      await run(['0.0001']); const all = await look('ten rejected', undefined, 't-wrap'); if (await p.evaluate(() => T.order.length) !== 10) out += 'not all ten are rejected. ';
+      await p.evaluate(() => { document.getElementById('det-order').open = false; }); await p.waitForTimeout(60); await p.evaluate(() => renderTestPanel()); await p.waitForTimeout(60); if (await p.evaluate(() => document.getElementById('det-order').open)) out += 'the section of orders is open again by itself. ';
+      await p.evaluate(() => { document.getElementById('det-order').open = true; }); await p.waitForTimeout(100); await look('the section of orders opened again', all.table, 't-wrap'); await design();
+      await named(ONE); await run(FOUR); await look('names of one long word', 't-tight t-stack', undefined, 1);
+      const adj = on => p.evaluate(on => { document.getElementById('det-adj').open = on; }, on), adjLook = () => p.evaluate(() => ['t-tight', 't-stack'].filter(k => document.querySelector('#det-adj table.t').classList.contains(k)).join(' '));
+      await adj(true); await p.waitForTimeout(60); await look('the adjusted p-values', 't-tight t-stack', undefined, 1); if (await adjLook() !== 't-tight') out += `the adjusted p-values: "${await adjLook()}". `; await design();
+      /* closer columns alone would put "Not rejected" against the edge of the section */
+      await named(['OS_ITT_population', 'PFS_BICR_ITT_population', 'Time_to_first_hospitalisation', 'QoL']); await run(FOUR); await look('the adjusted p-values, a longer name', 't-tight t-stack', undefined, 1); if (await adjLook() !== 't-tight t-stack') out += `the adjusted p-values, a longer name: "${await adjLook()}". `; await adj(false); await design();
+      await ten(LONG); await run(TEN); await look('ten long names', 't-tight t-stack', 't-wrap', 1);
+      /* a table to a screen reader, with each name above its row */
+      const parts = await p.evaluate(() => { const t = document.querySelector('#tab-test table.t-status'), n = q => t.querySelectorAll(q).length, h = t.querySelector('tbody th').getBoundingClientRect(), d = t.querySelector('tbody td').getBoundingClientRect(); return [t.getAttribute('role'), n('[role="rowgroup"]'), n('[role="row"]'), n('[role="columnheader"]'), n('[role="rowheader"]'), n('[role="cell"]'), h.bottom <= d.top + 0.5].join(); });
+      if (parts !== 'table,2,11,5,10,40,true') out += `the parts of the table: ${parts}. `;
+      /* drawn again: the box keeps the focus, and the panel stays where it was scrolled to */
+      const kept = await p.evaluate(async () => { const el = $('tab-test'), b = el.querySelector('[data-p]'), wait = () => new Promise(f => requestAnimationFrame(() => requestAnimationFrame(f))); document.activeElement.blur(); el.scrollTop = 1e6; const y = el.scrollTop; renderTestPanel(); await wait(); const one = el.scrollTop; if (typeof fitTestTable === 'function') fitTestTable(); await wait(); const two = el.scrollTop; $(b.id).focus(); renderTestPanel(); return [y > 300, one - y, two - y, document.activeElement.id === b.id].join(); });
+      if (kept !== 'true,0,0,true') out += `drawn again: ${kept}. `;
+      /* another window size, and back from Present */
+      await p.setViewportSize({ width: 800, height: 900 }); await p.waitForTimeout(150); await look('800 px', ''); await p.setViewportSize({ width: 1400, height: 900 }); await p.waitForTimeout(150); await look('1,400 px again', 't-tight t-stack', 't-wrap', 1);
+      await p.click('#presentBtn'); await p.waitForTimeout(200); await p.keyboard.press('Escape'); await p.waitForTimeout(300); await p.evaluate(() => { setTab('test'); }); await design(); await run(TEN); await look('after Present', 't-tight t-stack', 't-wrap', 1); await design();
+      /* plain language, What if, and a closed test */
+      await plain(true); await run(TEN); await look('plain language', 't-tight'); await design(); await plain(false);
+      await named(ONE); await p.evaluate(() => { setTab('test'); document.querySelector('#tab-test [data-action="enter-test"]').click(); }); await p.waitForTimeout(80); await p.evaluate(() => document.querySelector('#tab-test [data-action="mode-whatif"]').click()); await look('What if', undefined, undefined, 1); await design();
+      await named(ONE); await p.evaluate(() => { G.test.type = 'simes'; renderAll(); }); await run(FOUR); await look('Simes', 't-tight t-stack', undefined, 1); await design();
+      /* the look of every template: closer columns only where the table would be cut off */
+      await p.evaluate(o => loadGraph(o), example); const keys = await p.evaluate(() => [...document.querySelectorAll('#templateSelect option')].filter(o => o.value && !o.disabled && !o.hidden).map(o => o.value)); let same = 0;
+      for (const k of keys) {
+        await p.evaluate(() => setTab('graph')); await p.selectOption('#templateSelect', k); await p.waitForTimeout(50); const make = p.locator('.tpl-w button', { hasText: 'Create' }); if (await make.count()) { await make.first().click(); await p.waitForTimeout(50); }
+        await run([0.004, 0.009, 0.011, 0.03, 0.02, 0.012, 0.001, 0.04, 0.002]); const r = await look(`template ${k}`); if (!r.table && !r.order) same++; await design();
+      }
+      if (same < keys.length - 6) out += `only ${same} of ${keys.length} templates have the look they had. `;
+      /* a phone */
+      await p.setViewportSize({ width: 360, height: 664 }); for (const [what, l] of [['long names', PFS], ['long words', HOSP], ['one long word', ONE]]) { await named(l); await run(FOUR); await look(`${what} at 360 px`, undefined, undefined, 3); await design(); }
+      await named(ONE); await run(FOUR); await adj(true); await p.waitForTimeout(60); await look('the adjusted p-values at 360 px', 't-tight t-stack', undefined, 3); if (await adjLook() !== 't-tight t-stack') out += `the adjusted p-values at 360 px: "${await adjLook()}". `;
+      /* on a phone the whole page scrolls: it is never shorter while the panel is written and measured, or Safari's engine moves it */
+      const low = await p.evaluate(() => { const d = document.scrollingElement, H = d.scrollHeight, was = Element.prototype.getBoundingClientRect; let n = 0, least = H; Element.prototype.getBoundingClientRect = function () { if (this.closest('#tab-test')) { n++; least = Math.min(least, d.scrollHeight); } return was.call(this); }; try { renderTestPanel(); if (typeof fitTestTable === 'function') fitTestTable(); } finally { Element.prototype.getBoundingClientRect = was; } return [n > 5, least - H, d.scrollHeight - H].join(); });
+      if (low !== 'true,0,0') out += `the page while the panel is measured: ${low}. `; await adj(false); await design();
+      await ten(LONG); await run(TEN); await look('ten long names at 360 px', 't-tight t-stack', undefined, 3);
+    } finally { await c.close(); }
+    if (out) return out.slice(0, 2500);
   });
   for (const r of results) console.log((r.ok ? 'PASS ' : 'FAIL ') + r.name + ` (${r.ms} ms)` + (r.ok ? '' : '\n      ' + r.detail));
   console.log(`\n${results.length - fails}/${results.length} browser checks passed`);
