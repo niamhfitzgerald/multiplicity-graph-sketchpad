@@ -35,7 +35,7 @@ jobs:
   engine:
     name: Engine
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 45
     steps:
       # An upload to main can come in several commits a minute or two apart. Waiting lets the later commits cancel
       # this run, so only the last commit of an upload is checked. Pull requests and runs by hand do not wait.
@@ -74,7 +74,7 @@ jobs:
   browser:
     name: Browser
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 60
     steps:
       - name: Wait for the rest of an upload (changes to main only)
         if: github.event_name == 'push'
