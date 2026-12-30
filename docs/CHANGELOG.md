@@ -1,5 +1,23 @@
 # Changelog
 
+## 1.8.5 (2026-12-30)
+
+Four older faults, found while 1.8.4 was built: two in the warnings about the size of ε, a notice that came late, and tables that were too wide. For the same graph and settings no test result, weight, level, power or sample size has changed.
+
+- Power tab: the warning about the size of ε now compares with an infinitely small ε, for any number of hypotheses, as the Sample size section has done since 1.8.4.
+  - Up to 1.8.4 it compared with 1/1000000000 alone above 12 hypotheses. For families tested in sequence that value can still be too large. So a power that was too high could go without a warning, or the warning could name a value that was not small enough.
+  - Example: families of 6, 5 and 5 hypotheses in sequence, Holm inside each, effects from 0.15 to 0.4, correlation 0.3, 883 patients per group. H15 has 99.8% power with ε = 1/1000 and 89.8% with 1/1000000000, and graphicalMCP agrees. Tested strictly in sequence it has about 80%, and base R agrees, with no graph and no ε. The warning now says so and names 1e-30.
+  - It names a value only when every power with that value is within 0.5 percentage points of the power with an infinitely small ε. When no value is small enough, it gives the power and names none. With a long chain of hypotheses that pass level back, 1e-30 can lose power in the quick arithmetic. The warning then shows that too.
+  - With 12 hypotheses or fewer, some changes between 0.5 and 1 percentage point went without a warning. They have one now.
+  - The warning rounds a power as the table above it does. Up to 1.8.4 the two could differ by 0.1.
+- Two ε variables with different values, such as ε1 = 1/1000 and ε2 = 1/100: up to 1.8.4 the warnings in the Test and Power tabs set both to the same small value. That changed the ratio of the shares too, and the ratio is the user's choice. So a warning could be wrong: where only the ratio mattered, it said that a hypothesis was rejected only through the small share that ε passes on early. The variables now keep their ratio, and a warning names a value for each, such as "set ε1 to 1/2000000000 and ε2 to 1/1000000000". The Sample size section names them in the same way. An ε above 1/100 counts as a share the user chose, as before: it is left as it is, and gets no warning.
+- After a finished run or search, a change of Simulations shows at once that the result is out of date, in the Power tab, the Sample size section and the Optimise tab. Up to 1.8.4 the notice waited for the next change somewhere else in the panel.
+- Test tab: during a test a long name, such as "Progression-free survival" or "Hospitalisation", or a long level made the table wider than its panel, on a wide screen too, and the end of the Status column was cut off. A table that would be cut off now has less space between its columns. If that is not enough, each name goes on a line of its own above the rest of its row, so that no word is broken. The table of adjusted p-values does the same, and in the table of orders a long order goes on to the next line. In Firefox a wide table no longer makes the lines of text around it wider. A table that fits looks as before.
+- User guide: what a warning says when no value is small enough, with two ε variables, and with an ε above 1/100; and how exact the second power is. Under Sample size the points on ε come after the general ones. README: ten checks in the engine suite call R.
+- GitHub's automatic checks: the Engine job may take 45 minutes, up from 25, and the Browser job 60, up from 30.
+- An independent review of the candidate, in two rounds, found no wrong number from these changes. It found that the page could jump near its end while a table was measured (seen in WebKit, Safari's engine, set to a phone), that a status could sit against the edge of its section, that the warning and the table above it could differ by 0.1, that a line in the guide was not true for an ε above 1/100, and gaps in the checks for the warning. All of these are fixed.
+- Tests: engine checks 111 (the powers of the example, against strict testing in sequence, graphicalMCP and base R) and 112 (two or three ε variables: their ratio, the values as the warnings write them, and the hypotheses that the Test tab's warning names, against exact fractions); browser checks 164 (the notice), 165 (the warning in the Power tab), 166 (two ε variables, in all three places) and 167 (the tables). Self-tests: 204, as before.
+
 ## 1.8.4 (2026-12-29)
 
 A warning when the size of ε changes the number of patients, and two small fixes (plan of 28 December 2026). For the same graph and settings no test result, weight, level, power or sample size has changed.

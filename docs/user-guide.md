@@ -1,6 +1,6 @@
 # Multiplicity Graph Sketchpad User Guide
 
-Niamh Fitzgerald · version 1.8.4
+Niamh Fitzgerald · version 1.8.5
 
 The Sketchpad draws, tests and explains graphical multiple testing procedures (Bretz et al., 2009) in the browser. Nothing you enter leaves your computer. Visits to the live page are counted without cookies (GoatCounter). This guide covers how to use the Sketchpad.
 
@@ -43,8 +43,11 @@ Type a letter in any weight, such as `ε`, `1-ε` or `(1-γ)/2` (eps, gamma, del
 
 - In most cases a warning says so, with the value to set. It shows in three places (Plain language off):
   - Test tab: under the result of the Bonferroni test.
-  - Power tab: under the powers.
+  - Power tab: under the powers. It also gives the power with a smaller ε. With 100,000 simulations that second number comes from the first 10,000, so it can be about 1 point out.
   - Sample size section: under the number of patients. It also gives the number with a smaller ε.
+- Sometimes no value is small enough. The Power tab and the Sample size section then name none, and give the power, or the number of patients, for families tested in sequence.
+- With two ε variables of different sizes, such as ε1 and ε2, the warning gives a value for each. Their ratio stays the same.
+- An ε above 1/100 counts as a share that you chose. It is left as it is, and gets no warning.
 - The Compare and Optimise tabs give no such warning, so set ε before you use them.
 - If a p-value is 0, or below 1e-30, type 1e-20 in its place. A smaller one is still rejected early, with no warning.
 
@@ -142,17 +145,17 @@ At the foot of the Power tab, just above the R code, is a closed section, **Samp
 
 The result gives the number of patients per group (with a ratio other than 1, the number on control and the number on each treatment arm, rounded up), the power to succeed there and with one patient fewer, and a range that allows for simulation error. A table gives each hypothesis's power on its own, and a small chart shows power against the number of patients.
 
-**If the graph uses ε:** with the Bonferroni test, a warning may show under the result. See "Variables and ε Edges" for when it matters.
-
-- It gives the number of patients with a smaller ε, and the value to set. Set that value and search again.
-- Sometimes it names no value, since 1e-30 is not small enough either. The second number is then the one for families tested in sequence. The warning may also say that the target is not reached.
-- The first number shows at once, and the second takes a little longer. Press **Stop** to keep the first number only.
-
 - **Use in the Power tab** puts each hypothesis's power on its own at that number into the Power tab's boxes. Run simulation then shows each hypothesis's power there, on the same simulated trials.
 - **Check it in R** gives R code that works out the power at that number and with one patient fewer. With the Bonferroni test it also gives gMCP's own search, which needs Java.
 - The SAP text in the Export tab gains a **Sample size** paragraph.
 - If you change the graph, the test, a correlation, the success rule, the number of simulations or an input in the section, a notice asks you to search again. The R code and the SAP paragraph are hidden until you search again.
 - The inputs are not saved with the graph or in its link.
+
+**If the graph uses ε:** with the Bonferroni test, a warning may show under the result. See "Variables and ε Edges" for when it matters.
+
+- It gives the number of patients with a smaller ε, and the value to set. Set that value and search again.
+- Sometimes it names no value, since 1e-30 is not small enough either. The second number is then the one for families tested in sequence. The warning may also say that the target is not reached.
+- The first number shows at once, and the second takes a little longer. Press **Stop** to keep the first number only.
 
 The search uses z tests, so with small groups analysed with t tests a few more patients are needed. With a closed test (any Test type except Bonferroni), it works for up to 10 hypotheses. It takes longer with more hypotheses and more simulations.
 
