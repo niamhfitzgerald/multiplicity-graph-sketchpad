@@ -275,7 +275,7 @@ body:not(.clinician) .clinician-only { display: none !important; }
 .tabs button[aria-selected="true"] { color: var(--ink); border-bottom-color: var(--accent); background: var(--surface); }
 .gain-expr { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 14px; background: var(--surface-2); border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; overflow-wrap: anywhere; }
 .gain-expr mark { background: rgba(220, 60, 60, .28); color: inherit; border-radius: 3px; }
-.tabpanel { overflow-y: auto; padding: 16px; display: grid; gap: 14px; align-content: start; grid-auto-rows: max-content; min-width: 0; }
+.tabpanel { overflow-y: auto; padding: 16px; display: grid; gap: 14px; align-content: start; grid-auto-rows: max-content; min-width: 0; grid-template-columns: minmax(0, 1fr); /* in Firefox a wide table made every line of the panel wider (1.8.5) */ }
 .tabpanel > * { min-width: 0; }
 .tabpanel h2 { font-size: 17px; margin: 0; }
 .tabpanel h3 { font-size: 14px; margin: 4px 0 0; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
@@ -344,6 +344,20 @@ table.mx .lock:disabled { opacity: .55; cursor: default; }
   table.t.t-status th:last-child { width: calc(var(--w) * .53em + 3px); }
   .t-status .status-cell { font-size: 13px; white-space: normal; }
 }
+/* The same on a wider screen (1.8.5), but only for a table that a long name or a long level makes wider than the panel:
+   fitTestTable() in ui.js measures it. t-stack, for when that is not enough, puts each name on a line of its own above the
+   other cells of its row, so that no word is broken. */
+table.t.t-tight th, table.t.t-tight td { padding: 5px 3px; }
+table.t.t-tight th:first-child { padding-left: 0; }
+table.t.t-tight th:last-child, table.t.t-tight td:last-child { padding-right: 0; }
+table.t.t-tight th:last-child { width: calc(var(--w) * .53em + 3px); }
+.t-tight .status-cell { font-size: 13px; white-space: normal; }
+table.t.t-stack { display: grid; grid-template-columns: minmax(min-content, 1fr) auto auto auto; }
+.t-stack thead, .t-stack tbody, .t-stack tr { display: contents; }
+table.t.t-stack th, table.t.t-stack td { display: flex; align-items: center; padding: 2px 8px 6px 0; }
+table.t.t-stack tr > :first-child { grid-column: 1 / -1; padding: 6px 0 2px; border-bottom: 0; overflow-wrap: anywhere; }
+table.t.t-stack tr > :last-child { width: auto; padding-right: 0; }
+table.t.t-stack tr > :nth-child(4):last-child { grid-column: 3 / -1; } /* plain language: no weight column */
 .log { margin: 0; padding-left: 1.4em; display: grid; gap: 6px; font-size: 14px; }
 .log li.stop { list-style: none; margin-left: -1.4em; color: var(--muted); }
 .blocked { border: 1.5px solid var(--err); background: var(--err-soft); color: var(--err); border-radius: 8px; padding: 10px 12px; font-size: 14px; }
@@ -502,6 +516,9 @@ body.present .node-body { stroke-width: 3; }
    stays at least 32 px wide. 360 px and wider are unchanged. */
 @media (max-width: 359px) { .zoom { gap: 4px; } .zoom .btn.small:not(.icon) { padding: 0 7px; } }
 table.t td:first-child { white-space: nowrap; }
+/* The table of orders in the Test tab, when it is too wide (1.8.5): a long order goes on to the next line, and then any word */
+table.t.t-wrap td:first-child { white-space: normal; }
+table.t.t-any td { overflow-wrap: anywhere; }
 @media (max-width: 900px) {
   html, body { height: auto; }
   .app { height: auto; }

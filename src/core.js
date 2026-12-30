@@ -1,7 +1,7 @@
 'use strict';
 /* Version shown in About, the footer and the exports. Bump on every published change. */
-const APP_VERSION = '1.8.4';
-const APP_DATE = '2026-12-29';
+const APP_VERSION = '1.8.5';
+const APP_DATE = '2026-12-30';
 /* Public home of the source; shown in About when set. Repository name: multiplicity-graph-sketchpad. */
 const REPO_URL = 'https://github.com/niamhfitzgerald/multiplicity-graph-sketchpad';
 /* The author's LinkedIn profile; the header byline and About link to it. */
@@ -288,15 +288,29 @@ function evaluateGraph(G) {
    it, as gMCP does. A hypothesis at the end of an ε arrow then has a small level before its turn. For families tested in
    sequence that can decide a result: a p-value below that level is rejected although the family before is not complete,
    and with high power it often is (Grayling et al., 2027, Table 1, p. 5: up to 10.7 points of power).
-   EPS_SMALLER: the two values the Test and Power tabs compare with, as the user would type them. The first is enough for
+   EPS_SMALLER: the two values that the warnings can name, as the user would type them. The first is enough for
    most p-values, and R's packages can work with it. A p-value below about 1e-11 passes it early too, so then the second
    counts. A value above EPS_LARGEST, such as 1/2, is a share the user chose, not "close to 0", so it is left alone. */
 const EPS_SMALLER = ['1/1000000000', '1e-30'], EPS_LARGEST = Q.make(1n, 100n), EPS_TRIALS = 10000;
-/* The ε variables of G (ε, or ε with a number) whose value is small but larger than to */
-function epsNames(G, to = EPS_SMALLER[1]) { return Object.keys(G.vars || {}).filter(v => /^(ε|eps|epsilon)(_?\d+)?$/.test(v) && Q.cmp(G.vars[v], Q.parse(to)) > 0 && Q.cmp(G.vars[v], EPS_LARGEST) <= 0); }
-/* G with those variables at the value to, as a copy. null when it has none, or when the copy is not a valid graph: with
-   1-ε on one arrow and the number 0.001 on another, a smaller ε makes the row add up to more than 1. */
-function smallEpsGraph(G, to = EPS_SMALLER[0]) { return epsCopy(G, epsNames(G, to), () => Q.parse(to)); }
+/* The ε variables of G (ε, or ε with a number) with a small value: above 0 and at most EPS_LARGEST */
+function epsNames(G) { return Object.keys(G.vars || {}).filter(v => /^(ε|eps|epsilon)(_?\d+)?$/.test(v) && Q.cmp(G.vars[v], Q.ZERO) > 0 && Q.cmp(G.vars[v], EPS_LARGEST) <= 0); }
+/* Smaller values for them, as [[name, value], ...]: the largest gets the value to, and the others stay in proportion to it,
+   as in epsLimitGraph() (1.8.5). With ε1 = 1/1000 and ε2 = 1/100 one hypothesis gets ten times the share of the other, and
+   that is the user's choice. Up to 1.8.4 each got the value to. [] when there are none, or none is larger than to. */
+function epsAt(G, to) {
+  const names = epsNames(G), q = Q.parse(to);
+  if (!names.some(v => Q.cmp(G.vars[v], q) > 0)) return [];
+  const f = Q.div(q, names.map(v => G.vars[v]).reduce((a, b) => (Q.cmp(a, b) < 0 ? b : a)));
+  return names.map(v => [v, Q.mul(G.vars[v], f)]);
+}
+/* Such a value as the user would type it: 1/2000000000, 1e-30 or 1/2e30 */
+function epsText(q) {
+  const [, c, zeros] = /^(\d*?[1-9])(0*)$/.exec(String(q.d)), long = c.length + zeros.length > 15;
+  return !long ? `${q.n}/${q.d}` : c === '1' ? `${q.n}e-${zeros.length}` : `${q.n}/${c}e${zeros.length}`;
+}
+/* G with those smaller values, as a copy. null when there are none, or when the copy is not a valid graph: with 1-ε on one
+   arrow and the number 0.001 on another, a smaller ε makes the row add up to more than 1. */
+function smallEpsGraph(G, to = EPS_SMALLER[0]) { const at = new Map(epsAt(G, to)); return epsCopy(G, [...at.keys()], v => at.get(v)); }
 /* The copy itself: valueOf gives the new value of each variable in names */
 function epsCopy(G, names, valueOf) {
   if (!names.length) return null;
@@ -3834,7 +3848,7 @@ function shortcutFloat(m, w0, g0, p, alpha, out, d0) {
    in the ratio that the user typed. null when G has no small ε, or when it is not valid with a smaller one, as in
    smallEpsGraph(). The first term of a weight is read off its exact values with ε at 1e-20 and at 1e-40. */
 function epsLimitGraph(G) {
-  const names = epsNames(G, '0'), m = G.nodes.length, pow = e => Q.make(10n ** BigInt(e), 1n);
+  const names = epsNames(G), m = G.nodes.length, pow = e => Q.make(10n ** BigInt(e), 1n);
   if (!names.length) return null;
   const top = names.map(v => G.vars[v]).reduce((a, b) => (Q.cmp(a, b) < 0 ? b : a));
   const at = e => epsCopy(G, names, v => Q.div(G.vars[v], Q.mul(top, pow(e)))), A = at(20), B = at(40);

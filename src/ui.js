@@ -145,6 +145,7 @@ function det(id, summary, body, note) {
 document.addEventListener('toggle', e => {
   const d = e.target;
   if (d && d.matches && d.matches('details.more') && d.id) { if (d.open) openDetails.add(d.id); else openDetails.delete(d.id); }
+  if (d && d.open && (d.id === 'det-order' || d.id === 'det-adj')) fitTestTable();
 }, true);
 
 /* ---------- history ---------- */
@@ -1685,7 +1686,12 @@ function epsSig() {
   return JSON.stringify([o.vars, one(o), o.ent && [o.ent.cexpr, o.ent.comps.map(one)]]);
 }
 /* the boxes under Variables are off in Test mode, so the line sends the user to Design first */
-const epsSet = to => `${mode === 'test' ? 'switch to Design mode and ' : ''}set ${joinWords(epsNames(G, to).map(esc))} to ${to} under Variables in the Graph tab`;
+/* what to set: "ε to 1/1000000000". Two ε variables keep their ratio: "ε1 to 1/2000000000 and ε2 to 1/1000000000" (1.8.5) */
+const epsSet = to => {
+  const by = new Map(); for (const [v, q] of epsAt(G, to)) { const t = epsText(q); by.set(t, [...(by.get(t) || []), esc(v)]); }
+  return `${mode === 'test' ? 'switch to Design mode and ' : ''}set ${joinWords([...by].map(([t, vs]) => `${joinWords(vs)} to ${t}`))} under Variables in the Graph tab`;
+};
+const EPS_STANDS = 'If ε stands for almost nothing, as for families tested in sequence,';
 function epsTestLine() {
   const sig = testSig() + '|' + T.order.slice().sort().join(',') + '|' + JSON.stringify(G.nodes.map(n => n.label)) + epsSig();
   if (epsSeen.sig === sig) return epsSeen.html;
@@ -1704,37 +1710,42 @@ function epsTestLine() {
   epsSeen = { sig, html };
   return html;
 }
-/* The same for the Power tab (1.8.3). runSim() tests the first EPS_TRIALS simulated trials again with each of the two
-   smaller values of ε. The line gives the largest change among the hypotheses and the success rule, from 0.5 points up,
-   with the larger of the two values when its powers are within 0.5 points of the other's. */
+/* The same for the Power tab (1.8.3). runSim() tests the first EPS_TRIALS simulated trials again with ε at each of the two
+   smaller values and, from 1.8.5, with ε infinitely small (to is null), the last in e.at. The line shows when an infinitely
+   small ε moves the power of a hypothesis, or of the success rule, by 0.5 points or more. It gives the largest change with
+   the first value in e.at that shows one and has every power within 0.5 points of those for an infinitely small ε. */
 function epsPowerLine(R) {
   const e = R.eps;
   if (!e || !e.n || e.sig !== epsSig()) return '';
-  const n = R.tally.n, least = e.at[e.at.length - 1], close = a => a.d.every((x, i) => Math.abs(x - least.d[i]) < 0.005 * e.n) && Math.abs(a.s - least.s) < 0.005 * e.n;
-  const use = e.at.find(close), all = R.labels.map((l, i) => ({ l, now: R.tally.rej[i] / n, d: use.d[i] / e.n }));
-  if (e.success) all.push({ l: `Success (${R.successText})`, now: R.tally.custom / n, d: use.s / e.n });
-  const w = all.reduce((a, b) => (Math.abs(b.d) > Math.abs(a.d) ? b : a));
-  if (Math.abs(w.d) < 0.005) return '';
-  const pc = x => (100 * Math.min(1, Math.max(0, x))).toFixed(1) + '%';
-  return `<p class="warn-line" data-warn="eps-power"><span class="ic" aria-hidden="true">!</span><span><b>Warning:</b> The size of ε changes these powers. ${esc(w.l)} has ${pc(w.now)} now and about ${pc(w.now - w.d)} with a smaller ε. If ε stands for almost nothing, as for families tested in sequence, ${epsSet(use.to)}.</span></p>`;
+  const n = R.tally.n, lim = 0.005 * e.n, least = e.at[e.at.length - 1], close = a => a.d.every((x, i) => Math.abs(x - least.d[i]) < lim) && Math.abs(a.s - least.s) < lim;
+  const most = a => {
+    const all = R.labels.map((l, i) => ({ l, now: R.tally.rej[i], d: a.d[i] }));
+    if (e.success) all.push({ l: `Success (${R.successText})`, now: R.tally.custom, d: a.s });
+    return all.reduce((x, y) => (Math.abs(y.d) > Math.abs(x.d) ? y : x));
+  };
+  const moves = a => Math.abs(most(a).d) >= lim;
+  if (!moves(least)) return '';
+  /* pc: from a count, rounded as in the table above the line */
+  const use = e.at.find(a => close(a) && moves(a)), w = most(use), pc = x => (100 * Math.min(n, Math.max(0, x)) / n).toFixed(1) + '%', then = pc(w.now - w.d * n / e.n);
+  return `<p class="warn-line" data-warn="eps-power"><span class="ic" aria-hidden="true">!</span><span><b>Warning:</b> The size of ε changes these powers. ${esc(w.l)} has ${pc(w.now)} now${use.to ? ` and about ${then} with a smaller ε. ${EPS_STANDS} ${epsSet(use.to)}` : `. ${EPS_STANDS} it has about ${then}`}.</span></p>`;
 }
-/* The graph with ε at each of the smaller values: Bonferroni test only. With more than 12 hypotheses the Power tab compares
-   with the larger value alone: at 1e-30, products of many ε can fall below the smallest number there is. The Sample size
-   section tries both (all), since it checks a value before it names it. */
-function epsSmallGraphs(all) {
+/* The graph with ε at each of the smaller values: Bonferroni test only. With many hypotheses, products of many ε at 1e-30
+   can fall below the smallest number there is. The Power tab and the Sample size section therefore check a value against
+   the graph with ε infinitely small before they name it. */
+function epsSmallGraphs() {
   if (!isBonf()) return [];
-  return EPS_SMALLER.slice(0, all || G.nodes.length <= 12 ? 2 : 1).map(to => ({ to, H: smallEpsGraph(G, to) })).filter(x => x.H).map(x => ({ to: x.to, fg: floatGraph(x.H) }));
+  return EPS_SMALLER.map(to => ({ to, H: smallEpsGraph(G, to) })).filter(x => x.H).map(x => ({ to: x.to, fg: floatGraph(x.H) }));
 }
 /* The same for the Sample size section (1.8.4): the number of patients with a smaller ε, from sampleSizeEpsJob(). R.of is
    the run that gave R: a search for other settings, going on now, is not the one that R waits for. */
 function epsSampleSizeLine(R) {
   const e = R.eps, on = SS.run === R.of;
   if (!e || R.epsSig !== epsSig() || (on && e.open === 'check')) return '';
-  const num = n => n.toLocaleString('en-GB'), now = `It is ${num(R.r.n)} ${R.inp.ratio === 1 ? 'per group' : 'on control'} now`, stands = 'If ε stands for almost nothing, as for families tested in sequence,';
+  const num = n => n.toLocaleString('en-GB'), now = `It is ${num(R.r.n)} ${R.inp.ratio === 1 ? 'per group' : 'on control'} now`;
   let t;
   if (e.open) t = `The size of ε can change this number. ${now}. ` + (on ? 'The number with a smaller ε is being worked out.' : e.open === 'check' ? 'The check with a smaller ε was stopped. Search again to run it.' : 'The search with a smaller ε was stopped. Search again to see that number.');
-  else if (e.to) t = `The size of ε changes this number. ${now}, and ${num(e.n)} with a smaller ε. ${stands} ${epsSet(e.to)} and search again.`;
-  else t = `The size of ε changes this number. ${now}. ${stands} ${e.n === null ? `the target is not reached with up to ${num(SS_NMAX)}` : `it is ${num(e.n)}`}.`;
+  else if (e.to) t = `The size of ε changes this number. ${now}, and ${num(e.n)} with a smaller ε. ${EPS_STANDS} ${epsSet(e.to)} and search again.`;
+  else t = `The size of ε changes this number. ${now}. ${EPS_STANDS} ${e.n === null ? `the target is not reached with up to ${num(SS_NMAX)}` : `it is ${num(e.n)}`}.`;
   return `<p class="warn-line" data-warn="eps-ss"><span class="ic" aria-hidden="true">!</span><span><b>Warning:</b> ${t}</span></p>`;
 }
 function testTypeSection() {
@@ -2111,9 +2122,37 @@ function renderTestPanel() {
     }
     /* 1.5.0: simultaneous confidence intervals, statistician view only */
     if (!plain && G.nodes.length) h += ciSection(inTest);
+    const was = holdTest();
     el.innerHTML = h;
+    fitTestTable(was);
   });
 }
+/* The Test tab's tables must fit the panel (1.8.5). Up to 1.8.4 a long name or a long level pushed the end of the Status column
+   past the edge, where it was cut off. That table, and the one with the adjusted p-values, now get the closer columns of a
+   phone (t-tight in head.html) and, if that is not enough, each name goes on a line of its own (t-stack). In the table of
+   orders a long order goes on to the next line (t-wrap, t-any). A table that fits keeps its look.
+   holdTest() comes first. A table can be lower for a moment, while its panel is written again or it is measured, and Safari
+   then moves the panel, or on a phone the page. So the panel keeps its height until the tables fit, and was says where the
+   panel and the page were scrolled to. */
+function holdTest() {
+  const el = $('tab-test'); el.style.minHeight = getComputedStyle(el).height;
+  return [el, document.scrollingElement].map(x => [x, x.scrollTop]);
+}
+function fitTestTable(was = holdTest()) {
+  const el = $('tab-test'), inner = x => x.getBoundingClientRect().left + x.clientLeft;
+  /* too wide: past the edge of the panel or of the folding section. With t-tight: past the end of the text there, so that no
+     word sits against the edge. Both have as much room on the right as on the left. */
+  const wide = (t, look) => t.rows[0].lastElementChild.getBoundingClientRect().right > 2 * inner(el) + el.clientWidth - inner(look === 't-stack' ? t : t.closest('details') || el) + 0.5;
+  if (el.clientWidth) for (const [q, looks] of [['table.t-status', ['t-tight', 't-stack']], ['#det-adj table.t', ['t-tight', 't-stack']], ['#det-order table.t', ['t-wrap', 't-any']]]) { /* clientWidth is 0 when hidden */
+    const t = el.querySelector(q); if (!t) continue;
+    t.classList.remove(...looks); for (const c of looks) { if (!wide(t, c)) break; t.classList.add(c); }
+    /* rows laid out as a grid are no table to some screen readers, unless each part says what it is */
+    if (t.classList.contains('t-stack')) for (const [k, r] of [['table', 'table'], ['thead, tbody', 'rowgroup'], ['tr', 'row'], ['thead th', 'columnheader'], ['tbody th', 'rowheader'], ['td', 'cell']]) [t, ...t.querySelectorAll('*')].filter(x => x.matches(k)).forEach(x => x.setAttribute('role', r));
+  }
+  el.style.minHeight = '';
+  for (const [x, y] of was) if (x.scrollTop !== y) x.scrollTop = y;
+}
+new ResizeObserver(() => requestAnimationFrame(() => fitTestTable())).observe($('tab-test')); /* another width, or shown again */
 
 /* ---------- power tab ---------- */
 function simPower(id) { return SIM.power[id] != null ? SIM.power[id] : '80'; }
@@ -2321,10 +2360,12 @@ function runSim() {
       testNote = TEST_TYPES[testType()] + ' closed test';
     } catch (err) { SIM.error = err.message; renderPowerPanel(); return; }
   } else testNote = 'Bonferroni' + (G.test.upscale ? ' (upscale is ignored in the step-by-step Bonferroni test)' : '');
-  /* 1.8.3: with ε in the graph, the first EPS_TRIALS trials are tested again with ε at each of the two smaller values. The
-     first test of each trial is the one runShortcut() did before, so the powers themselves do not change. */
+  /* 1.8.3: with ε in the graph, the first EPS_TRIALS trials are tested again with ε at each of the two smaller values and,
+     from 1.8.5, with ε infinitely small. The first test of each trial is the one runShortcut() did before, so the powers
+     themselves do not change. */
   let eps = null;
-  const small = epsSmallGraphs();
+  const small = epsSmallGraphs(), least = isBonf() ? epsLimitGraph(G) : null;
+  if (least) small.push({ to: null, fg: least });
   if (small.length) {
     const o2 = new Uint8Array(m), rule = sIdx.length ? SIM.success.rule : '';
     const won = o => (rule === 'all' ? sIdx.every(i => o[i]) : sIdx.some(i => o[i])) ? 1 : 0;
@@ -2348,7 +2389,7 @@ function runSim() {
   SIM.running = { done: 0, total };
   renderPowerPanel();
   const step = () => {
-    const k = Math.min(5000, total - tally.n);
+    const k = Math.min(eps && eps.n < EPS_TRIALS ? 1000 : 5000, total - tally.n); /* short parts while ε is looked at: that takes longer */
     simulateChunk(fg, mean, L, G.alpha, k, norm, tally, success, tester);
     SIM.running.done = tally.n;
     const pr = $('simProgress'); if (pr) pr.textContent = `${Math.round(100 * tally.n / total)}% done`;
@@ -2411,7 +2452,7 @@ function runSampleSize() {
   const ids = G.nodes.map(n => n.id), sIdx = SIM.success.ids.map(id => ids.indexOf(id)).filter(i => i >= 0);
   const success = sIdx.length ? { idx: sIdx, rule: SIM.success.rule } : null;
   let job;
-  try { job = sampleSizeEpsJob({ fg, alpha, L: cc.L, tester: tt.tester, d: inp.d, f: inp.f, success, target: inp.target, nSim: SIM.n }, epsSmallGraphs(true), isBonf() ? epsLimitGraph(G) : null); }
+  try { job = sampleSizeEpsJob({ fg, alpha, L: cc.L, tester: tt.tester, d: inp.d, f: inp.f, success, target: inp.target, nSim: SIM.n }, epsSmallGraphs(), isBonf() ? epsLimitGraph(G) : null); }
   catch (err) { return fail(err.message); }
   const run = {
     job, sig: ssSig(), epsSig: epsSig(), ids, labels: G.nodes.map(n => n.label), inp, alpha, nSim: SIM.n, testNote: tt.testNote, success,
@@ -4639,7 +4680,8 @@ $('tab-power').addEventListener('change', e => {
   const t = e.target;
   if (simInputChange(t)) return;
   if (ssInputChange(t)) return;
-  if (t.id === 'sim-n') { SIM.n = Number(t.value); }
+  /* 1.8.5: the panel is drawn again, so the line "have changed since" shows at once, here and in the Sample size section */
+  if (t.id === 'sim-n') { SIM.n = Number(t.value); whenReleased(renderPowerPanel); }
   else if (t.name === 'sim-rule') { SIM.success.rule = t.value; renderPowerPanel(); }
   else if (t.dataset.succ) {
     const id = t.dataset.succ;
@@ -4678,7 +4720,7 @@ $('tab-optimise').addEventListener('change', e => {
   else if (t.id === 'opt-start') OPT.script.start = t.checked;
   else if (t.id === 'opt-threads') { const k = Math.floor(Number(t.value)); OPT.script.threads = k >= 1 ? k : 1; }
   else if (t.id === 'opt-file') OPT.script.file = t.value.trim().replace(/[\\/:*?"<>|]/g, '') || 'optimised-graph.json';
-  else if (t.id === 'opt-n') { SIM.n = Number(t.value); return; }
+  else if (t.id === 'opt-n') SIM.n = Number(t.value); /* 1.8.5: drawn again below, as for sim-n in the Power tab */
   else return;
   OPT.error = '';
   whenReleased(renderOptimisePanel);
