@@ -59,14 +59,14 @@ npm test                         # self-tests, engine stress test, browser test
 
 `browser-stress.js` uses the Playwright-managed Chromium; set `SKETCHPAD_CHROME` to use another Chromium build.
 
-Nine checks in `stress.js` call R. Two of them check the Optimise tab against multigrain. With multigrain installed they use the package. Otherwise set `MULTIGRAIN_R` to the `R/` folder of a clone of https://github.com/cran/multigrain (they also need the cli, rlang, vctrs, purrr, glue and jsonlite packages). One reads the exported R code in R. The other six run the app's graphicalMCP code, or the same test, in R and need graphicalMCP. Without R or the package it needs, each of the nine passes with a note. The two multigrain scripts can also be run on their own:
+Ten checks in `stress.js` call R. Two of them check the Optimise tab against multigrain. With multigrain installed they use the package. Otherwise set `MULTIGRAIN_R` to the `R/` folder of a clone of https://github.com/cran/multigrain (they also need the cli, rlang, vctrs, purrr, glue and jsonlite packages). One reads the exported R code in R. The other seven run the app's graphicalMCP code, or the same test, in R and need graphicalMCP. Without R or the package it needs, each of the ten passes with a note. The two multigrain scripts can also be run on their own:
 
 ```sh
 Rscript tests/multigrain-constraints-check.R cases.json      # cases.json: [{"hyp": [...], "trans": [[...]]}, ...], null = free
 Rscript tests/multigrain-dry-run.R optimise-graph.R          # a script written by the Optimise tab
 ```
 
-GitHub runs these checks on every pull request and every change to `main`. There these nine checks run for real, with graphicalMCP and multigrain from CRAN, and so do the scripts in `R/` that need no Java. The results show on the pull request and in the Actions tab.
+GitHub runs these checks on every pull request and every change to `main`. There these ten checks run for real, with graphicalMCP and multigrain from CRAN, and so do the scripts in `R/` that need no Java. The results show on the pull request and in the Actions tab.
 
 To send a change as a pull request, see `CONTRIBUTING.md`.
 
@@ -92,7 +92,7 @@ Visits to the live page are counted without cookies by [GoatCounter](https://www
 
 ## Citation
 
-Fitzgerald N (2026). Multiplicity Graph Sketchpad, version 1.8.4. Newcastle University and GSK. https://github.com/niamhfitzgerald/multiplicity-graph-sketchpad. doi:10.5281/zenodo.25021294
+Fitzgerald N (2026). Multiplicity Graph Sketchpad, version 1.8.5. Newcastle University and GSK. https://github.com/niamhfitzgerald/multiplicity-graph-sketchpad. doi:10.5281/zenodo.25021294
 
 The DOI stands for every version and leads to the newest. Each version from 1.4.37 on is archived on [Zenodo](https://doi.org/10.5281/zenodo.25021294) with its own DOI, and the archive holds a copy of `index.html` that runs offline. See also `CITATION.cff`, or "Cite this repository" on GitHub.
 
@@ -103,7 +103,7 @@ BibTeX:
   author = {Fitzgerald, Niamh},
   title  = {{Multiplicity Graph Sketchpad}},
   year   = {2026},
-  note   = {Version 1.8.4. Newcastle University and GSK},
+  note   = {Version 1.8.5. Newcastle University and GSK},
   url    = {https://github.com/niamhfitzgerald/multiplicity-graph-sketchpad},
   doi    = {10.5281/zenodo.25021294}
 }
